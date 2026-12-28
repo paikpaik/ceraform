@@ -6,8 +6,8 @@ pub use sculpt::SculptMesh;
 
 use serde::{Deserialize, Serialize};
 
-/// 2: 조각 메시 추가. 3: 볼, 물대, 뚜껑 추가. 앞 버전과 겹치는 부분은 같은 형식이다.
-pub const SCHEMA_VERSION: u32 = 3;
+/// 2: 조각 메시 추가. 3: 볼, 물대, 뚜껑 추가. 4: 물레 추가. 앞 버전과 겹치는 부분은 같은 형식이다.
+pub const SCHEMA_VERSION: u32 = 4;
 pub const MAX_DIMENSION_MM: f64 = 10_000.0;
 const MAX_POINTS: usize = 500;
 const MAX_NAME_CHARS: usize = 100;
@@ -122,6 +122,20 @@ pub enum Generator {
         foot_mm: f64,
         wall_mm: f64,
     },
+    /// 바깥 선과 두께로 만드는 물레 기물. 점은 모두 `[반지름, 높이]`다.
+    Wheel {
+        /// 바닥에서 입구까지 바깥 선이 지나는 점. 굽을 깎기 전의 모양이다.
+        outer: Vec<[f64; 2]>,
+        /// 직접 고친 안쪽 선. 안쪽 바닥에서 입구까지. 없으면 `wall_mm`과 `floor_mm`으로 만든다.
+        inner: Option<Vec<[f64; 2]>>,
+        wall_mm: f64,
+        /// 가운데 바닥 두께. 굽이 있으면 굽 안쪽 천장에서 잰다.
+        floor_mm: f64,
+        /// 안쪽 바닥과 벽 사이를 둥글리는 크기
+        corner_mm: f64,
+        foot: Option<Foot>,
+        lip: Lip,
+    },
     /// `[x, y]` 경로를 따라 굵기가 변하는 속 빈 물대. 지름은 바깥에서 잰 뿌리와 끝의 값이다.
     ///
     /// 기물에 합치면 벽까지 물길을 낸다. `strainer_mm`이 있으면 벽에 그 지름의 거름망 구멍만 낸다.
@@ -157,6 +171,25 @@ pub enum Generator {
         source: Box<Generator>,
         mesh: SculptMesh,
     },
+}
+
+/// 깎아서 만드는 굽.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Foot {
+    /// 바닥에 닿는 고리의 바깥지름
+    pub diameter_mm: f64,
+    pub width_mm: f64,
+    pub height_mm: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Lip {
+    /// 0이면 평평하고 1이면 반원이다.
+    pub roundness: f64,
+    /// 윗면의 기울기. 양수면 안쪽이 높다. 안쪽 선을 직접 고치면 두 선의 끝점이 기울기를 정한다.
+    pub tilt_deg: f64,
 }
 
 /// 뚜껑을 끼울 입구의 안쪽 크기.
@@ -204,6 +237,14 @@ fn ensure(ok: bool, message: &str) -> Result<(), Invalid> {
     } else {
         Err(Invalid(message.into()))
     }
+}
+
+fn check_points(points: &[[f64; 2]]) -> Result<(), Invalid> {
+    ensure(points.len() <= MAX_POINTS, "점은 500개까지 쓸 수 있습니다")?;
+    ensure(
+        points.iter().flatten().all(|v| v.abs() <= MAX_DIMENSION_MM),
+        "점이 작업 범위를 벗어났습니다",
+    )
 }
 
 pub fn validate_name(name: &str) -> Result<(), Invalid> {
@@ -382,6 +423,29 @@ impl Generator {
                 ensure(*foot_mm >= 0.0, "바닥 지름은 0 이상이어야 합니다")?;
                 (&[], vec![*diameter_mm, *height_mm, *wall_mm])
             }
+            Self::Wheel {
+                outer,
+                inner,
+                wall_mm,
+                floor_mm,
+                corner_mm,
+                foot,
+                ..
+            } => {
+                ensure(
+                    (0.0..=MAX_DIMENSION_MM).contains(corner_mm),
+                    "안쪽 바닥 둥글기는 0 이상이어야 합니다",
+                )?;
+                if let Some(points) = inner {
+                    check_points(points)?;
+                }
+                let mut sizes = vec![*wall_mm, *floor_mm];
+                sizes.extend(
+                    foot.iter()
+                        .flat_map(|f| [f.diameter_mm, f.width_mm, f.height_mm]),
+                );
+                (outer, sizes)
+            }
             Self::Spout {
                 path,
                 base_mm,
@@ -434,11 +498,7 @@ impl Generator {
                 return Ok(());
             }
         };
-        ensure(points.len() <= MAX_POINTS, "점은 500개까지 쓸 수 있습니다")?;
-        ensure(
-            points.iter().flatten().all(|v| v.abs() <= MAX_DIMENSION_MM),
-            "점이 작업 범위를 벗어났습니다",
-        )?;
+        check_points(points)?;
         ensure(
             sizes.iter().all(|&v| v > 0.0 && v <= MAX_DIMENSION_MM),
             "치수는 0보다 크고 10,000mm 이하여야 합니다",

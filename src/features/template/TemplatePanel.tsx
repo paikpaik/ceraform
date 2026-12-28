@@ -92,28 +92,45 @@ export function TemplatePanel({ id, revision, shape, options, onChange, onExport
           )}
         </>
       )}
-      {!failed && (
-        <div className="grid-2">
-          <select
-            aria-label="템플릿 치수 기준"
-            value={options.basis}
-            onChange={(event) => onChange({ ...options, basis: event.target.value as Basis })}
-          >
-            <option value="forming">성형 크기</option>
-            <option value="finished">완성 크기</option>
-          </select>
-          <select
-            aria-label="PDF 용지"
-            value={options.paper}
-            onChange={(event) => onChange({ ...options, paper: event.target.value as Paper })}
-          >
-            <option value="a4">A4 용지</option>
-            <option value="a3">A3 용지</option>
-          </select>
-          <button onClick={() => onExport("pdf")}>PDF 저장</button>
-          <button onClick={() => onExport("svg")}>SVG 저장</button>
-        </div>
-      )}
+      {!failed && <OutputChoice options={options} onChange={onChange} onExport={onExport} />}
+    </div>
+  );
+}
+
+/** 물레 기물의 1:1 단면 도안. 치수는 도안에 함께 적힌다. */
+export function SectionPanel(props: OutputChoiceProps) {
+  return (
+    <div className="template">
+      <h2>단면 도안 (1:1)</h2>
+      <p className="hint">치수를 적은 단면과, 물레질하면서 대어 볼 바깥 형판을 함께 저장합니다.</p>
+      <OutputChoice {...props} />
+    </div>
+  );
+}
+
+type OutputChoiceProps = Pick<TemplatePanelProps, "options" | "onChange" | "onExport">;
+
+function OutputChoice({ options, onChange, onExport }: OutputChoiceProps) {
+  return (
+    <div className="grid-2">
+      <select
+        aria-label="템플릿 치수 기준"
+        value={options.basis}
+        onChange={(event) => onChange({ ...options, basis: event.target.value as Basis })}
+      >
+        <option value="forming">성형 크기</option>
+        <option value="finished">완성 크기</option>
+      </select>
+      <select
+        aria-label="PDF 용지"
+        value={options.paper}
+        onChange={(event) => onChange({ ...options, paper: event.target.value as Paper })}
+      >
+        <option value="a4">A4 용지</option>
+        <option value="a3">A3 용지</option>
+      </select>
+      <button onClick={() => onExport("pdf")}>PDF 저장</button>
+      <button onClick={() => onExport("svg")}>SVG 저장</button>
     </div>
   );
 }

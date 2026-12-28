@@ -44,6 +44,12 @@ main { display: flex; flex-direction: column; min-width: 0; }
 .viewport-tools { position: absolute; top: 10px; left: 10px; display: flex; gap: 4px; }
 
 .profile { display: flex; height: 210px; border-top: 1px solid var(--line); background: #fff; }
+.profile.tall { height: 320px; }
+.section { fill: #b9785a33; stroke: #8c7a6b; }
+.dimensions { pointer-events: none; }
+.dimensions path { fill: none; stroke: #7a7167; }
+.dimensions text { fill: #4f473f; paint-order: stroke; stroke: #fff; stroke-width: 0.25em; }
+.section.mirror { fill: #b9785a18; stroke: #c9bfb2; }
 .profile svg { flex: 1; min-width: 0; touch-action: none; }
 .profile svg:focus-visible { outline-offset: -2px; }
 .axis { stroke: #e3ddd3; }
@@ -64,5 +70,5 @@ main { display: flex; flex-direction: column; min-width: 0; }
 
 .sculpt { margin-bottom: 12px; }
 .sculpt .grid-3 button { padding: 5px 2px; }
-.sculpt .wide { width: 100%; margin-bottom: 8px; }
+.profile .wide, .sculpt .wide { width: 100%; margin-bottom: 8px; }
 .parts > button { margin-bottom: 8px; }

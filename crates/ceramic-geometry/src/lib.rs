@@ -7,6 +7,7 @@ mod bowl;
 mod bvh;
 mod coil;
 mod curve;
+mod drawing;
 mod extrude;
 mod inside;
 mod lid;
@@ -19,10 +20,12 @@ mod sculpt;
 mod spout;
 mod sweep;
 mod unfold;
+mod wheel;
 
 pub use boolean::{boolean, refine, self_intersects, tidy, BooleanOp, MAX_SCULPT_TRIANGLES};
 pub use bowl::{bowl, Bowl};
 pub use coil::{coil_vessel, CoilVessel};
+pub use drawing::{hatch, Align, Drawing, Line, Mark};
 pub use extrude::{block, extrude, open_box};
 pub use inside::{enclosed, water, Water};
 pub use lid::{Lid, Opening};
@@ -33,6 +36,7 @@ pub use sculpt::{thinnest, Brush, Hit, Ray, SculptTool, Sculptor};
 pub use spout::{spout, Spout};
 pub use sweep::{handle, tube};
 pub use unfold::{unfold_cup, unfold_open_box, Outline, Piece, Seam};
+pub use wheel::{wheel, Foot, Lip as WheelLip, Spec as WheelSpec, Wheel};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GeometryError {

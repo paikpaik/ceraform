@@ -1,6 +1,7 @@
 use crate::join::join_mesh;
 use crate::lid::body;
 use crate::sculpt::triangles;
+use crate::wheel::{section_of, thrown_of};
 use crate::AppError;
 use ceramic_domain::{BooleanOperation, Clay, Generator, Opening, SceneObject};
 use ceramic_geometry as geo;
@@ -68,6 +69,7 @@ pub fn build_mesh(generator: &Generator) -> Result<TriangleMesh, AppError> {
             foot_mm,
             wall_mm,
         } => geo::bowl(diameter_mm, height_mm, foot_mm, wall_mm)?.mesh(RADIAL_SEGMENTS),
+        Generator::Wheel { .. } => section_of(generator)?.mesh(RADIAL_SEGMENTS),
         Generator::Spout {
             path,
             base_mm,
@@ -116,7 +118,7 @@ pub enum Basis {
 }
 
 impl Basis {
-    fn scale(self, clay: &Clay) -> f64 {
+    pub(crate) fn scale(self, clay: &Clay) -> f64 {
         match self {
             Self::Finished => 1.0,
             Self::Forming => clay.forming_scale(),
@@ -140,7 +142,7 @@ pub struct Inspection {
     pub forming: Size,
     pub finished_volume_cm3: f64,
     pub forming_volume_cm3: f64,
-    /// 준비할 젖은 점토. 코일은 눌리고 깎이기 전의 코일과 바닥판 부피로 계산한다.
+    /// 준비할 젖은 점토. 코일은 눌리기 전, 물레는 굽을 깎기 전의 부피로 계산한다.
     pub clay_volume_cm3: f64,
     pub clay_mass_g: f64,
     /// 가득 채웠을 때의 완성 용량. 담을 수 없는 형상이면 `None`.
@@ -247,6 +249,10 @@ fn capacity(
             let bowl = geo::bowl(diameter_mm, height_mm, foot_mm, wall_mm)?;
             Some(bowl.cavity(RADIAL_SEGMENTS)?.volume())
         }
+        Generator::Wheel { .. } => {
+            let space = section_of(generator)?.cavity(RADIAL_SEGMENTS)?;
+            Some(space.volume())
+        }
         Generator::Coil {
             ref path,
             coil_mm,
@@ -290,6 +296,8 @@ fn clay_volume(generator: &Generator, mesh: &TriangleMesh) -> Result<f64, AppErr
             base_mm,
             smoothed,
         } => geo::coil_vessel(path, *coil_mm, *base_mm, *smoothed)?.raw_clay_volume(),
+        // 굽은 깎아서 만들므로 깎기 전의 양이 필요하다.
+        Generator::Wheel { .. } => thrown_of(generator)?.mesh(RADIAL_SEGMENTS)?.volume(),
         Generator::Boolean {
             operation, parts, ..
         } => {
@@ -410,6 +418,7 @@ pub fn unfold(
         Generator::Sweep { .. }
         | Generator::Coil { .. }
         | Generator::Bowl { .. }
+        | Generator::Wheel { .. }
         | Generator::Spout { .. } => Err(AppError::Invalid(
             "휘어진 형상은 평면으로 정확히 펼칠 수 없습니다".into(),
         )),
