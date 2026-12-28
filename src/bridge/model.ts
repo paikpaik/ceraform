@@ -9,7 +9,13 @@ export type Generator =
   | { type: "box"; widthMm: number; depthMm: number; heightMm: number; wallMm: number | null }
   | { type: "cylinder"; diameterMm: number; heightMm: number; wallMm: number | null }
   | { type: "sweep"; path: Point[]; widthMm: number; thicknessMm: number }
-  | { type: "coil"; path: Point[]; coilMm: number; baseMm: number; smoothed: boolean };
+  | { type: "coil"; path: Point[]; coilMm: number; baseMm: number; smoothed: boolean }
+  | { type: "boolean"; operation: BooleanOperation; trimInside: boolean; parts: Part[] };
+
+export type BooleanOperation = "union" | "difference";
+
+/** 합친 객체 안에 보존된 원본. 배치는 합친 객체 기준이다. */
+export type Part = Omit<SceneObject, "id">;
 
 export interface Transform {
   position: Vec3;
@@ -52,6 +58,8 @@ export type Edit =
   | { type: "replaceObject"; object: SceneObject }
   | { type: "duplicateObject"; id: string }
   | { type: "deleteObject"; id: string }
+  | { type: "joinObjects"; ids: string[]; operation: BooleanOperation }
+  | { type: "separateObject"; id: string }
   | { type: "setClay"; clay: Clay }
   | { type: "renameProject"; name: string };
 
@@ -73,6 +81,8 @@ export interface Inspection {
   clayMassG: number;
   capacityMl: number | null;
   coils: { diameterMm: number; lengthsMm: number[] } | null;
+  /** 사방이 막힌 빈 공간의 수. */
+  trappedVoids: number;
 }
 
 export interface PieceSummary {

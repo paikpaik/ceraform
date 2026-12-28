@@ -1,6 +1,7 @@
 //! 편집 문서, 실행 취소, 형상 계산.
 
 mod document;
+mod join;
 mod model;
 
 pub use document::{Document, DocumentView, Edit};

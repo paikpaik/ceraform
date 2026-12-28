@@ -6,6 +6,8 @@ pub const SCHEMA_VERSION: u32 = 1;
 pub const MAX_DIMENSION_MM: f64 = 10_000.0;
 const MAX_POINTS: usize = 500;
 const MAX_NAME_CHARS: usize = 100;
+const MAX_PARTS: usize = 50;
+const MAX_NESTING: usize = 8;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -108,6 +110,29 @@ pub enum Generator {
         /// 코일 자국을 매끈하게 다듬었는지 여부.
         smoothed: bool,
     },
+    /// 여러 파트를 하나로 합치거나 첫 파트에서 나머지를 뺀 형상. 원본 파트를 그대로 담아 둔다.
+    Boolean {
+        operation: BooleanOperation,
+        /// 합칠 때 첫 파트의 안쪽 공간으로 튀어나온 다른 파트를 잘라낸다.
+        trim_inside: bool,
+        parts: Vec<Part>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BooleanOperation {
+    Union,
+    Difference,
+}
+
+/// 합친 형상 안에 보존한 원본 파트. 배치는 합친 객체를 기준으로 한다.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Part {
+    pub name: String,
+    pub transform: Transform,
+    pub generator: Generator,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -181,9 +206,45 @@ impl Transform {
         ensure((norm - 1.0).abs() < 1e-3, "회전 값이 올바르지 않습니다")
     }
 
-    pub fn apply(&self, p: [f64; 3]) -> [f64; 3] {
+    pub const IDENTITY: Self = Self {
+        position: [0.0; 3],
+        rotation_quaternion: [0.0, 0.0, 0.0, 1.0],
+    };
+
+    fn unit_quaternion(&self) -> [f64; 4] {
         let norm = self.rotation_quaternion.iter().map(|v| v * v).sum::<f64>();
-        let [x, y, z, w] = self.rotation_quaternion.map(|v| v / norm.sqrt());
+        self.rotation_quaternion.map(|v| v / norm.sqrt())
+    }
+
+    /// `inner`를 먼저 적용한 뒤 이 변환을 적용하는 변환.
+    pub fn compose(&self, inner: &Self) -> Self {
+        let [ax, ay, az, aw] = self.unit_quaternion();
+        let [bx, by, bz, bw] = inner.unit_quaternion();
+        Self {
+            position: self.apply(inner.position),
+            rotation_quaternion: [
+                aw * bx + ax * bw + ay * bz - az * by,
+                aw * by - ax * bz + ay * bw + az * bx,
+                aw * bz + ax * by - ay * bx + az * bw,
+                aw * bw - ax * bx - ay * by - az * bz,
+            ],
+        }
+    }
+
+    pub fn inverse(&self) -> Self {
+        let [x, y, z, w] = self.unit_quaternion();
+        let rotation = Self {
+            position: [0.0; 3],
+            rotation_quaternion: [-x, -y, -z, w],
+        };
+        Self {
+            position: rotation.apply(self.position.map(|v| -v)),
+            ..rotation
+        }
+    }
+
+    pub fn apply(&self, p: [f64; 3]) -> [f64; 3] {
+        let [x, y, z, w] = self.unit_quaternion();
         // p + 2w(q×p) + 2q×(q×p)
         let cross = |a: [f64; 3], b: [f64; 3]| {
             [
@@ -202,6 +263,10 @@ impl Transform {
 impl Generator {
     /// 크기 한도를 검사한다. 형상으로 성립하는지는 기하 엔진이 판단한다.
     pub fn validate(&self) -> Result<(), Invalid> {
+        self.validate_nested(0)
+    }
+
+    fn validate_nested(&self, depth: usize) -> Result<(), Invalid> {
         let (points, sizes): (&[[f64; 2]], Vec<f64>) = match self {
             Self::Extrusion {
                 outline,
@@ -241,6 +306,19 @@ impl Generator {
                 base_mm,
                 ..
             } => (path, vec![*coil_mm, *base_mm]),
+            Self::Boolean { parts, .. } => {
+                ensure(
+                    (2..=MAX_PARTS).contains(&parts.len()),
+                    "파트는 2개 이상 50개 이하여야 합니다",
+                )?;
+                ensure(depth < MAX_NESTING, "합치기를 너무 여러 번 겹쳤습니다")?;
+                for part in parts {
+                    validate_name(&part.name)?;
+                    part.transform.validate()?;
+                    part.generator.validate_nested(depth + 1)?;
+                }
+                return Ok(());
+            }
         };
         ensure(points.len() <= MAX_POINTS, "점은 500개까지 쓸 수 있습니다")?;
         ensure(
@@ -295,6 +373,22 @@ mod tests {
         for (actual, expected) in p.iter().zip([10.0, 2.0, -1.0]) {
             assert!((actual - expected).abs() < 1e-12);
         }
+    }
+
+    #[test]
+    fn inverse_and_compose_match_applying_in_order() {
+        let a = Transform {
+            position: [10.0, -4.0, 3.0],
+            rotation_quaternion: [0.5, 0.5, -0.5, 0.5],
+        };
+        let b = Transform {
+            position: [1.0, 2.0, 30.0],
+            rotation_quaternion: [0.0, 0.6, 0.0, 0.8],
+        };
+        let p = [7.0, -2.0, 5.0];
+        let near = |x: [f64; 3], y: [f64; 3]| x.iter().zip(y).all(|(x, y)| (x - y).abs() < 1e-12);
+        assert!(near(a.compose(&b).apply(p), a.apply(b.apply(p))));
+        assert!(near(a.inverse().apply(a.apply(p)), p));
     }
 
     #[test]

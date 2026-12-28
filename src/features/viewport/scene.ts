@@ -7,13 +7,14 @@ import type { SceneObject, Transform } from "../../bridge/model";
 export type GizmoMode = "translate" | "rotate";
 
 export interface SceneEvents {
-  onSelect(id: string | null): void;
+  /** additive면 기존 선택에 더하거나 뺀다. */
+  onSelect(id: string | null, additive: boolean): void;
   onTransform(id: string, transform: Transform): void;
 }
 
 export interface ViewportScene {
   /** 객체 목록과 배치, 선택을 문서에 맞춘다. 형상은 setGeometry로 따로 넣는다. */
-  sync(objects: SceneObject[], selectedId: string | null): void;
+  sync(objects: SceneObject[], selectedIds: string[]): void;
   setGeometry(id: string, data: MeshData): void;
   setGizmo(mode: GizmoMode): void;
   fit(): void;
@@ -122,7 +123,10 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
     );
     const ray = new THREE.Raycaster();
     ray.setFromCamera(pointer, camera);
-    events.onSelect(ray.intersectObjects(parts.children, false)[0]?.object.name ?? null);
+    events.onSelect(
+      ray.intersectObjects(parts.children, false)[0]?.object.name ?? null,
+      event.shiftKey || event.metaKey || event.ctrlKey,
+    );
   };
   renderer.domElement.addEventListener("pointerdown", onPointerDown);
   renderer.domElement.addEventListener("pointerup", onPointerUp);
@@ -141,7 +145,7 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
   resize();
 
   return {
-    sync(objects, selectedId) {
+    sync(objects, selectedIds) {
       const alive = new Set(objects.map((object) => object.id));
       for (const [id, mesh] of meshes) {
         if (alive.has(id)) continue;
@@ -158,11 +162,12 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
           meshes.set(id, mesh);
           parts.add(mesh);
         }
-        mesh.material = id === selectedId ? selectedMaterial : normalMaterial;
+        mesh.material = selectedIds.includes(id) ? selectedMaterial : normalMaterial;
         mesh.position.fromArray(transform.position);
         mesh.quaternion.fromArray(transform.rotationQuaternion);
       }
-      const selected = selectedId ? meshes.get(selectedId) : undefined;
+      // 여러 개를 고른 동안에는 옮기지 않는다.
+      const selected = selectedIds.length === 1 ? meshes.get(selectedIds[0]) : undefined;
       if (!selected) gizmo.detach();
       else if (gizmo.object !== selected) gizmo.attach(selected);
       requestRender();

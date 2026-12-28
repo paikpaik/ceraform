@@ -4,7 +4,8 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+# 1.0 이전 버전이므로 고정한다. 올릴 때는 boolean.rs의 회귀 테스트로 확인한다.
+manifold-rust = "=0.19.10"
 
 [dev-dependencies]
 boolmesh = "0.2.3"
-manifold-rust = "0.19.10"

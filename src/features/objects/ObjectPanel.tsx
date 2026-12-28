@@ -3,15 +3,17 @@ import { SHAPE_LABELS, type ShapeKind } from "./presets";
 
 interface ObjectPanelProps {
   objects: SceneObject[];
-  selectedId: string | null;
-  onSelect(id: string | null): void;
+  selectedIds: string[];
+  /** additive면 기존 선택에 더하거나 뺀다. */
+  onSelect(id: string, additive: boolean): void;
   onAdd(kind: ShapeKind): void;
   onDuplicate(id: string): void;
   onDelete(id: string): void;
 }
 
 export function ObjectPanel(props: ObjectPanelProps) {
-  const { objects, selectedId, onSelect, onAdd, onDuplicate, onDelete } = props;
+  const { objects, selectedIds, onSelect, onAdd, onDuplicate, onDelete } = props;
+  const selectedId = selectedIds.length === 1 ? selectedIds[0] : null;
   return (
     <nav className="panel objects">
       <h2>핸드빌딩</h2>
@@ -27,12 +29,15 @@ export function ObjectPanel(props: ObjectPanelProps) {
       <ul>
         {objects.map((object) => (
           <li key={object.id}>
-            <button aria-pressed={object.id === selectedId} onClick={() => onSelect(object.id)}>
+            <button aria-pressed={selectedIds.includes(object.id)}
+              onClick={(event) => onSelect(object.id, event.shiftKey || event.metaKey || event.ctrlKey)}
+            >
               {object.name}
             </button>
           </li>
         ))}
       </ul>
+      {objects.length > 1 && <p className="hint">Shift를 누른 채 여러 파트를 고르면 합칠 수 있습니다.</p>}
       <div className="grid-2">
         <button disabled={!selectedId} onClick={() => selectedId && onDuplicate(selectedId)}>
           복제

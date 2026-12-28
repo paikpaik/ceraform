@@ -174,13 +174,26 @@ impl CoilVessel {
         coils + PI * self.radii[0].powi(2) * self.base
     }
 
-    /// 가장 높은 곳까지 채웠을 때의 안쪽 부피(mm³).
-    pub fn capacity(&self) -> f64 {
+    /// 가장 높은 곳에서 안쪽 바닥까지 내려오는 단면. 축 위의 마지막 점은 뺀다.
+    fn inner(&self) -> &[P] {
         let inner = &self.profile[..self.profile.len() - 1];
         let top = (0..inner.len())
             .max_by(|&a, &b| inner[a][1].total_cmp(&inner[b][1]))
             .expect("단면은 비어 있지 않다");
-        inner[top..]
+        &inner[top..]
+    }
+
+    /// 가장 높은 곳까지 채운 안쪽 공간. 벽과 닿는 면은 기물의 안쪽 면과 정확히 같다.
+    pub fn cavity(&self, radial: u32) -> Result<TriangleMesh, GeometryError> {
+        let mut profile = vec![[0.0, self.base]];
+        profile.extend(self.inner().iter().rev());
+        profile.push([0.0, self.inner()[0][1]]);
+        revolve(&profile, radial)
+    }
+
+    /// 가장 높은 곳까지 채웠을 때의 안쪽 부피(mm³).
+    pub fn capacity(&self) -> f64 {
+        self.inner()
             .windows(2)
             .map(|w| {
                 let (a, b) = (w[0][0], w[1][0]);

@@ -1,15 +1,24 @@
+use crate::join::join_mesh;
 use crate::AppError;
-use ceramic_domain::{Clay, Generator, SceneObject};
+use ceramic_domain::{BooleanOperation, Clay, Generator, SceneObject};
 use ceramic_geometry as geo;
 use ceramic_geometry::{Outline, Piece, Seam, TriangleMesh};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
 
-const RADIAL_SEGMENTS: u32 = 128;
+pub(crate) const RADIAL_SEGMENTS: u32 = 128;
 
 /// 생성 파라미터로 완성 크기 메시를 만든다. 결과는 항상 닫힌 솔리드다.
 pub fn build_mesh(generator: &Generator) -> Result<TriangleMesh, AppError> {
     generator.validate()?;
+    if let Generator::Boolean {
+        operation,
+        trim_inside,
+        parts,
+    } = generator
+    {
+        return join_mesh(*operation, *trim_inside, parts);
+    }
     let mesh = match generator {
         Generator::Extrusion {
             outline,
@@ -48,6 +57,7 @@ pub fn build_mesh(generator: &Generator) -> Result<TriangleMesh, AppError> {
             base_mm,
             smoothed,
         } => geo::coil_vessel(path, *coil_mm, *base_mm, *smoothed)?.mesh(RADIAL_SEGMENTS),
+        Generator::Boolean { .. } => unreachable!("위에서 처리했다"),
     }?;
     mesh.validate().map_err(|defect| {
         AppError::Invalid(format!("닫힌 형상을 만들 수 없습니다 ({defect:?})"))
@@ -95,6 +105,8 @@ pub struct Inspection {
     /// 가득 채웠을 때의 완성 용량. 담을 수 없는 형상이면 `None`.
     pub capacity_ml: Option<f64>,
     pub coils: Option<CoilPlan>,
+    /// 사방이 막힌 빈 공간의 수. 공기구멍이 없으면 소성할 때 터질 수 있다.
+    pub trapped_voids: usize,
 }
 
 /// 성형할 때 준비할 코일. 치수는 모두 성형 크기(mm)다.
@@ -117,7 +129,9 @@ pub fn inspect(generator: &Generator, clay: &Clay) -> Result<Inspection, AppErro
     };
     let finished_volume_cm3 = mesh.volume() / 1000.0;
     let forming_volume_cm3 = finished_volume_cm3 * k.powi(3);
-    let vessel = match generator {
+    let trapped_voids = mesh.shell_volumes().iter().filter(|&&v| v < 0.0).count();
+    // 합친 형상의 코일은 바탕이 되는 첫 파트를 보고 안내한다.
+    let vessel = match foundation(generator) {
         Generator::Coil {
             path,
             coil_mm,
@@ -129,24 +143,12 @@ pub fn inspect(generator: &Generator, clay: &Clay) -> Result<Inspection, AppErro
         )),
         _ => None,
     };
-    let capacity_mm3 = match *generator {
-        Generator::Coil { .. } => vessel.as_ref().map(|(v, _)| v.capacity()),
-        Generator::Box {
-            width_mm,
-            depth_mm,
-            height_mm,
-            wall_mm: Some(wall),
-        } => Some((width_mm - 2.0 * wall) * (depth_mm - 2.0 * wall) * (height_mm - wall)),
-        Generator::Cylinder {
-            diameter_mm,
-            height_mm,
-            wall_mm: Some(wall),
-        } => Some(PI * (diameter_mm / 2.0 - wall).powi(2) * (height_mm - wall)),
-        _ => None,
+    let capacity_mm3 = if trapped_voids == 0 {
+        capacity(generator)?
+    } else {
+        None
     };
-    let clay_volume_cm3 = vessel.as_ref().map_or(forming_volume_cm3, |(v, _)| {
-        v.raw_clay_volume() / 1000.0 * k.powi(3)
-    });
+    let clay_volume_cm3 = clay_volume(generator, &mesh)? / 1000.0 * k.powi(3);
     Ok(Inspection {
         finished: size(1.0),
         forming: size(k),
@@ -159,6 +161,75 @@ pub fn inspect(generator: &Generator, clay: &Clay) -> Result<Inspection, AppErro
             diameter_mm: diameter * k,
             lengths_mm: v.radii.iter().map(|r| 2.0 * PI * r * k).collect(),
         }),
+        trapped_voids,
+    })
+}
+
+/// 합친 형상이면 바탕이 되는 첫 파트를 끝까지 따라간다.
+fn foundation(generator: &Generator) -> &Generator {
+    match generator {
+        Generator::Boolean { parts, .. } => foundation(&parts[0].generator),
+        other => other,
+    }
+}
+
+/// 가득 채웠을 때의 안쪽 부피(mm³). 물을 담는 공간이 온전하다고 말할 수 없으면 `None`.
+fn capacity(generator: &Generator) -> Result<Option<f64>, AppError> {
+    Ok(match *generator {
+        Generator::Coil {
+            ref path,
+            coil_mm,
+            base_mm,
+            smoothed,
+        } => Some(geo::coil_vessel(path, coil_mm, base_mm, smoothed)?.capacity()),
+        Generator::Box {
+            width_mm,
+            depth_mm,
+            height_mm,
+            wall_mm: Some(wall),
+        } => Some((width_mm - 2.0 * wall) * (depth_mm - 2.0 * wall) * (height_mm - wall)),
+        Generator::Cylinder {
+            diameter_mm,
+            height_mm,
+            wall_mm: Some(wall),
+        } => Some(PI * (diameter_mm / 2.0 - wall).powi(2) * (height_mm - wall)),
+        // 안쪽을 비워 두었으므로 첫 파트의 용량이 그대로다.
+        Generator::Boolean {
+            operation: BooleanOperation::Union,
+            trim_inside: true,
+            ref parts,
+        } => capacity(&parts[0].generator)?,
+        _ => None,
+    })
+}
+
+/// 준비할 점토의 완성 기준 부피(mm³). `mesh`는 `generator`로 만든 형상이다.
+fn clay_volume(generator: &Generator, mesh: &TriangleMesh) -> Result<f64, AppError> {
+    Ok(match generator {
+        Generator::Coil {
+            path,
+            coil_mm,
+            base_mm,
+            smoothed,
+        } => geo::coil_vessel(path, *coil_mm, *base_mm, *smoothed)?.raw_clay_volume(),
+        Generator::Boolean {
+            operation, parts, ..
+        } => {
+            let mut clay = Vec::with_capacity(parts.len());
+            for part in parts {
+                let mesh = build_mesh(&part.generator)?;
+                clay.push((clay_volume(&part.generator, &mesh)?, mesh.volume()));
+            }
+            match operation {
+                // 코일처럼 완성 형상보다 많이 드는 만큼을 더한다.
+                BooleanOperation::Union => {
+                    mesh.volume() + clay.iter().map(|(raw, solid)| raw - solid).sum::<f64>()
+                }
+                // 깎아 내기 전의 덩어리가 필요하다.
+                BooleanOperation::Difference => clay[0].0,
+            }
+        }
+        _ => mesh.volume(),
     })
 }
 
@@ -252,6 +323,9 @@ pub fn unfold(
         )),
         Generator::Sweep { .. } | Generator::Coil { .. } => Err(AppError::Invalid(
             "휘어진 형상은 평면으로 정확히 펼칠 수 없습니다".into(),
+        )),
+        Generator::Boolean { .. } => Err(AppError::Invalid(
+            "합친 형상은 분리한 뒤 파트별로 재단해 주세요".into(),
         )),
     }
 }

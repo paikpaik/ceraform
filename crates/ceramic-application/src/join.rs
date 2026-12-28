@@ -1,0 +1,142 @@
+//! 파트 합치기와 빼기.
+
+use crate::model::{build_mesh, RADIAL_SEGMENTS};
+use crate::AppError;
+use ceramic_domain::{BooleanOperation, Generator, Part, Transform};
+use ceramic_geometry::{self as geo, boolean, BooleanOp, TriangleMesh};
+use std::collections::VecDeque;
+use std::sync::{Mutex, PoisonError};
+
+/// 같은 형상을 검사, 표시, 측정할 때마다 다시 계산하지 않도록 최근 결과를 남긴다.
+static RECENT: Mutex<VecDeque<(Key, TriangleMesh)>> = Mutex::new(VecDeque::new());
+const MAX_RECENT: usize = 8;
+
+type Key = (BooleanOperation, bool, Vec<Part>);
+
+pub(crate) fn join_mesh(
+    operation: BooleanOperation,
+    trim_inside: bool,
+    parts: &[Part],
+) -> Result<TriangleMesh, AppError> {
+    let recent = || RECENT.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, mesh)) = recent()
+        .iter()
+        .find(|((o, t, p), _)| *o == operation && *t == trim_inside && p == parts)
+    {
+        return Ok(mesh.clone());
+    }
+    let mesh = compute(operation, trim_inside, parts)?;
+    let mut recent = recent();
+    recent.push_front(((operation, trim_inside, parts.to_vec()), mesh.clone()));
+    recent.truncate(MAX_RECENT);
+    Ok(mesh)
+}
+
+fn compute(
+    operation: BooleanOperation,
+    trim_inside: bool,
+    parts: &[Part],
+) -> Result<TriangleMesh, AppError> {
+    let invalid = |message: &str| Err(AppError::Invalid(message.into()));
+    let mut meshes = parts.iter().map(|part| {
+        build_mesh(&part.generator)
+            .map(|mesh| placed(mesh, &part.transform))
+            .map_err(|e| AppError::Invalid(format!("'{}': {e}", part.name)))
+    });
+    let base = meshes.next().expect("파트 수는 검사를 마쳤다")?;
+    let mut others = meshes.next().expect("파트 수는 검사를 마쳤다")?;
+    for mesh in meshes {
+        others = boolean(&others, &mesh?, BooleanOp::Union)?;
+    }
+
+    let mesh = match operation {
+        BooleanOperation::Union => {
+            if trim_inside {
+                if let Some(space) = cavity(&parts[0].generator)? {
+                    let space = placed(space, &parts[0].transform);
+                    others = boolean(&others, &space, BooleanOp::Difference)?;
+                    if others.indices.is_empty() {
+                        return invalid(
+                            "붙일 파트가 모두 기물 안쪽에 있어 잘려 나갑니다. 바깥으로 옮겨 주세요",
+                        );
+                    }
+                }
+            }
+            boolean(&base, &others, BooleanOp::Union)?
+        }
+        BooleanOperation::Difference => {
+            let rest = boolean(&base, &others, BooleanOp::Difference)?;
+            if rest.indices.is_empty() {
+                return invalid("빼고 나면 남는 부분이 없습니다");
+            }
+            if base.volume() - rest.volume() <= 1e-9 * base.volume() {
+                return invalid("파트가 서로 겹치지 않아 깎이는 부분이 없습니다");
+            }
+            rest
+        }
+    };
+    let mesh = geo::tidy(&mesh)?;
+    mesh.validate().map_err(|defect| {
+        AppError::Invalid(format!("닫힌 형상을 만들 수 없습니다 ({defect:?})"))
+    })?;
+    let bodies = mesh.shell_volumes().iter().filter(|&&v| v > 0.0).count();
+    match operation {
+        _ if bodies == 1 => Ok(mesh),
+        BooleanOperation::Union => Err(AppError::Invalid(format!(
+            "서로 떨어진 부분이 있습니다 ({bodies}덩어리). 파트가 1mm 이상 겹치게 옮겨 주세요"
+        ))),
+        BooleanOperation::Difference => Err(AppError::Invalid(format!(
+            "깎고 나면 {bodies}조각으로 나뉩니다. 이어진 부분이 남게 옮겨 주세요"
+        ))),
+    }
+}
+
+fn placed(mut mesh: TriangleMesh, transform: &Transform) -> TriangleMesh {
+    if *transform != Transform::IDENTITY {
+        for p in &mut mesh.positions {
+            *p = transform.apply(*p);
+        }
+    }
+    mesh
+}
+
+/// 기물의 안쪽 공간. 벽과 닿는 면은 기물과 같은 정점을 써서 자른 자리가 안쪽 면에 정확히 맞는다.
+fn cavity(generator: &Generator) -> Result<Option<TriangleMesh>, AppError> {
+    let raised = |mesh: TriangleMesh, y: f64| {
+        let up = Transform {
+            position: [0.0, y, 0.0],
+            ..Transform::IDENTITY
+        };
+        placed(mesh, &up)
+    };
+    Ok(match *generator {
+        Generator::Cylinder {
+            diameter_mm,
+            height_mm,
+            wall_mm: Some(wall),
+        } => {
+            let inner = diameter_mm / 2.0 - wall;
+            let space = geo::cylinder(inner, height_mm - wall, RADIAL_SEGMENTS, 1)?;
+            Some(raised(space, wall))
+        }
+        Generator::Box {
+            width_mm,
+            depth_mm,
+            height_mm,
+            wall_mm: Some(wall),
+        } => {
+            let [w, d] = [width_mm, depth_mm].map(|v| v - 2.0 * wall);
+            Some(raised(geo::block(w, d, height_mm - wall)?, wall))
+        }
+        Generator::Coil {
+            ref path,
+            coil_mm,
+            base_mm,
+            smoothed,
+        } => Some(geo::coil_vessel(path, coil_mm, base_mm, smoothed)?.cavity(RADIAL_SEGMENTS)?),
+        Generator::Boolean { ref parts, .. } => {
+            cavity(&parts[0].generator)?.map(|space| placed(space, &parts[0].transform))
+        }
+        _ => None,
+    })
+}

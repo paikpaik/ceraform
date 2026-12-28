@@ -1,7 +1,7 @@
 use crate::{build_mesh, AppError};
 use ceramic_domain::{
-    validate_name, Clay, DimensionBasis, Generator, Invalid, Project, SceneObject, Transform,
-    Units, SCHEMA_VERSION,
+    validate_name, BooleanOperation, Clay, DimensionBasis, Generator, Invalid, Part, Project,
+    SceneObject, Transform, Units, SCHEMA_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -27,6 +27,15 @@ pub enum Edit {
         id: String,
     },
     DeleteObject {
+        id: String,
+    },
+    /// 첫 객체를 바탕으로 나머지를 합치거나 뺀다. 같은 연산으로 이미 합친 객체에는 파트를 더한다.
+    JoinObjects {
+        ids: Vec<String>,
+        operation: BooleanOperation,
+    },
+    /// 합친 객체를 원본 파트로 되돌린다.
+    SeparateObject {
         id: String,
     },
     SetClay {
@@ -220,6 +229,26 @@ fn edit_project(project: &mut Project, edit: Edit) -> Result<Option<String>, App
             let index = index_of(project, &id)?;
             project.objects.remove(index);
         }
+        Edit::JoinObjects { ids, operation } => return join(project, &ids, operation).map(Some),
+        Edit::SeparateObject { id } => {
+            let index = index_of(project, &id)?;
+            let object = project.objects.remove(index);
+            let Generator::Boolean { parts, .. } = object.generator else {
+                return Err(AppError::Invalid("합친 객체만 분리할 수 있습니다".into()));
+            };
+            let mut first = None;
+            for (i, part) in parts.into_iter().enumerate() {
+                let restored = SceneObject {
+                    id: Uuid::new_v4().to_string(),
+                    name: unique_name(project, &part.name),
+                    transform: object.transform.compose(&part.transform),
+                    generator: part.generator,
+                };
+                let id = insert(project, index + i, restored)?;
+                first.get_or_insert(id);
+            }
+            return Ok(first);
+        }
         Edit::SetClay { clay } => {
             clay.validate()?;
             project.clay = clay;
@@ -230,6 +259,68 @@ fn edit_project(project: &mut Project, edit: Edit) -> Result<Option<String>, App
         }
     }
     Ok(None)
+}
+
+fn join(
+    project: &mut Project,
+    ids: &[String],
+    operation: BooleanOperation,
+) -> Result<String, AppError> {
+    let unique: HashSet<_> = ids.iter().collect();
+    if ids.len() < 2 || unique.len() != ids.len() {
+        return Err(AppError::Invalid(
+            "서로 다른 파트를 2개 이상 골라 주세요".into(),
+        ));
+    }
+    let mut chosen = Vec::with_capacity(ids.len());
+    for id in ids {
+        let found = project.objects.iter().find(|o| &o.id == id);
+        chosen.push(found.ok_or(AppError::ObjectNotFound)?.clone());
+    }
+    let mut rest = chosen.into_iter();
+    let base = rest.next().expect("두 개 이상임을 확인했다");
+    let (trim_inside, mut parts) = match base.generator {
+        Generator::Boolean {
+            operation: existing,
+            trim_inside,
+            parts,
+        } if existing == operation => (trim_inside, parts),
+        generator => (
+            true,
+            vec![Part {
+                name: base.name.clone(),
+                transform: Transform::IDENTITY,
+                generator,
+            }],
+        ),
+    };
+    let to_base = base.transform.inverse();
+    parts.extend(rest.map(|object| Part {
+        transform: to_base.compose(&object.transform),
+        name: object.name,
+        generator: object.generator,
+    }));
+
+    project
+        .objects
+        .retain(|o| o.id == base.id || !unique.contains(&o.id));
+    let index = project
+        .objects
+        .iter()
+        .position(|o| o.id == base.id)
+        .expect("바탕 파트는 남겨 두었다");
+    project.objects.remove(index);
+    let joined = SceneObject {
+        id: Uuid::new_v4().to_string(),
+        name: base.name,
+        transform: base.transform,
+        generator: Generator::Boolean {
+            operation,
+            trim_inside,
+            parts,
+        },
+    };
+    insert(project, index, joined)
 }
 
 fn insert(project: &mut Project, index: usize, object: SceneObject) -> Result<String, AppError> {

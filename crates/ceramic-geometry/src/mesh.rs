@@ -30,6 +30,30 @@ impl TriangleMesh {
             .sum()
     }
 
+    /// 이어진 표면마다의 부호 있는 체적. 양수는 떨어진 덩어리, 음수는 안에 갇힌 빈 공간이다.
+    pub fn shell_volumes(&self) -> Vec<f64> {
+        fn root(parent: &mut [u32], mut v: u32) -> u32 {
+            while parent[v as usize] != v {
+                parent[v as usize] = parent[parent[v as usize] as usize];
+                v = parent[v as usize];
+            }
+            v
+        }
+        let mut parent: Vec<u32> = (0..self.positions.len() as u32).collect();
+        for t in &self.indices {
+            for v in [t[1], t[2]] {
+                let (a, b) = (root(&mut parent, t[0]), root(&mut parent, v));
+                parent[a as usize] = b;
+            }
+        }
+        let mut volumes: HashMap<u32, f64> = HashMap::new();
+        for t in &self.indices {
+            let [a, b, c] = t.map(|i| self.positions[i as usize]);
+            *volumes.entry(root(&mut parent, t[0])).or_default() += dot(a, cross(b, c)) / 6.0;
+        }
+        volumes.into_values().collect()
+    }
+
     /// 축에 나란한 경계의 최소점과 최대점. 빈 메시면 `None`.
     pub fn bounds(&self) -> Option<([f64; 3], [f64; 3])> {
         let first = *self.positions.first()?;

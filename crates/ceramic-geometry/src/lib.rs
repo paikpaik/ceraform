@@ -2,6 +2,7 @@
 //!
 //! 단위는 mm, 좌표계는 오른손 Y-up이며 삼각형은 바깥에서 볼 때 반시계 방향이다.
 
+mod boolean;
 mod coil;
 mod curve;
 mod extrude;
@@ -12,6 +13,7 @@ mod revolve;
 mod sweep;
 mod unfold;
 
+pub use boolean::{boolean, tidy, BooleanOp};
 pub use coil::{coil_vessel, CoilVessel};
 pub use extrude::{block, extrude, open_box};
 pub use mesh::{MeshDefect, TriangleMesh};
@@ -27,6 +29,8 @@ pub enum GeometryError {
     InvalidSegments,
     /// 닫힌 솔리드를 만들 수 없는 단면이나 경로.
     InvalidProfile(&'static str),
+    /// Boolean 엔진이 결과를 만들지 못함.
+    BooleanFailed,
 }
 
 impl std::fmt::Display for GeometryError {
@@ -35,6 +39,10 @@ impl std::fmt::Display for GeometryError {
             Self::InvalidDimension(name) => write!(f, "치수가 올바르지 않습니다: {name}"),
             Self::InvalidSegments => write!(f, "분할 수가 허용 범위를 벗어났습니다"),
             Self::InvalidProfile(reason) => write!(f, "단면이 올바르지 않습니다: {reason}"),
+            Self::BooleanFailed => write!(
+                f,
+                "파트를 합치거나 빼는 계산에 실패했습니다. 위치를 조금 옮겨 다시 시도해 주세요"
+            ),
         }
     }
 }
