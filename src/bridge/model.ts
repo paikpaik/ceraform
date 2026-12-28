@@ -11,6 +11,7 @@ export type Generator =
   | { type: "sweep"; path: Point[]; widthMm: number; thicknessMm: number }
   | { type: "coil"; path: Point[]; coilMm: number; baseMm: number; smoothed: boolean }
   | { type: "bowl"; diameterMm: number; heightMm: number; footMm: number; wallMm: number }
+  | Wheel
   /** 지름은 바깥에서 잰 값. strainerMm은 거름망 구멍 지름이며 없으면 통째로 뚫는다. */
   | { type: "spout"; path: Point[]; baseMm: number; tipMm: number; wallMm: number; strainerMm: number | null }
   | {
@@ -25,6 +26,34 @@ export type Generator =
   | { type: "boolean"; operation: BooleanOperation; trimInside: boolean; parts: Part[] }
   /** mesh는 Rust가 가진 메시의 ID. source는 조각 전의 형상이다. */
   | { type: "sculpted"; source: Generator; mesh: string };
+
+/** 물레 기물. 점은 [반지름, 높이]이며 아래에서 위로 간다. */
+export interface Wheel {
+  type: "wheel";
+  /** 굽을 깎기 전의 바깥 선. */
+  outer: Point[];
+  /** 직접 고친 안쪽 선. 없으면 두께로 만든다. */
+  inner: Point[] | null;
+  wallMm: number;
+  floorMm: number;
+  cornerMm: number;
+  foot: { diameterMm: number; widthMm: number; heightMm: number } | null;
+  /** roundness: 0 평평함, 1 반원. tiltDeg: 양수면 안쪽이 높다. */
+  lip: { roundness: number; tiltDeg: number };
+}
+
+export type WheelMeasure = "height" | "rim" | "belly" | "base";
+
+/** 물레 기물의 실제 단면과 잰 치수. */
+export interface WheelSection {
+  profile: Point[];
+  inner: Point[];
+  heightMm: number;
+  rimMm: number;
+  belly: { diameterMm: number; heightMm: number } | null;
+  baseMm: number;
+  floorMm: number;
+}
 
 /** 뚜껑을 끼울 입구의 안쪽 크기. */
 export type Opening =

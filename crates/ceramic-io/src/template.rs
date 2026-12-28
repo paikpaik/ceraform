@@ -1,7 +1,7 @@
-//! 실제 크기(1:1) 재단 템플릿. SVG는 한 장에, PDF는 인쇄 용지에 나눠 그린다.
+//! 실제 크기(1:1) 재단 템플릿과 단면 도안. SVG는 한 장에, PDF는 인쇄 용지에 나눠 그린다.
 
 use crate::{write_atomic, IoError};
-use ceramic_geometry::{Outline, Piece};
+use ceramic_geometry::{Align, Drawing, Line, Mark, Outline, Piece};
 use krilla::color::rgb;
 use krilla::geom::{Path as PdfPath, PathBuilder, Point, Rect, Transform};
 use krilla::num::NormalizedF32;
@@ -41,7 +41,7 @@ impl Paper {
     }
 }
 
-/// 템플릿에 함께 인쇄하는 설명.
+/// 도면에 함께 인쇄하는 설명.
 #[derive(Debug, Clone)]
 pub struct TemplateInfo {
     pub object: String,
@@ -61,12 +61,36 @@ fn describe(piece: &Piece, info: &TemplateInfo) -> String {
     )
 }
 
-pub fn save_template_svg(
+/// 재단할 조각마다 설명을 붙인 도면
+pub fn piece_drawings(pieces: &[Piece], info: &TemplateInfo) -> Vec<Drawing> {
+    let draw = |piece| {
+        let mut captions = vec![describe(piece, info)];
+        captions.extend(piece.note.iter().map(|note| format!("점선: {note}")));
+        Drawing {
+            captions,
+            ..Drawing::from(piece)
+        }
+    };
+    pieces.iter().map(draw).collect()
+}
+
+pub fn save_drawings_svg(
     path: &Path,
-    pieces: &[Piece],
+    drawings: &[Drawing],
     info: &TemplateInfo,
 ) -> Result<(), IoError> {
-    write_atomic(path, svg(pieces, info).as_bytes())
+    write_atomic(path, svg(drawings, info).as_bytes())
+}
+
+/// SVG에서 쓰는 색, 굵기, 점선 간격
+fn svg_style(line: Line) -> (&'static str, f64, &'static str) {
+    match line {
+        Line::Cut => ("#c00000", 0.25, ""),
+        Line::Edge => ("#000", 0.35, ""),
+        Line::Guide => ("#0050a0", 0.25, r#" stroke-dasharray="3 1.5""#),
+        Line::Thin => ("#666", 0.13, ""),
+        Line::Axis => ("#666", 0.18, r#" stroke-dasharray="8 1.5 1 1.5""#),
+    }
 }
 
 fn escape(text: &str) -> String {
@@ -75,7 +99,7 @@ fn escape(text: &str) -> String {
         .replace('>', "&gt;")
 }
 
-fn svg(pieces: &[Piece], info: &TemplateInfo) -> String {
+fn svg(drawings: &[Drawing], info: &TemplateInfo) -> String {
     let mut body = String::new();
     let text = |body: &mut String, y: f64, value: &str| {
         let _ = writeln!(
@@ -98,43 +122,62 @@ fn svg(pieces: &[Piece], info: &TemplateInfo) -> String {
 
     let mut y = 38.0;
     let mut width: f64 = 2.0 * MARGIN + RULER;
-    for piece in pieces {
-        let ([x0, y0], [w, h]) = piece.outline.bounds();
+    for drawing in drawings {
+        let ([x0, y0], [w, h]) = drawing.bounds();
         let (dx, dy) = (MARGIN - x0, y - y0);
-        let shape = match &piece.outline {
-            Outline::Circle { diameter } => {
-                format!(
-                    r#"<circle cx="{dx:.4}" cy="{dy:.4}" r="{:.4}""#,
-                    diameter / 2.0
-                )
-            }
-            Outline::Polygon(points) => {
-                let list: Vec<_> = points
-                    .iter()
-                    .map(|p| format!("{:.4},{:.4}", p[0] + dx, p[1] + dy))
-                    .collect();
-                format!(r#"<polygon points="{}""#, list.join(" "))
-            }
-        };
-        let _ = writeln!(
-            body,
-            r##"{shape} fill="none" stroke="#c00000" stroke-width="0.25"/>"##
-        );
-        for [a, b] in &piece.guides {
+        for mark in &drawing.marks {
+            let (shape, line) = match mark {
+                Mark::Path {
+                    points,
+                    closed,
+                    line,
+                } => {
+                    let list: Vec<_> = points
+                        .iter()
+                        .map(|p| format!("{:.4},{:.4}", p[0] + dx, p[1] + dy))
+                        .collect();
+                    let tag = if *closed { "polygon" } else { "polyline" };
+                    (format!(r#"<{tag} points="{}""#, list.join(" ")), *line)
+                }
+                Mark::Circle {
+                    center: [x, y],
+                    radius,
+                    line,
+                } => (
+                    format!(
+                        r#"<circle cx="{:.4}" cy="{:.4}" r="{radius:.4}""#,
+                        x + dx,
+                        y + dy
+                    ),
+                    *line,
+                ),
+                Mark::Text { at, text, align } => {
+                    let anchor = match align {
+                        Align::Start => "start",
+                        Align::Middle => "middle",
+                        Align::End => "end",
+                    };
+                    let _ = writeln!(
+                        body,
+                        r##"<text x="{:.3}" y="{:.3}" font-size="{}" font-family="sans-serif" fill="#000" text-anchor="{anchor}">{}</text>"##,
+                        at[0] + dx,
+                        at[1] + dy,
+                        Drawing::TEXT_MM,
+                        escape(text)
+                    );
+                    continue;
+                }
+            };
+            let (color, stroke, dash) = svg_style(line);
             let _ = writeln!(
                 body,
-                r##"<path d="M{:.4},{:.4}L{:.4},{:.4}" fill="none" stroke="#0050a0" stroke-width="0.25" stroke-dasharray="3 1.5"/>"##,
-                a[0] + dx,
-                a[1] + dy,
-                b[0] + dx,
-                b[1] + dy
+                r#"{shape} fill="none" stroke="{color}" stroke-width="{stroke}"{dash}/>"#
             );
         }
-        text(&mut body, y + h + 6.0, &describe(piece, info));
-        if let Some(note) = &piece.note {
-            text(&mut body, y + h + 11.0, note);
+        for (i, caption) in drawing.captions.iter().enumerate() {
+            text(&mut body, y + h + 6.0 + 5.0 * i as f64, caption);
         }
-        y += h + 22.0;
+        y += h + 12.0 + 5.0 * drawing.captions.len() as f64;
         width = width.max(w + 2.0 * MARGIN);
     }
     format!(
@@ -142,16 +185,16 @@ fn svg(pieces: &[Piece], info: &TemplateInfo) -> String {
     )
 }
 
-pub fn save_template_pdf(
+pub fn save_drawings_pdf(
     path: &Path,
-    pieces: &[Piece],
+    drawings: &[Drawing],
     info: &TemplateInfo,
     paper: Paper,
 ) -> Result<(), IoError> {
-    write_atomic(path, &pdf(pieces, info, paper)?)
+    write_atomic(path, &pdf(drawings, info, paper)?)
 }
 
-/// 조각 하나를 여러 장에 나누는 방법.
+/// 도면 하나를 여러 장에 나누는 방법.
 #[derive(Debug, Clone, PartialEq)]
 struct Tiling {
     page: [f64; 2],
@@ -190,10 +233,10 @@ impl Tiling {
     }
 }
 
-fn pdf(pieces: &[Piece], info: &TemplateInfo, paper: Paper) -> Result<Vec<u8>, IoError> {
-    let plans: Vec<_> = pieces
+fn pdf(drawings: &[Drawing], info: &TemplateInfo, paper: Paper) -> Result<Vec<u8>, IoError> {
+    let plans: Vec<_> = drawings
         .iter()
-        .map(|p| Tiling::plan(p.outline.bounds().1, paper))
+        .map(|p| Tiling::plan(p.bounds().1, paper))
         .collect();
     let total: usize = plans.iter().map(Tiling::pages).sum();
     if total > MAX_PAGES {
@@ -204,7 +247,7 @@ fn pdf(pieces: &[Piece], info: &TemplateInfo, paper: Paper) -> Result<Vec<u8>, I
     let font = korean_font()?;
     let mut document = krilla::Document::new();
     let mut number = 0;
-    for (piece, plan) in pieces.iter().zip(&plans) {
+    for (drawing, plan) in drawings.iter().zip(&plans) {
         for row in 0..plan.count[1] {
             for column in 0..plan.count[0] {
                 number += 1;
@@ -214,7 +257,7 @@ fn pdf(pieces: &[Piece], info: &TemplateInfo, paper: Paper) -> Result<Vec<u8>, I
                 let mut surface = page.surface();
                 // 이후 좌표는 모두 mm
                 surface.push_transform(&Transform::from_scale(PT_PER_MM, PT_PER_MM));
-                draw_tile(&mut surface, piece, plan, [column, row]);
+                draw_tile(&mut surface, &font, drawing, plan, [column, row]);
                 let place = if plan.pages() == 1 {
                     String::new()
                 } else {
@@ -226,14 +269,9 @@ fn pdf(pieces: &[Piece], info: &TemplateInfo, paper: Paper) -> Result<Vec<u8>, I
                         plan.count[1]
                     )
                 };
-                let mut footer = vec![
-                    RULER_NOTE.to_string(),
-                    describe(piece, info),
-                    format!("{} · {number}/{total}쪽{place}", info.basis),
-                ];
-                if let Some(note) = &piece.note {
-                    footer.insert(2, format!("검은 점선: {note}"));
-                }
+                let mut footer = vec![RULER_NOTE.to_string()];
+                footer.extend(drawing.captions.iter().cloned());
+                footer.push(format!("{} · {number}/{total}쪽{place}", info.basis));
                 draw_footer(&mut surface, &font, plan.page[1], &footer);
                 surface.pop();
                 surface.finish();
@@ -246,7 +284,7 @@ fn pdf(pieces: &[Piece], info: &TemplateInfo, paper: Paper) -> Result<Vec<u8>, I
         .map_err(|e| IoError::Template(format!("PDF를 만들지 못했습니다: {e:?}")))
 }
 
-fn draw_tile(surface: &mut Surface, piece: &Piece, plan: &Tiling, at: [usize; 2]) {
+fn draw_tile(surface: &mut Surface, font: &Font, drawing: &Drawing, plan: &Tiling, at: [usize; 2]) {
     let [w, h] = plan.area;
     let clip = rectangle([MARGIN, MARGIN], [w, h]);
     surface.push_clip_path(&clip, &FillRule::NonZero);
@@ -273,32 +311,63 @@ fn draw_tile(surface: &mut Surface, piece: &Piece, plan: &Tiling, at: [usize; 2]
         }
     }
 
-    let ([x0, y0], [pw, ph]) = piece.outline.bounds();
-    set_line(surface, 0, 0.25, Some(3.0));
-    for guide in &piece.guides {
-        let moved = guide.map(|p| [p[0] - x0 + PAD, p[1] - y0 + PAD]);
-        surface.draw_path(&polyline(&moved, false));
-    }
-    set_line(surface, 0, 0.3, None);
-    match &piece.outline {
-        Outline::Circle { diameter } => {
-            let center = [PAD + pw / 2.0, PAD + ph / 2.0];
-            surface.draw_path(&circle(center, diameter / 2.0));
-            set_line(surface, 150, 0.2, None);
-            let [x, y] = center;
-            surface.draw_path(&polyline(&[[x - 4.0, y], [x + 4.0, y]], false));
-            surface.draw_path(&polyline(&[[x, y - 4.0], [x, y + 4.0]], false));
-        }
-        Outline::Polygon(points) => {
-            let moved: Vec<_> = points
-                .iter()
-                .map(|p| [p[0] - x0 + PAD, p[1] - y0 + PAD])
-                .collect();
-            surface.draw_path(&polyline(&moved, true));
+    let ([x0, y0], _) = drawing.bounds();
+    let moved = |p: [f64; 2]| [p[0] - x0 + PAD, p[1] - y0 + PAD];
+    for mark in &drawing.marks {
+        match mark {
+            Mark::Path {
+                points,
+                closed,
+                line,
+            } => {
+                set_style(surface, *line);
+                let points: Vec<_> = points.iter().map(|&p| moved(p)).collect();
+                surface.draw_path(&polyline(&points, *closed));
+            }
+            Mark::Circle {
+                center,
+                radius,
+                line,
+            } => {
+                set_style(surface, *line);
+                surface.draw_path(&circle(moved(*center), *radius));
+            }
+            Mark::Text { at, text, align } => {
+                let [x, y] = moved(*at);
+                let x = align.start(x, Drawing::text_width(text));
+                draw_text(surface, font, [x, y], text);
+            }
         }
     }
     surface.pop();
     surface.pop();
+}
+
+fn draw_text(surface: &mut Surface, font: &Font, [x, y]: [f64; 2], text: &str) {
+    surface.set_stroke(None);
+    surface.set_fill(Some(Fill {
+        paint: rgb::Color::new(0, 0, 0).into(),
+        opacity: NormalizedF32::ONE,
+        rule: FillRule::NonZero,
+    }));
+    surface.draw_text(
+        Point::from_xy(x as f32, y as f32),
+        font.clone(),
+        Drawing::TEXT_MM as f32,
+        text,
+        false,
+        TextDirection::Auto,
+    );
+}
+
+fn set_style(surface: &mut Surface, line: Line) {
+    match line {
+        Line::Cut => set_line(surface, 0, 0.3, None),
+        Line::Edge => set_line(surface, 0, 0.35, None),
+        Line::Guide => set_line(surface, 0, 0.25, Some(3.0)),
+        Line::Thin => set_line(surface, 110, 0.13, None),
+        Line::Axis => set_line(surface, 110, 0.18, Some(6.0)),
+    }
 }
 
 fn draw_footer(surface: &mut Surface, font: &Font, page_height: f64, lines: &[String]) {
@@ -311,22 +380,8 @@ fn draw_footer(surface: &mut Surface, font: &Font, page_height: f64, lines: &[St
     ] {
         surface.draw_path(&polyline(&segment, false));
     }
-    surface.set_stroke(None);
-    surface.set_fill(Some(Fill {
-        paint: rgb::Color::new(0, 0, 0).into(),
-        opacity: NormalizedF32::ONE,
-        rule: FillRule::NonZero,
-    }));
     for (i, line) in lines.iter().enumerate() {
-        let baseline = Point::from_xy(MARGIN as f32, (y + 5.0 + 4.0 * i as f64) as f32);
-        surface.draw_text(
-            baseline,
-            font.clone(),
-            3.0,
-            line,
-            false,
-            TextDirection::Auto,
-        );
+        draw_text(surface, font, [MARGIN, y + 5.0 + 4.0 * i as f64], line);
     }
 }
 
@@ -424,7 +479,10 @@ mod tests {
 
     #[test]
     fn svg_is_drawn_in_real_millimeters() {
-        let out = svg(&unfold_cup(80.0, 90.0, 4.0, Seam::Miter), &info());
+        let out = svg(
+            &piece_drawings(&unfold_cup(80.0, 90.0, 4.0, Seam::Miter), &info()),
+            &info(),
+        );
         // 벽 238.761 + 사선 여유 4 + 여백 20
         assert!(out.contains(r#"width="262.761mm""#));
         assert!(out.contains(r#"viewBox="0 0 262.761 "#));
@@ -457,7 +515,7 @@ mod tests {
 
     #[test]
     fn pdf_pages_are_checked_before_drawing() {
-        let huge = unfold_cup(8000.0, 5000.0, 10.0, Seam::Butt);
+        let huge = piece_drawings(&unfold_cup(8000.0, 5000.0, 10.0, Seam::Butt), &info());
         assert!(matches!(
             pdf(&huge, &info(), Paper::A4),
             Err(IoError::Template(_))
@@ -468,7 +526,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     fn pdf_is_created_with_system_font() {
         let out = pdf(
-            &unfold_cup(120.0, 90.0, 4.0, Seam::Miter),
+            &piece_drawings(&unfold_cup(120.0, 90.0, 4.0, Seam::Miter), &info()),
             &info(),
             Paper::A4,
         )

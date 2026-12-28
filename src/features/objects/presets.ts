@@ -1,6 +1,7 @@
-import type { Generator, SceneObject, Transform, Vec3 } from "../../bridge/model";
+import type { Generator, Point, SceneObject, Transform, Vec3, Wheel } from "../../bridge/model";
+import { smoothSpans, spanAt } from "../profile/curve";
 
-export type ShapeKind = Exclude<Generator["type"], "boolean" | "sculpted" | "lid">;
+export type ShapeKind = Exclude<Generator["type"], "boolean" | "sculpted" | "lid" | "wheel">;
 
 export const SHAPE_LABELS: Record<ShapeKind, string> = {
   extrusion: "평판",
@@ -12,6 +13,8 @@ export const SHAPE_LABELS: Record<ShapeKind, string> = {
   spout: "물대",
 };
 
+export type WheelKind = keyof typeof WHEEL_TEMPLATES;
+
 const at = (position: Vec3): Transform => ({ position, rotationQuaternion: [0, 0, 0, 1] });
 
 /** 합치거나 조각한 형상이면 기준이 되는 처음 형상. 기준 파트의 배치는 합친 객체와 같다. */
@@ -19,6 +22,9 @@ const foundation = (generator: Generator): Generator => {
   if (generator.type === "boolean") return foundation(generator.parts[0].generator);
   return generator.type === "sculpted" ? foundation(generator.source) : generator;
 };
+
+/** 물레에서 시작한 형상이면 단면 도안을 만들 수 있다. */
+export const isWheel = (generator: Generator) => foundation(generator).type === "wheel";
 
 /** 뚜껑이거나 뚜껑에 구멍을 낸 것인지. */
 export const isLid = (generator: Generator) => foundation(generator).type === "lid";
@@ -38,16 +44,32 @@ export function isSculpted(generator: Generator): boolean {
   return generator.type === "sculpted";
 }
 
+/** 두께가 고르다고 볼 수 없어 점검이 필요한 형상인지. */
+export function hasUnevenWall(generator: Generator): boolean {
+  if (generator.type === "boolean") return generator.parts.some((part) => hasUnevenWall(part.generator));
+  return generator.type === "sculpted" || (generator.type === "wheel" && generator.inner !== null);
+}
+
 /** 속이 비어 무언가를 담을 수 있는 형상인지. */
 export function isVessel(generator: Generator): boolean {
   const shape = foundation(generator);
-  return shape.type === "coil" || shape.type === "bowl" || ((shape.type === "box" || shape.type === "cylinder") && shape.wallMm !== null);
+  return shape.type === "coil" || shape.type === "bowl" || shape.type === "wheel" || ((shape.type === "box" || shape.type === "cylinder") && shape.wallMm !== null);
 }
 
 /** 바닥이 y=0인 몸통의 높이와, 높이마다 벽 가운데까지의 거리(X 방향). */
 interface Body {
   height: number;
   wallAt(y: number): number;
+}
+
+/** 곡선이 높이 y를 지나는 곳의 반지름. */
+function radiusAt(line: Point[], y: number): number {
+  const points = [line[0], ...smoothSpans(line).flatMap((span) => [1, 2, 3, 4, 5, 6, 7, 8].map((i) => spanAt(span, i / 8)))];
+  const above = points.findIndex((p) => p[1] >= y);
+  if (above === -1) return points[points.length - 1][0];
+  if (above === 0) return points[0][0];
+  const [a, b] = [points[above - 1], points[above]];
+  return a[0] + ((y - a[1]) / (b[1] - a[1])) * (b[0] - a[0]);
 }
 
 function bodyOf(generator: Generator): Body | null {
@@ -73,13 +95,16 @@ function bodyOf(generator: Generator): Body | null {
       const { path, coilMm } = shape;
       return {
         height: path[path.length - 1][1] - path[0][1] + coilMm,
-        // 제어점 사이는 직선으로 어림한다.
+        wallAt: (y) => radiusAt(path, y - coilMm / 2 + path[0][1]),
+      };
+    }
+    case "wheel": {
+      const { outer, inner, wallMm } = shape;
+      return {
+        height: outer[outer.length - 1][1] - outer[0][1],
         wallAt: (y) => {
-          const target = y - coilMm / 2 + path[0][1];
-          const i = Math.max(1, path.findIndex((p) => p[1] >= target));
-          const [a, b] = target > path[path.length - 1][1] ? path.slice(-2) : [path[i - 1], path[i]];
-          const t = Math.min(1, Math.max(0, (target - a[1]) / (b[1] - a[1])));
-          return a[0] + t * (b[0] - a[0]);
+          const outside = radiusAt(outer, y + outer[0][1]);
+          return inner ? (outside + radiusAt(inner, y + outer[0][1])) / 2 : outside - wallMm / 2;
         },
       };
     }
@@ -168,6 +193,10 @@ function spanX(generator: Generator): [number, number] {
       const outer = Math.max(...generator.path.map((p) => p[0])) + generator.coilMm / 2;
       return [-outer, outer];
     }
+    case "wheel": {
+      const outer = Math.max(...generator.outer.map((p) => p[0]));
+      return [-outer, outer];
+    }
     case "sculpted":
       return spanX(generator.source);
     case "boolean": {
@@ -186,17 +215,21 @@ function spanX(generator: Generator): [number, number] {
 const GAP_MM = 20;
 
 /** 새 파트를 기존 파트의 오른쪽에 놓는다. 손잡이와 물대는 선택한 기물에 맞춘다. */
-export function createShape(kind: ShapeKind, objects: SceneObject[], selected: SceneObject | null) {
-  const name = SHAPE_LABELS[kind];
-  if (kind === "sweep") return { name, ...handleFor(selected) };
-  if (kind === "spout") return { name, ...spoutFor(selected) };
-  const generator = DEFAULTS[kind];
+export function createShape(kind: ShapeKind | WheelKind, objects: SceneObject[], selected: SceneObject | null) {
+  if (kind === "sweep") return { name: SHAPE_LABELS[kind], ...handleFor(selected) };
+  if (kind === "spout") return { name: SHAPE_LABELS[kind], ...spoutFor(selected) };
+  const { name, generator } =
+    kind in WHEEL_TEMPLATES
+      ? WHEEL_TEMPLATES[kind as WheelKind]
+      : { name: SHAPE_LABELS[kind as BasicKind], generator: DEFAULTS[kind as BasicKind] };
   const right = Math.max(...objects.map((o) => o.transform.position[0] + spanX(o.generator)[1]));
   const x = objects.length ? Math.ceil(right + GAP_MM - spanX(generator)[0]) : 0;
   return { name, transform: at([x, 0, 0]), generator };
 }
 
-const DEFAULTS: Record<Exclude<ShapeKind, "sweep" | "spout">, Generator> = {
+type BasicKind = Exclude<ShapeKind, "sweep" | "spout">;
+
+const DEFAULTS: Record<BasicKind, Generator> = {
   extrusion: {
     type: "extrusion",
     outline: [[-50, -40], [50, -40], [50, 40], [-50, 40]],
@@ -211,5 +244,52 @@ const DEFAULTS: Record<Exclude<ShapeKind, "sweep" | "spout">, Generator> = {
     coilMm: 9,
     baseMm: 7,
     smoothed: false,
+  },
+};
+
+const thrown = (
+  outer: Point[],
+  [wallMm, floorMm, cornerMm]: [number, number, number],
+  foot: Wheel["foot"],
+): Wheel => ({
+  type: "wheel",
+  outer,
+  inner: null,
+  wallMm,
+  floorMm,
+  cornerMm,
+  foot,
+  lip: { roundness: 1, tiltDeg: 0 },
+});
+
+/** 물레 기본 기형. 입술까지 잰 완성 높이와 입구 지름이 딱 떨어지게 점을 맞췄다. */
+export const WHEEL_TEMPLATES = {
+  wheelCup: {
+    name: "컵",
+    generator: thrown([[28, 0], [38, 13.69], [41.01, 46.95], [42.017, 89.983]], [4, 5, 10], {
+      diameterMm: 50,
+      widthMm: 5,
+      heightMm: 5,
+    }),
+  },
+  wheelBowl: {
+    name: "그릇",
+    generator: thrown([[31, 0], [51.9, 16.91], [68.56, 41.78], [75.315, 69.632]], [4.5, 6, 20], {
+      diameterMm: 58,
+      widthMm: 5,
+      heightMm: 7,
+    }),
+  },
+  wheelPlate: {
+    name: "접시",
+    generator: thrown([[66, 0], [85.14, 7.01], [100.56, 16.02], [110.994, 28.034]], [5, 6, 15], {
+      diameterMm: 124,
+      widthMm: 6,
+      heightMm: 5,
+    }),
+  },
+  wheelVase: {
+    name: "화병",
+    generator: thrown([[36, 0], [53.77, 39.74], [59.57, 84.44], [39.96, 139.07], [25.23, 170.86], [33.334, 198.675]], [5, 7, 12], null),
   },
 };

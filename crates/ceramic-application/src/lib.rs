@@ -6,11 +6,14 @@ mod lid;
 mod model;
 mod pierce;
 mod sculpt;
+mod wheel;
 
 pub use document::{Document, DocumentView, Edit};
 pub use model::{
     build_mesh, export_mesh, inspect, unfold, Basis, CoilPlan, Inspection, SeamChoice, Size,
 };
+
+pub use wheel::{fit_wheel, wheel_drawings, wheel_section, Belly, WheelMeasure, WheelSection};
 
 pub use sculpt::{check_shape, sculptor, ShapeCheck};
 

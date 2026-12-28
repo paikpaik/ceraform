@@ -10,11 +10,12 @@ import { PartList } from "../features/inspector/PartList";
 import { openGroup, partAt, withPart, type PartPath } from "../features/inspector/parts";
 import { DEFAULT_DRILL, PiercePanel, type Drill } from "../features/inspector/PiercePanel";
 import { PlacementFields } from "../features/inspector/PlacementFields";
-import { TemplatePanel } from "../features/template/TemplatePanel";
+import { SectionPanel, TemplatePanel } from "../features/template/TemplatePanel";
 import { ShapeFields } from "../features/inspector/ShapeFields";
 import { ObjectPanel } from "../features/objects/ObjectPanel";
-import { createShape, hostFor, isSculpted, isVessel, type ShapeKind } from "../features/objects/presets";
+import { createShape, hasUnevenWall, hostFor, isVessel, isWheel } from "../features/objects/presets";
 import { ProfileEditor } from "../features/profile/ProfileEditor";
+import { WheelEditor } from "../features/profile/WheelEditor";
 import { DEFAULT_BRUSH, SculptPanel, SculptStart } from "../features/sculpt/SculptPanel";
 import { ShapeCheck } from "../features/sculpt/ShapeCheck";
 import { Viewport } from "../features/viewport/Viewport";
@@ -173,6 +174,11 @@ export function App() {
     }
   };
 
+  const exportSection = async (id: string, format: TemplateFormat) => {
+    setNotice(null);
+    if (await run(() => api.exportSection(id, format, template))) setNotice("단면 도안을 저장했습니다");
+  };
+
   if (!doc) return <p role="alert">{error}</p>;
 
   const generator = target?.generator;
@@ -187,6 +193,8 @@ export function App() {
     const shape = next && shapeWith({ generator: next });
     setPreview(shape && selected ? { id: selected.id, generator: shape } : null);
   };
+  const previewing = preview && preview.id === selected?.id ? preview.generator : null;
+  const previewed = previewing && part ? partAt(previewing, partPath)?.generator : previewing;
   const message = error ?? shapeError;
 
   return (
@@ -202,7 +210,7 @@ export function App() {
         objects={objects}
         selectedIds={selectedIds}
         onSelect={choose}
-        onAdd={(kind: ShapeKind) => void select(edit({ type: "addObject", ...createShape(kind, objects, selected) }))}
+        onAdd={(kind) => void select(edit({ type: "addObject", ...createShape(kind, objects, selected) }))}
         onDuplicate={(id) => void select(edit({ type: "duplicateObject", id }))}
         onDelete={remove}
       />
@@ -222,6 +230,15 @@ export function App() {
           onError={setError}
           onShapeError={setShapeError}
         />
+        {selected && generator?.type === "wheel" && (
+          <WheelEditor
+            key={`${selected.id}/${partPath}`}
+            wheel={generator}
+            shown={previewed?.type === "wheel" ? previewed : generator}
+            onPreview={previewShape}
+            onCommit={(next) => commit({ generator: next })}
+          />
+        )}
         {selected && profile && (
           <ProfileEditor
             key={`${selected.id}/${partPath}`}
@@ -305,7 +322,7 @@ export function App() {
             )}
             <h2>치수 확인</h2>
             <Measurements id={selected.id} revision={doc.revision} />
-            {isSculpted(selected.generator) && <ShapeCheck id={selected.id} revision={doc.revision} minWallMm={brush.minWallMm} />}
+            {hasUnevenWall(selected.generator) && <ShapeCheck id={selected.id} revision={doc.revision} minWallMm={brush.minWallMm} />}
             <PiercePanel active={drillOn} drill={drill} onToggle={setDrillOn} onDrill={setDrill} />
             {isVessel(selected.generator) && (
               <div className="sculpt">
@@ -316,7 +333,14 @@ export function App() {
               </div>
             )}
             {!sculpted && <SculptStart onStart={(detailMm) => void prepareSculpt(selected.id, detailMm)} />}
-            {!opened && !sculpted && (
+            {isWheel(selected.generator) && (
+              <SectionPanel
+                options={template}
+                onChange={setTemplate}
+                onExport={(format) => void exportSection(selected.id, format)}
+              />
+            )}
+            {!opened && !sculpted && !isWheel(selected.generator) && (
               <TemplatePanel
                 id={selected.id}
                 revision={doc.revision}

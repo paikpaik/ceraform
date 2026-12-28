@@ -37,7 +37,9 @@ export function smoothSpans(points: Point[]): Span[] {
   });
 }
 
-export function spanMiddle({ from, c1, c2, to }: Span): Point {
-  const at = (k: 0 | 1) => (from[k] + 3 * c1[k] + 3 * c2[k] + to[k]) / 8;
+/** 구간에서 0(시작)과 1(끝) 사이 t 위치의 점. */
+export function spanAt({ from, c1, c2, to }: Span, t: number): Point {
+  const u = 1 - t;
+  const at = (k: 0 | 1) => u * u * u * from[k] + 3 * u * u * t * c1[k] + 3 * u * t * t * c2[k] + t * t * t * to[k];
   return [at(0), at(1)];
 }

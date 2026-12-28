@@ -3,7 +3,7 @@
 mod meshes;
 mod template;
 
-pub use template::{save_template_pdf, save_template_svg, Paper, TemplateInfo};
+pub use template::{piece_drawings, save_drawings_pdf, save_drawings_svg, Paper, TemplateInfo};
 
 use ceramic_domain::{Clay, Project, SCHEMA_VERSION};
 use ceramic_geometry::TriangleMesh;

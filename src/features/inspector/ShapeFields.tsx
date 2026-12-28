@@ -1,5 +1,6 @@
 import { NumberField } from "../../components/NumberField";
 import type { Generator, Opening } from "../../bridge/model";
+import { WheelFields } from "./WheelFields";
 
 interface ShapeFieldsProps {
   generator: Generator;
@@ -29,6 +30,8 @@ export function ShapeFields({ generator, onCommit, onPreview }: ShapeFieldsProps
     case "boolean": // PartList에서 다룬다.
     case "sculpted": // SculptPanel에서 다룬다.
       return null;
+    case "wheel":
+      return <WheelFields wheel={g} onCommit={onCommit} onPreview={onPreview} />;
     case "extrusion":
       return field("두께", g.thicknessMm, (thicknessMm) => ({ ...g, thicknessMm }));
     case "sweep":

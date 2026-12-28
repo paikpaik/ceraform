@@ -2,11 +2,11 @@ use crate::dialogs;
 use crate::state::AppState;
 use crate::transfer::encode_mesh;
 use ceramic_application::{
-    build_mesh, export_mesh, inspect, unfold, Basis, Document, DocumentView, Edit, Inspection,
-    SeamChoice, ShapeCheck,
+    build_mesh, export_mesh, inspect, unfold, wheel_drawings, Basis, Document, DocumentView, Edit,
+    Inspection, SeamChoice, ShapeCheck, WheelMeasure, WheelSection,
 };
-use ceramic_domain::{Clay, Generator};
-use ceramic_geometry::{Outline, Piece};
+use ceramic_domain::{Clay, Generator, SceneObject};
+use ceramic_geometry::{Drawing, Outline, Piece};
 use ceramic_io::{Paper, TemplateInfo};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -124,6 +124,18 @@ pub fn generate_mesh(generator: Generator) -> Result<Response> {
         .map_err(text)
 }
 
+/// 물레 기물의 단면과 잰 치수. 편집 중 미리보기에도 쓴다.
+#[tauri::command(async)]
+pub fn wheel_section(generator: Generator) -> Result<WheelSection> {
+    ceramic_application::wheel_section(&generator).map_err(text)
+}
+
+/// 잰 치수가 `value`가 되도록 고친 물레 기물.
+#[tauri::command(async)]
+pub fn fit_wheel(generator: Generator, measure: WheelMeasure, value: f64) -> Result<Generator> {
+    ceramic_application::fit_wheel(&generator, measure, value).map_err(text)
+}
+
 #[tauri::command(async)]
 pub fn inspect_object(state: State<AppState>, id: String) -> Result<Inspection> {
     let (generator, clay) = {
@@ -205,32 +217,34 @@ pub enum TemplateFormat {
     Svg,
 }
 
+fn object_and_clay(state: &AppState, id: &str) -> Result<(SceneObject, Clay)> {
+    let document = state.document();
+    let object = document.object(id).map_err(text)?.clone();
+    Ok((object, document.project().clay.clone()))
+}
+
+fn template_info(object: SceneObject, basis: Basis, clay: &Clay) -> TemplateInfo {
+    TemplateInfo {
+        object: object.name,
+        basis: match basis {
+            Basis::Finished => "완성 크기 (수축 보정 없음)".into(),
+            Basis::Forming => format!(
+                "성형 크기 (수축률 {:.2}% 보정)",
+                clay.total_shrinkage() * 100.0
+            ),
+        },
+    }
+}
+
 fn unfold_by_id(
     state: &AppState,
     id: &str,
     basis: Basis,
     seam: SeamChoice,
 ) -> Result<(Vec<Piece>, TemplateInfo)> {
-    let (object, clay) = {
-        let document = state.document();
-        let object = document.object(id).map_err(text)?.clone();
-        (object, document.project().clay.clone())
-    };
+    let (object, clay) = object_and_clay(state, id)?;
     let pieces = unfold(&object.generator, basis, &clay, seam).map_err(text)?;
-    let basis = match basis {
-        Basis::Finished => "완성 크기 (수축 보정 없음)".into(),
-        Basis::Forming => format!(
-            "성형 크기 (수축률 {:.2}% 보정)",
-            clay.total_shrinkage() * 100.0
-        ),
-    };
-    Ok((
-        pieces,
-        TemplateInfo {
-            object: object.name,
-            basis,
-        },
-    ))
+    Ok((pieces, template_info(object, basis, &clay)))
 }
 
 /// 재단할 조각 목록. 펼칠 수 없는 형상이면 이유를 오류로 돌려준다.
@@ -271,6 +285,40 @@ pub fn export_template(
     paper: Paper,
 ) -> Result<Option<PathBuf>> {
     let (pieces, info) = unfold_by_id(&state, &id, basis, seam)?;
+    let drawings = ceramic_io::piece_drawings(&pieces, &info);
+    save_drawings(&app, &drawings, &info, "재단", basis, format, paper)
+}
+
+/// 물레 기물의 1:1 단면 도안과 형판을 저장하고 경로를 돌려준다. 취소하면 `None`.
+///
+/// 손잡이를 합치거나 조각한 기물이면 바탕이 된 물레 기물을 그린다.
+#[tauri::command(async)]
+pub fn export_section(
+    app: AppHandle,
+    state: State<AppState>,
+    id: String,
+    basis: Basis,
+    format: TemplateFormat,
+    paper: Paper,
+) -> Result<Option<PathBuf>> {
+    let (object, clay) = object_and_clay(&state, &id)?;
+    let mut drawings = wheel_drawings(&object.generator, basis, &clay).map_err(text)?;
+    let info = template_info(object, basis, &clay);
+    for drawing in &mut drawings {
+        drawing.captions[0] = format!("{} - {}", info.object, drawing.captions[0]);
+    }
+    save_drawings(&app, &drawings, &info, "단면", basis, format, paper)
+}
+
+fn save_drawings(
+    app: &AppHandle,
+    drawings: &[Drawing],
+    info: &TemplateInfo,
+    kind: &str,
+    basis: Basis,
+    format: TemplateFormat,
+    paper: Paper,
+) -> Result<Option<PathBuf>> {
     let label = match basis {
         Basis::Finished => "완성",
         Basis::Forming => "성형",
@@ -279,13 +327,13 @@ pub fn export_template(
         TemplateFormat::Pdf => "pdf",
         TemplateFormat::Svg => "svg",
     };
-    let name = format!("{}-재단-{label}", file_name(&info.object));
-    let Some(path) = dialogs::pick_template_path(&app, &name, extension) else {
+    let name = format!("{}-{kind}-{label}", file_name(&info.object));
+    let Some(path) = dialogs::pick_template_path(app, &name, extension) else {
         return Ok(None);
     };
     match format {
-        TemplateFormat::Pdf => ceramic_io::save_template_pdf(&path, &pieces, &info, paper),
-        TemplateFormat::Svg => ceramic_io::save_template_svg(&path, &pieces, &info),
+        TemplateFormat::Pdf => ceramic_io::save_drawings_pdf(&path, drawings, info, paper),
+        TemplateFormat::Svg => ceramic_io::save_drawings_svg(&path, drawings, info),
     }
     .map_err(text)?;
     Ok(Some(path))
