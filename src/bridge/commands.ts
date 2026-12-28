@@ -6,9 +6,11 @@ import type {
   Clay,
   DocumentView,
   Edit,
+  Firing,
   Generator,
   Glaze,
   Inspection,
+  Material,
   PhotoDraft,
   PhotoOptions,
   PieceSummary,
@@ -122,6 +124,14 @@ export const listGlazes = () => invoke<Glaze[]>("list_glazes");
 /** 이름이 같으면 바꾼다. 바뀐 목록을 돌려준다. */
 export const saveGlaze = (glaze: Glaze) => invoke<Glaze[]>("save_glaze", { glaze });
 export const deleteGlaze = (name: string) => invoke<Glaze[]>("delete_glaze", { name });
+
+export const listMaterials = () => invoke<Material[]>("list_materials");
+export const saveMaterial = (material: Material) => invoke<Material[]>("save_material", { material });
+export const deleteMaterial = (name: string) => invoke<Material[]>("delete_material", { name });
+
+export const listFirings = () => invoke<Firing[]>("list_firings");
+export const saveFiring = (firing: Firing) => invoke<Firing[]>("save_firing", { firing });
+export const deleteFiring = (name: string) => invoke<Firing[]>("delete_firing", { name });
 
 /** 취소하면 null. */
 export const savePicture = async (png: Blob) =>

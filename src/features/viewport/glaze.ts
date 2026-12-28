@@ -1,5 +1,7 @@
 import * as THREE from "three";
-import type { Coat } from "../../bridge/model";
+import type { SceneObject } from "../../bridge/model";
+import { fire, flowOf, isMixed, rawThickness } from "../glaze/fired";
+import type { Kiln } from "../glaze/glazes";
 import { EDGE_MM } from "./shading";
 
 /** Rust의 MAX_COATS와 같다. */
@@ -22,6 +24,9 @@ const FRAGMENT = /* glsl */ `
   uniform vec3 coatColor[${MAX_COATS}];
   uniform vec4 coatLook[${MAX_COATS}];  // 광택, 불투명, 모서리 비침, 반점
   uniform vec4 coatReach[${MAX_COATS}]; // 아래 끝, 위 끝, 흘러내림, 빙렬
+  uniform vec3 coatAbsorb[${MAX_COATS}];
+  uniform vec3 coatScatter[${MAX_COATS}];
+  uniform vec2 coatFilm[${MAX_COATS}];  // 배합 유약의 두께(직접 정한 유약은 0), 모서리에서 물러나는 정도
   uniform vec3 coatPlace[${MAX_COATS}]; // 입힌 곳, 굽 안쪽, 안쪽에도 아래 끝
   varying vec2 vEdge;
   varying vec3 vRegion;
@@ -90,6 +95,16 @@ const FRAGMENT = /* glsl */ `
     return longest;
   }
 
+  /** 바탕 위에 유약 한 층을 얹은 반사율(Kubelka–Munk). fired.ts의 layered와 같은 식이다. */
+  vec3 layered(vec3 ground, vec3 absorb, vec3 scatters, float mm) {
+    vec3 a = 1.0 + absorb / scatters;
+    vec3 b = sqrt(max(a * a - 1.0, 1e-6));
+    vec3 x = clamp(b * scatters * mm, 1e-4, 20.0);
+    vec3 e = exp(-2.0 * x);
+    vec3 coth = b * (1.0 + e) / (1.0 - e);
+    return clamp((1.0 - ground * (a - coth)) / (a - ground + coth), 0.0, 1.0);
+  }
+
   /** 겹친 유약의 색과 거칠기를 아래에서 위로 쌓는다. */
   void applyCoats(inout vec3 tone, inout float rough) {
     float y = vClay.y - groundY;
@@ -115,13 +130,21 @@ const FRAGMENT = /* glsl */ `
       if (mask <= 0.0) continue;
 
       // 모서리에서는 얇아지고, 오목한 곳과 흘러내린 끝에는 고인다.
-      float thin = look.z * (1.0 - smoothstep(0.0, ${EDGE_MM[0].toFixed(1)}, vEdge.x));
+      float bare = 1.0 - smoothstep(0.0, ${EDGE_MM[0].toFixed(1)}, vEdge.x);
       float pool = max(1.0 - smoothstep(0.0, ${EDGE_MM[1].toFixed(1)}, vEdge.y), 0.7 * (1.0 - smoothstep(0.0, 1.0 + 0.4 * reach.z, y - low)));
-      float body = 1.0 - 0.6 * thin;
-      vec3 color = coatColor[i];
-      vec3 seen = mix(tone * mix(vec3(1.0), color, body), color, look.y * body);
-      seen *= mix(vec3(1.0), mix(color, vec3(1.0), 0.45), pool * (1.0 - 0.6 * look.y));
-      seen *= 1.0 + 0.12 * (cloud(vClay / 16.0 + seed) - 0.5) + 0.05 * (cloud(vClay / 2.5 + seed) - 0.5);
+      float uneven = 0.12 * (cloud(vClay / 16.0 + seed) - 0.5) + 0.05 * (cloud(vClay / 2.5 + seed) - 0.5);
+      vec2 film = coatFilm[i];
+      vec3 seen;
+      if (film.x > 0.0) {
+        float mm = film.x * (1.0 - 0.8 * film.y * bare) * (1.0 + 0.9 * film.y * pool) * (1.0 + 2.0 * uneven);
+        seen = layered(tone, coatAbsorb[i], coatScatter[i], mm);
+      } else {
+        float body = 1.0 - 0.6 * look.z * bare;
+        vec3 color = coatColor[i];
+        seen = mix(tone * mix(vec3(1.0), color, body), color, look.y * body);
+        seen *= mix(vec3(1.0), mix(color, vec3(1.0), 0.45), pool * (1.0 - 0.6 * look.y));
+        seen *= 1.0 + uneven;
+      }
       if (look.w > 0.0) seen = mix(seen, vec3(0.05, 0.022, 0.01), 0.85 * spots(vClay / 3.2 + seed, look.w));
       if (reach.w > 0.0) {
         vec3 bent = vClay + 1.2 * (vec3(cloud(vClay / 6.0), cloud(vClay / 6.0 + 9.0), cloud(vClay / 6.0 + 18.0)) - 0.5);
@@ -142,6 +165,9 @@ const uniforms = () => ({
   coatColor: { value: Array.from({ length: MAX_COATS }, () => new THREE.Color()) },
   coatLook: { value: Array.from({ length: MAX_COATS }, () => new THREE.Vector4()) },
   coatReach: { value: Array.from({ length: MAX_COATS }, () => new THREE.Vector4()) },
+  coatAbsorb: { value: Array.from({ length: MAX_COATS }, () => new THREE.Vector3()) },
+  coatScatter: { value: Array.from({ length: MAX_COATS }, () => new THREE.Vector3()) },
+  coatFilm: { value: Array.from({ length: MAX_COATS }, () => new THREE.Vector2()) },
   coatPlace: { value: Array.from({ length: MAX_COATS }, () => new THREE.Vector3()) },
 });
 
@@ -170,14 +196,25 @@ export class ClayMaterial extends THREE.MeshStandardMaterial {
   override customProgramCacheKey = () => "ceraform-clay";
 
   /** 유약을 입힌다. 높이는 `groundY`에서 잰다. */
-  paint(firedColor: string, coats: Coat[]) {
-    this.color.set(firedColor);
-    const { coatCount, coatColor, coatLook, coatReach, coatPlace } = this.coats;
+  paint({ coats, firing }: SceneObject, kiln: Kiln) {
+    this.color.set(kiln.clay.firedColor);
+    const { coatCount, coatColor, coatLook, coatReach, coatAbsorb, coatScatter, coatFilm, coatPlace } = this.coats;
     coatCount.value = Math.min(MAX_COATS, coats.length);
-    coats.slice(0, MAX_COATS).forEach(({ glaze, area, fromMm, toMm, dripMm, underside, levelInside }, i) => {
-      coatColor.value[i].set(glaze.color);
-      coatLook.value[i].set(glaze.gloss, glaze.opacity, glaze.breaking, glaze.speckle);
-      coatReach.value[i].set(fromMm, toMm ?? NO_END, dripMm, glaze.crackle);
+    coats.slice(0, MAX_COATS).forEach(({ glaze, area, fromMm, toMm, dripMm, underside, levelInside, layer }, i) => {
+      if (isMixed(glaze)) {
+        const fired = fire(glaze, firing ?? kiln.firing, kiln.clay);
+        const raw = rawThickness(layer);
+        coatAbsorb.value[i].fromArray(fired.absorb);
+        coatScatter.value[i].fromArray(fired.scatter);
+        coatFilm.value[i].set(raw * fired.shrink, fired.drain);
+        coatLook.value[i].set(fired.gloss, 0, 0, 0);
+        coatReach.value[i].set(fromMm, toMm ?? NO_END, dripMm + flowOf(fired, raw), fired.crackle);
+      } else {
+        coatFilm.value[i].set(0, 0);
+        coatColor.value[i].set(glaze.color);
+        coatLook.value[i].set(glaze.gloss, glaze.opacity, glaze.breaking, glaze.speckle);
+        coatReach.value[i].set(fromMm, toMm ?? NO_END, dripMm, glaze.crackle);
+      }
       coatPlace.value[i].set(AREAS[area], underside ? 1 : 0, levelInside ? 1 : 0);
     });
   }

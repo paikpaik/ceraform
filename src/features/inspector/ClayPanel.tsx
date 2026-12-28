@@ -20,6 +20,7 @@ const sameValues = (a: Clay, b: Clay) =>
   a.firingRate === b.firingRate &&
   a.densityGPerCm3 === b.densityGPerCm3 &&
   a.firedColor === b.firedColor &&
+  a.expansion === b.expansion &&
   a.source === b.source;
 
 export function ClayPanel({ clay, onChange, onPreviewColor, onError }: ClayPanelProps) {
@@ -85,6 +86,13 @@ export function ClayPanel({ clay, onChange, onPreviewColor, onError }: ClayPanel
         value={clay.firedColor}
         onPreview={onPreviewColor}
         onCommit={(firedColor) => onChange({ ...clay, firedColor })}
+      />
+      <NumberField
+        label="열팽창"
+        step={0.1}
+        unit="10⁻⁶/K"
+        value={clay.expansion}
+        onCommit={(expansion) => onChange({ ...clay, expansion: Math.min(15, Math.max(1, expansion)) })}
       />
       <label className="check">
         <input

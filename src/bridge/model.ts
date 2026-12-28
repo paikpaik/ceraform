@@ -93,7 +93,7 @@ export type Opening =
 export type BooleanOperation = "union" | "difference";
 
 /** 합친 객체 안에 보존된 원본. 배치는 합친 객체 기준이다. */
-export type Part = Omit<SceneObject, "id" | "coats">;
+export type Part = Omit<SceneObject, "id" | "coats" | "firing">;
 
 export interface Transform {
   position: Vec3;
@@ -107,10 +107,53 @@ export interface SceneObject {
   generator: Generator;
   /** 먼저 입힌 것부터. 뒤의 것이 위에 덮인다. */
   coats: Coat[];
+  /** null이면 프로젝트의 소성을 따른다. */
+  firing: Firing | null;
 }
 
-/** 유약 하나의 구워진 모습. 비율은 모두 0에서 1. */
-export interface Glaze {
+/** 산화물의 무게 비율(%). 100에서 모자란 만큼은 굽는 동안 날아간다. */
+export type Oxides = Record<string, number>;
+
+export interface Material {
+  name: string;
+  oxides: Oxides;
+  /** 분석값의 출처. */
+  note: string;
+}
+
+export interface Ingredient {
+  material: Material;
+  amount: number;
+}
+
+/** 유약 배합. 원료의 분석값을 함께 담아 파일만으로 다시 계산할 수 있다. */
+export interface Recipe {
+  /** 합을 100으로 보는 기본 배합. */
+  base: Ingredient[];
+  /** 기본 배합 100에 더하는 양(외할 %). */
+  additions: Ingredient[];
+}
+
+/** 실제로 구운 시편. */
+export interface Sample {
+  /** 굽기 전 유약 두께. */
+  thicknessMm: number;
+  /** #rrggbb */
+  color: string;
+  /** 시편의 유약 없는 흙 색. #rrggbb */
+  clayColor: string;
+  firing: Firing;
+}
+
+/** 배합과 소성에서 모습을 계산하는 유약. */
+export interface MixedGlaze {
+  name: string;
+  recipe: Recipe;
+  samples: Sample[];
+}
+
+/** 구운 모습을 직접 정한 유약. 비율은 모두 0에서 1. */
+export interface PlainGlaze {
   name: string;
   /** #rrggbb */
   color: string;
@@ -124,6 +167,24 @@ export interface Glaze {
   /** 빙렬. */
   crackle: number;
 }
+
+export type Glaze = MixedGlaze | PlainGlaze;
+
+export type Atmosphere = "oxidation" | "neutral" | "lightReduction" | "reduction" | "heavyReduction";
+
+export interface Firing {
+  name: string;
+  peakC: number;
+  atmosphere: Atmosphere;
+  /** 최고 온도를 유지하는 시간. */
+  holdMinutes: number;
+  cooling: "fast" | "normal" | "slow";
+}
+
+/** 시유한 두께를 정하는 방법. 두께는 굽기 전 유약 층이다. */
+export type Layer =
+  | { type: "dip"; specificGravity: number; seconds: number; times: number }
+  | { type: "measured"; thicknessMm: number };
 
 export type CoatArea = "all" | "outside" | "inside";
 
@@ -139,6 +200,8 @@ export interface Coat {
   underside: boolean;
   /** 아래 끝을 안쪽에도 적용하는지. 아니면 안쪽은 바닥까지 입힌다. */
   levelInside: boolean;
+  /** 배합으로 만든 유약의 두께. */
+  layer: Layer;
 }
 
 export interface Clay {
@@ -149,12 +212,15 @@ export interface Clay {
   densityGPerCm3: number;
   /** 유약 없이 구운 색. #rrggbb */
   firedColor: string;
+  /** 열팽창 계수(×10⁻⁶/K, 20–400℃). 유약과 견주어 빙렬을 짐작한다. */
+  expansion: number;
   source: "example" | "measured";
 }
 
 export interface Project {
   name: string;
   clay: Clay;
+  firing: Firing;
   objects: SceneObject[];
 }
 
@@ -180,6 +246,7 @@ export type Edit =
   /** lid가 null이면 새 뚜껑을 만든다. */
   | { type: "fitLid"; vessel: string; lid: string | null }
   | { type: "setClay"; clay: Clay }
+  | { type: "setFiring"; firing: Firing }
   | { type: "renameProject"; name: string };
 
 export type Basis = "finished" | "forming";

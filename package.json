@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "test": "vite build --ssr tests/glaze.test.ts --outDir node_modules/.tests --emptyOutDir --logLevel warn && node node_modules/.tests/glaze.test.js",
     "tauri": "tauri",
     "bench:ipc": "VITE_IPC_BENCH=1 tauri build --no-bundle --features ipc-bench && ./target/release/ceraform"
   },

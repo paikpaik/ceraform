@@ -5,6 +5,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import * as api from "../../bridge/commands";
 import type { MeshData, MovedVertices } from "../../bridge/mesh";
 import type { Brush, Ray, SceneObject, Transform, Vec3 } from "../../bridge/model";
+import type { Kiln } from "../glaze/glazes";
 import { ClayMaterial } from "./glaze";
 import { createGrid, creasedGeometry, outlineMaterial, sculptGeometry } from "./shading";
 
@@ -31,7 +32,7 @@ export interface SceneEvents {
 
 export interface ViewportScene {
   /** 객체 목록과 배치, 선택을 문서에 맞춘다. 형상은 setGeometry로 따로 넣는다. */
-  sync(objects: SceneObject[], selectedIds: string[], firedColor: string): void;
+  sync(objects: SceneObject[], selectedIds: string[], kiln: Kiln): void;
   setGeometry(id: string, data: MeshData): void;
   setGizmo(mode: GizmoMode): void;
   /** 조각할 객체와 브러시. 조각하지 않으면 null. */
@@ -390,7 +391,7 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
   resize();
 
   return {
-    sync(objects, selectedIds, firedColor) {
+    sync(objects, selectedIds, kiln) {
       const alive = new Set(objects.map((object) => object.id));
       for (const [id, mesh] of meshes) {
         if (alive.has(id)) continue;
@@ -400,7 +401,8 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
         mesh.material.dispose();
         meshes.delete(id);
       }
-      for (const { id, transform, generator, coats } of objects) {
+      for (const object of objects) {
+        const { id, transform, generator } = object;
         let mesh = meshes.get(id);
         if (!mesh) {
           mesh = new THREE.Mesh(new THREE.BufferGeometry(), new ClayMaterial());
@@ -418,7 +420,7 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
         }
         mesh.children[0].visible = selectedIds.includes(id);
         mesh.material.stencilWrite = selectedIds.includes(id);
-        mesh.material.paint(firedColor, coats);
+        mesh.material.paint(object, kiln);
         mesh.userData.sculpted = generator.type === "sculpted";
         mesh.position.fromArray(transform.position);
         mesh.quaternion.fromArray(transform.rotationQuaternion);

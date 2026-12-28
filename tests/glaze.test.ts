@@ -1,0 +1,185 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { Clay, Firing, MixedGlaze, Oxides, Recipe } from "../src/bridge/model";
+import { analyse, blend, expansion, MOLAR, OXIDES, viscosity, type Amounts, type Analysis } from "../src/features/glaze/chemistry";
+import { baume, fire, flowOf, isMixed, layered, linear, rawThickness, seenThrough, waterFor } from "../src/features/glaze/fired";
+import { coneOf } from "../src/features/glaze/firing";
+import { GLAZES, recipeOf } from "../src/features/glaze/glazes";
+import { MATERIALS } from "../src/features/glaze/materials";
+
+const near = (actual: number, expected: number, within: number, what = "") =>
+  assert.ok(Math.abs(actual - expected) <= within, `${what} ${actual} ≠ ${expected} ± ${within}`);
+
+const PORCELAIN = "#eeeae1";
+const clay: Clay = {
+  presetId: null, name: "백자", dryingRate: 0.05, firingRate: 0.1, densityGPerCm3: 1.8, firedColor: PORCELAIN, expansion: 6.64, source: "example",
+};
+const kiln = (patch: Partial<Firing> = {}): Firing => ({ name: "", peakC: 1250, atmosphere: "reduction", holdMinutes: 30, cooling: "normal", ...patch });
+const glaze = (recipe: Recipe): MixedGlaze => ({ name: "시험", recipe, samples: [] });
+const named = (name: string) => GLAZES.find((one) => one.name === name) as MixedGlaze;
+/** 두께 raw로 입힌 색의 [빨강, 초록, 파랑]. */
+const color = (one: MixedGlaze, firing: Firing, raw = 0.8) => linear(seenThrough(fire(one, firing, clay), PORCELAIN, raw));
+
+test("칼리장석의 제게르식은 1 K2O · 1 Al2O3 · 6 SiO2", () => {
+  const { unity, ratio } = analyse(recipeOf({ 칼리장석: 100 }));
+  near(unity!.K2O, 1, 1e-9);
+  near(unity!.Al2O3, 1, 0.005);
+  near(unity!.SiO2, 6, 0.01);
+  near(ratio, 6, 0.01);
+});
+
+test("논문의 청자 배합에서 분석한 조성이 나온다", () => {
+  // Hidaka 외 2012: 표 I의 원료로 만든 유약 C를 표 II에서 XRF로 쟀다.
+  const row = (name: string, amount: number, oxides: Oxides) => ({ material: { name, note: "", oxides }, amount });
+  const recipe: Recipe = {
+    base: [
+      row("장석", 46, { SiO2: 67.32, Al2O3: 17.45, CaO: 0.1, MgO: 0.11, K2O: 10.76, Na2O: 3.08 }),
+      row("석회석", 14, { SiO2: 0.1, Al2O3: 0.02, CaO: 55.4, MgO: 0.39 }),
+      row("하동카올린", 10, { SiO2: 45.7, Al2O3: 37.1, CaO: 1.64, MgO: 0.42, K2O: 0.49, Na2O: 0.72 }),
+      row("규석", 30, { SiO2: 99.4, Al2O3: 0.3, CaO: 0.03 }),
+    ],
+    additions: [row("산화철", 1, { Fe2O3: 100 })],
+  };
+  const { weight, loss } = analyse(recipe);
+  near(weight.SiO2, 71.6, 1.5, "SiO2");
+  near(weight.Al2O3, 13.6, 1.5, "Al2O3");
+  near(weight.CaO, 8.41, 0.5, "CaO");
+  near(weight.Na2O, 1.58, 0.2, "Na2O");
+  near(weight.Fe2O3, 1.37, 0.4, "Fe2O3");
+  assert.ok(loss > 0.06 && loss < 0.09);
+});
+
+test("기본 배합의 합이 100이 아니어도 비율로 센다", () => {
+  const half = analyse(recipeOf({ 칼리장석: 25, 규석: 25 }, { 산화철: 2 }));
+  const full = analyse(recipeOf({ 칼리장석: 50, 규석: 50 }, { 산화철: 2 }));
+  for (const key of OXIDES) near(half.weight[key], full.weight[key], 1e-9, key);
+});
+
+test("점성은 원문의 검산 예제와 같은 계수로 구한다", () => {
+  // Giordano 외 2008 표 2의 안산암. 원문에는 물 2%가 들어 있고 1273 K에서 3.67이다.
+  const wt = { SiO2: 62.4, TiO2: 0.55, Al2O3: 20.01, MgO: 3.22, CaO: 9.08, Na2O: 3.52, K2O: 0.93, P2O5: 0.12 };
+  const melt = (water: number) => {
+    const moles = Object.entries(wt).map(([key, value]) => [key, value / MOLAR[key as keyof typeof wt]] as const);
+    const total = moles.reduce((sum, [, n]) => sum + n, water / 18.015);
+    const m = Object.fromEntries(moles.map(([key, n]) => [key, (n / total) * 100])) as Record<keyof typeof wt, number>;
+    const h = (water / 18.015 / total) * 100;
+    const nk = m.Na2O + m.K2O;
+    const [st, ta] = [m.SiO2 + m.TiO2, m.TiO2 + m.Al2O3];
+    const b = 159.6 * st - 173.3 * m.Al2O3 + 72.1 * m.P2O5 + 75.7 * m.MgO - 39 * m.CaO - 84.1 * (m.Na2O + h) + 141.5 * (h + Math.log(1 + h))
+      - 2.43 * st * m.MgO - 0.91 * (m.SiO2 + ta + m.P2O5) * (nk + h) + 17.6 * m.Al2O3 * nk;
+    const c = 2.75 * m.SiO2 + 15.7 * ta + 8.3 * m.MgO + 10.2 * m.CaO - 12.3 * nk - 99.5 * Math.log(1 + h)
+      + 0.3 * (m.Al2O3 + m.MgO + m.CaO - m.P2O5) * (nk + h);
+    return { m, eta: -4.55 + b / (1273 - c) };
+  };
+  near(melt(2).eta, 3.67, 0.05);
+  const dry = melt(0);
+  const mole = Object.fromEntries(OXIDES.map((key) => [key, dry.m[key as keyof typeof wt] ?? 0])) as Amounts;
+  near(viscosity({ mole } as Analysis, 1273 - 273.15), dry.eta, 1e-9);
+});
+
+test("알칼리가 많으면 열팽창이 크고 빙렬이 생긴다", () => {
+  const soda = recipeOf({ 소다장석: 85, 석회석: 15 });
+  const lime = recipeOf({ 부여장석: 35, 카올린: 20, 규석: 25, 석회석: 20 });
+  assert.ok(expansion(analyse(soda)) > expansion(analyse(lime)));
+  assert.ok(fire(glaze(soda), kiln(), clay).crackle > 0);
+  assert.equal(fire(glaze(lime), kiln(), clay).crackle, 0);
+});
+
+test("원료의 산화물 합은 100%를 넘지 않는다", () => {
+  for (const { name, oxides } of MATERIALS.flatMap(({ items }) => items)) {
+    const total = Object.values(oxides).reduce((a, b) => a + b, 0);
+    assert.ok(total > 40 && total <= 101, `${name} ${total}`);
+    assert.ok(Object.keys(oxides).every((key) => key in MOLAR), name);
+  }
+});
+
+test("예시 유약은 기본 가마에서 알맞게 녹는다", () => {
+  for (const one of GLAZES.filter(isMixed)) {
+    const { melt } = fire(one, kiln(), clay).report;
+    assert.ok(melt !== "under", `${one.name} ${melt}`);
+  }
+  assert.ok(fire(named("무광 백유"), kiln(), clay).gloss < 0.3);
+  assert.ok(fire(named("투명유"), kiln(), clay).gloss > 0.8);
+});
+
+test("온도가 낮거나 융제가 없으면 덜 녹는다", () => {
+  assert.equal(fire(named("투명유"), kiln({ peakC: 1080 }), clay).report.melt, "under");
+  assert.equal(fire(glaze(recipeOf({ 카올린: 100 })), kiln(), clay).report.melt, "under");
+  assert.equal(fire(glaze(recipeOf({ 규석: 100 })), kiln({ peakC: 1300 }), clay).report.melt, "under");
+  const frit = glaze(recipeOf({ "프릿 3124": 90, 카올린: 10 }));
+  assert.notEqual(fire(frit, kiln({ peakC: 1060 }), clay).report.melt, "under");
+});
+
+test("철은 환원에서 푸르고 산화에서 누렇다", () => {
+  const [r, g, b] = color(named("청자유"), kiln());
+  assert.ok(g > r && b > r, `환원 ${[r, g, b]}`);
+  const [r2, g2, b2] = color(named("청자유"), kiln({ atmosphere: "oxidation" }));
+  assert.ok(r2 > g2 && g2 > b2, `산화 ${[r2, g2, b2]}`);
+  assert.ok(Math.max(...color(named("흑유"), kiln())) < 0.03);
+});
+
+test("동은 산화에서 녹색, 환원에서 붉은색", () => {
+  const [r, g] = color(named("동유"), kiln({ atmosphere: "oxidation" }));
+  assert.ok(g > r);
+  const [r2, g2, b2] = color(named("진사"), kiln());
+  assert.ok(r2 > 2 * g2 && r2 > 2 * b2);
+});
+
+test("두꺼울수록 짙다", () => {
+  for (const name of ["청자유", "철유", "청유", "진사"]) {
+    const sums = [0.2, 0.5, 0.9, 1.4].map((raw) => color(named(name), kiln(), raw).reduce((a, b) => a + b));
+    assert.ok(sums.every((sum, i) => i === 0 || sum < sums[i - 1]), `${name} ${sums}`);
+  }
+});
+
+test("층의 반사율은 두께의 양 끝에서 바탕과 무한 두께로 간다", () => {
+  near(layered(0.4, 1, 2, 1e-6), 0.4, 1e-3);
+  // 무한히 두꺼운 층: 1 + K/S − √((K/S)² + 2K/S)
+  near(layered(0.4, 1, 2, 50), 1.5 - Math.sqrt(1.25), 1e-6);
+  // 흩뜨리지 않으면 두 번 지나며 먹힌다.
+  near(layered(0.8, 1, 0, 0.5), 0.8 * Math.exp(-1), 2e-3);
+});
+
+test("농도, 시간, 횟수가 늘면 두꺼워진다", () => {
+  const dip = (specificGravity: number, seconds: number, times: number) => rawThickness({ type: "dip", specificGravity, seconds, times });
+  near(dip(1.45, 3, 1), 0.75, 0.02);
+  assert.ok(dip(1.55, 3, 1) > dip(1.45, 3, 1) && dip(1.45, 6, 1) > dip(1.45, 3, 1) && dip(1.45, 3, 2) > dip(1.45, 3, 1));
+  near(baume(1.45), 45, 1e-9);
+  const water = waterFor(1000, 1.45);
+  near((1000 + water) / (1000 / 2.6 + water), 1.45, 1e-9);
+});
+
+test("흘러내림은 온도, 유지 시간, 두께에 따라 는다", () => {
+  const flow = (firing: Firing, raw = 0.8) => flowOf(fire(named("흑유"), firing, clay), raw);
+  assert.ok(flow(kiln({ peakC: 1290 })) > flow(kiln()));
+  assert.ok(flow(kiln({ holdMinutes: 90 })) > flow(kiln()));
+  near(flow(kiln(), 1) / flow(kiln(), 0.5), 4, 1e-6);
+});
+
+test("유지 시간이 없으면 콘 표의 온도에서 그 콘이 눕는다", () => {
+  for (const [peakC, cone] of [[1222, "6"], [1249, "8"], [1285, "10"], [1031, "05"]] as const) {
+    assert.equal(coneOf(kiln({ peakC, holdMinutes: 0 })), cone);
+  }
+  assert.equal(coneOf(kiln({ peakC: 1222, holdMinutes: 60 })), "8");
+});
+
+test("선 배합의 양 끝은 두 배합 그대로이고 가운데는 반씩이다", () => {
+  const [a, b] = [recipeOf({ 칼리장석: 50, 규석: 50 }, { 산화철: 2 }), recipeOf({ 칼리장석: 30, 석회석: 30 })];
+  const mid = blend([{ recipe: a, share: 1 }, { recipe: b, share: 1 }]);
+  const amounts = Object.fromEntries([...mid.base, ...mid.additions].map(({ material, amount }) => [material.name, amount]));
+  assert.deepEqual(amounts, { 칼리장석: 50, 규석: 25, 석회석: 25, 산화철: 1 });
+  assert.deepEqual(blend([{ recipe: a, share: 1 }, { recipe: b, share: 0 }]), a);
+});
+
+test("시편을 넣으면 그 두께에서 그 색이 나오고 다른 소성에는 쓰지 않는다", () => {
+  const thin = { thicknessMm: 0.4, color: "#c3d2c6", clayColor: PORCELAIN, firing: kiln() };
+  const thick = { ...thin, thicknessMm: 1, color: "#8fb0a2" };
+  const tested = { ...named("청자유"), samples: [thin, thick] };
+  const fired = fire(tested, kiln(), clay);
+  assert.ok(fired.report.calibrated);
+  for (const { thicknessMm, color: wanted } of [thin, thick]) {
+    linear(seenThrough(fired, PORCELAIN, thicknessMm)).forEach((v, i) => near(Math.sqrt(v), Math.sqrt(linear(wanted)[i]), 0.03));
+  }
+  assert.ok(!fire(tested, kiln({ atmosphere: "oxidation" }), clay).report.calibrated);
+  assert.ok(!fire(tested, kiln({ peakC: 1200 }), clay).report.calibrated);
+});

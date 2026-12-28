@@ -1,6 +1,6 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useState } from "react";
 import * as api from "../../bridge/commands";
-import type { Coat, CoatArea, Glaze, SceneObject } from "../../bridge/model";
+import type { Coat, CoatArea, Firing, Glaze, PlainGlaze, SceneObject } from "../../bridge/model";
 import { ColorField } from "../../components/ColorField";
 import { Icon } from "../../components/Icon";
 import { IconButton } from "../../components/IconButton";
@@ -10,7 +10,13 @@ import { Section } from "../../components/Section";
 import { Segmented } from "../../components/Segmented";
 import { TextField } from "../../components/TextField";
 import { MAX_COATS } from "../viewport/glaze";
-import { firstCoat, GLAZES, overCoat, seenColor } from "./glazes";
+import { sameRecipe } from "./chemistry";
+import { fire, flowOf, isMixed, meltName, rawThickness, reachesFloor } from "./fired";
+import { FiringFields } from "./FiringPanel";
+import { firstCoat, GLAZES, overCoat, type Kiln } from "./glazes";
+import { LayerFields } from "./LayerFields";
+import { RecipeDialog } from "./RecipeDialog";
+import { Swatch } from "./Tile";
 
 const AREAS = [
   { value: "all", label: "전체" },
@@ -26,27 +32,55 @@ const LOOKS = [
   ["crackle", "빙렬"],
 ] as const;
 
-function Swatch({ glaze, over }: { glaze: Glaze; over: string }) {
+const rangeOf = ({ fromMm, toMm }: Coat) => (toMm === null ? `${fromMm} mm부터` : `${fromMm}–${toMm} mm`);
+
+const sameLook = (a: Glaze, b: Glaze) =>
+  isMixed(a)
+    ? isMixed(b) && sameRecipe(a.recipe, b.recipe) && JSON.stringify(a.samples) === JSON.stringify(b.samples)
+    : !isMixed(b) && a.color === b.color && LOOKS.every(([key]) => a[key] === b[key]);
+
+/** 배합에서 짐작한 결과와 살펴볼 점. */
+function MixedSummary({ coat, kiln, onOpen }: { coat: Coat; kiln: Kiln; onOpen(): void }) {
+  if (!isMixed(coat.glaze)) return null;
+  const fired = fire(coat.glaze, kiln.firing, kiln.clay);
+  const { melt, surface, notes, calibrated } = fired.report;
   return (
-    <span className="swatch" style={{ "--tone": seenColor(over, glaze), "--gloss": glaze.gloss } as CSSProperties} />
+    <div className="tool">
+      <p className="outcome">
+        {surface} · {meltName(melt)}
+        <span className={calibrated ? "badge sure" : "badge"}>{calibrated ? "시편 보정됨" : "추정"}</span>
+      </p>
+      {reachesFloor(coat, fired) && (
+        <p role="alert">약 {flowOf(fired, rawThickness(coat.layer)).toFixed(0)} mm 흘러 판에 붙을 수 있습니다</p>
+      )}
+      {notes.map((note) => (
+        <p key={note} className="hint">
+          {note}
+        </p>
+      ))}
+      <button className="wide" onClick={onOpen}>
+        배합 보기와 고치기
+      </button>
+    </div>
   );
 }
 
-const rangeOf = ({ fromMm, toMm }: Coat) => (toMm === null ? `${fromMm} mm부터` : `${fromMm}–${toMm} mm`);
-
-const sameLook = (a: Glaze, b: Glaze) => a.color === b.color && LOOKS.every(([key]) => a[key] === b[key]);
-
 interface GlazePanelProps {
   object: SceneObject;
-  firedColor: string;
+  /** 프로젝트의 소성과 흙. */
+  kiln: Kiln;
   /** null이면 미리보기를 끝낸다. */
   onPreview(coats: Coat[] | null): void;
   onCommit(coats: Coat[]): void;
+  /** null이면 프로젝트의 소성을 따른다. */
+  onFiring(firing: Firing | null): void;
   onError(message: string): void;
 }
 
-export function GlazePanel({ object, firedColor, onPreview, onCommit, onError }: GlazePanelProps) {
+export function GlazePanel({ object, kiln: shared, onPreview, onCommit, onFiring, onError }: GlazePanelProps) {
   const { coats } = object;
+  const kiln = object.firing ? { ...shared, firing: object.firing } : shared;
+  const [mixing, setMixing] = useState(false);
   const [chosen, setChosen] = useState(coats.length - 1);
   const [mine, setMine] = useState<Glaze[]>([]);
   useEffect(() => void api.listGlazes().then(setMine, (reason) => onError(String(reason))), [onError]);
@@ -58,13 +92,13 @@ export function GlazePanel({ object, firedColor, onPreview, onCommit, onError }:
 
   const withCoat = (patch: Partial<Coat>) => coats.map((old, i) => (i === at ? { ...old, ...patch } : old));
   const change = (patch: Partial<Coat>) => onCommit(withCoat(patch));
-  const tune = (patch: Partial<Glaze>) => withCoat({ glaze: { ...coat!.glaze, ...patch } });
+  const tune = (patch: Partial<PlainGlaze>) => withCoat({ glaze: { ...(coat!.glaze as PlainGlaze), ...patch } });
   const pick = (glaze: Glaze) => (coat ? change({ glaze }) : onCommit([firstCoat(glaze, object)]));
   const store = (request: Promise<Glaze[]>) => request.then(setMine, (reason) => onError(String(reason)));
   const addOver = async () => {
     try {
       const { finished } = await api.inspectObject(object.id);
-      const next = GLAZES.find((glaze) => !coats.some((old) => old.glaze.name === glaze.name) && glaze.opacity > 0.5)!;
+      const next = GLAZES.find((glaze) => !coats.some((old) => old.glaze.name === glaze.name) && isMixed(glaze) && glaze.recipe.additions.length > 0)!;
       onCommit([...coats, overCoat(next, finished.height)]);
       setChosen(coats.length);
     } catch (reason) {
@@ -79,7 +113,7 @@ export function GlazePanel({ object, firedColor, onPreview, onCommit, onError }:
           {coats.map((one, i) => (
             <li key={i}>
               <button className="item" aria-pressed={i === at} onClick={() => setChosen(i)}>
-                <Swatch glaze={one.glaze} over={firedColor} />
+                <Swatch glaze={one.glaze} kiln={kiln} layer={one.layer} />
                 <span>{one.glaze.name}</span>
                 <small>{rangeOf(one)}</small>
               </button>
@@ -108,13 +142,15 @@ export function GlazePanel({ object, firedColor, onPreview, onCommit, onError }:
             aria-pressed={coat !== undefined && coat.glaze.name === glaze.name && sameLook(coat.glaze, glaze)}
             onClick={() => pick(glaze)}
           >
-            <Swatch glaze={glaze} over={firedColor} />
+            <Swatch glaze={glaze} kiln={kiln} />
             <span>{glaze.name}</span>
           </button>
         ))}
       </div>
       {coat && (
         <>
+          {isMixed(coat.glaze) && <MixedSummary coat={coat} kiln={kiln} onOpen={() => setMixing(true)} />}
+          {isMixed(coat.glaze) && <LayerFields layer={coat.layer} glaze={coat.glaze} kiln={kiln} onCommit={(layer) => change({ layer })} />}
           <Segmented<CoatArea> label="입힐 곳" value={coat.area} options={AREAS} onChange={(area) => change({ area })} />
           {(coat.area !== "inside" || coat.levelInside) && (
             <NumberField label="아래 끝" min={0} value={coat.fromMm} onCommit={(fromMm) => change({ fromMm })} />
@@ -146,7 +182,7 @@ export function GlazePanel({ object, firedColor, onPreview, onCommit, onError }:
           {coat.toMm !== null && (
             <NumberField label="위 끝" min={0} value={coat.toMm} onCommit={(toMm) => change({ toMm })} />
           )}
-          <NumberField label="흘러내림" min={0} value={coat.dripMm} onCommit={(dripMm) => change({ dripMm })} />
+          <NumberField label={isMixed(coat.glaze) ? "흘러내림 더하기" : "흘러내림"} min={0} value={coat.dripMm} onCommit={(dripMm) => change({ dripMm })} />
           {coat.area !== "inside" && (
             <label className="check">
               <input
@@ -157,7 +193,7 @@ export function GlazePanel({ object, firedColor, onPreview, onCommit, onError }:
               {object.generator.type === "lid" ? "뚜껑 밑면도" : "굽 안쪽도"}
             </label>
           )}
-          <details className="fine">
+          {!isMixed(coat.glaze) && (<details className="fine">
             <summary>유약 다듬기</summary>
             <TextField label="유약 이름" value={coat.glaze.name} onCommit={(name) => onCommit(tune({ name }))} />
             <ColorField
@@ -170,7 +206,7 @@ export function GlazePanel({ object, firedColor, onPreview, onCommit, onError }:
               <RangeField
                 key={key}
                 label={label}
-                value={coat.glaze[key]}
+                value={(coat.glaze as PlainGlaze)[key]}
                 onPreview={(value) => onPreview(value === null ? null : tune({ [key]: value }))}
                 onCommit={(value) => onCommit(tune({ [key]: value }))}
               />
@@ -187,8 +223,32 @@ export function GlazePanel({ object, firedColor, onPreview, onCommit, onError }:
               </button>
               {saved && <button onClick={() => void store(api.deleteGlaze(saved.name))}>내 유약 삭제</button>}
             </div>
-          </details>
-          <p className="hint">화면의 색은 짐작한 모습입니다. 흙, 두께, 가마에 따라 달라집니다.</p>
+          </details>)}
+          <p className="hint">{isMixed(coat.glaze) ? "색과 표면은 배합에서 짐작한 모습입니다. 구운 시편을 넣으면 더 정확해집니다." : "색은 직접 정한 모습이라 소성을 바꾸어도 그대로입니다."}</p>
+          <label className="check">
+            <input type="checkbox" checked={object.firing !== null} onChange={(event) => onFiring(event.target.checked ? shared.firing : null)} />
+            이 기물만 따로 굽기
+          </label>
+          {object.firing && (
+            <div className="tool">
+              <FiringFields firing={object.firing} onChange={onFiring} onError={onError} />
+            </div>
+          )}
+          {mixing && isMixed(coat.glaze) && (
+            <RecipeDialog
+              glaze={coat.glaze}
+              layer={coat.layer}
+              kiln={kiln}
+              mine={mine}
+              onSave={(glaze) => void store(api.saveGlaze(glaze))}
+              onDelete={(name) => void store(api.deleteGlaze(name))}
+              onCancel={() => setMixing(false)}
+              onApply={(glaze, layer) => {
+                setMixing(false);
+                change({ glaze, layer });
+              }}
+            />
+          )}
         </>
       )}
     </Section>
