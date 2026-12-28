@@ -21,6 +21,28 @@ import type {
   WheelSection,
 } from "./model";
 
+/** 대화에서 온 요청. */
+export interface ChatCall {
+  id: number;
+  tool: string;
+  arguments: Record<string, unknown>;
+}
+/** MCP 도구 결과 형식. */
+export interface ChatResult {
+  content: ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[];
+  isError?: boolean;
+}
+export interface ChatSetup {
+  /** Claude Code에 등록하는 명령. */
+  command: string;
+  /** Claude Desktop이 없으면 null. */
+  desktopConnected: boolean | null;
+}
+export const chatReady = () => invoke<void>("chat_ready");
+export const chatReply = (id: number, result: ChatResult) => invoke<void>("chat_reply", { id, result });
+export const chatSetup = () => invoke<ChatSetup>("chat_setup");
+export const connectClaudeDesktop = () => invoke<ChatSetup>("connect_claude_desktop");
+
 export const getDocument = () => invoke<DocumentView>("get_document");
 
 // 사용자가 대화상자에서 취소하면 null

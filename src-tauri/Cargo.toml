@@ -15,7 +15,10 @@ ceramic-application = { path = "../crates/ceramic-application" }
 ceramic-domain = { path = "../crates/ceramic-domain" }
 ceramic-geometry = { path = "../crates/ceramic-geometry" }
 ceramic-io = { path = "../crates/ceramic-io" }
+dirs = "7"
 serde = { version = "1", features = ["derive"] }
+# 다른 앱의 설정을 고칠 때 순서를 지킨다.
+serde_json = { version = "1", features = ["preserve_order"] }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 uuid = { version = "1", features = ["v4"] }

@@ -1,0 +1,405 @@
+import * as api from "../../bridge/commands";
+import type { DocumentView, Edit, Generator, Point, SceneObject, Wheel, WheelMeasure } from "../../bridge/model";
+import { withPart } from "../inspector/parts";
+import { besideAll, createShape, hasUnevenWall, isVessel } from "../objects/presets";
+import type { ViewAngle } from "../viewport/scene";
+import {
+  changed,
+  degreesOf,
+  describe,
+  findObject,
+  findTarget,
+  foundationOf,
+  numberArg,
+  overlay,
+  quaternionOf,
+  recordArg,
+  surfaceAt,
+  textArg,
+  tidy,
+  vectorArg,
+  wheelSize,
+  type Args,
+  type PierceSpot,
+} from "./shapes";
+
+/** 도구가 앱을 다루는 길. 화면의 버튼과 같은 요청을 쓴다. */
+export interface Studio {
+  selectedIds: string[];
+  /** 앞선 요청이 끝난 뒤의 문서로 처리한다. */
+  enqueue<T>(task: (current: DocumentView | null) => Promise<T>): Promise<T>;
+  accept(next: DocumentView | null): boolean;
+  select(id: string): void;
+  capture(objects: SceneObject[], angle: ViewAngle, id: string | null): Promise<string>;
+}
+
+export interface Outcome {
+  /** 대화에 돌려줄 내용. */
+  report: unknown;
+  /** JPEG data URL. */
+  picture?: string;
+  /** 문서를 바꿨을 때 화면에 띄울 말. */
+  notice?: string;
+}
+
+type Tool = (args: Args, studio: Studio) => Promise<Outcome>;
+
+const KINDS = {
+  cup: "wheelCup",
+  bowl: "wheelBowl",
+  plate: "wheelPlate",
+  vase: "wheelVase",
+  slab: "extrusion",
+  box: "box",
+  cylinder: "cylinder",
+  coil: "coil",
+  pinch: "bowl",
+  handle: "sweep",
+  spout: "spout",
+} as const;
+
+const MEASURES: [string, WheelMeasure, string][] = [
+  ["heightMm", "height", "높이"],
+  ["rimMm", "rim", "입구"],
+  ["bellyMm", "belly", "몸통"],
+  ["baseMm", "base", "바닥"],
+];
+const ANGLES: ViewAngle[] = ["studio", "front", "side", "top", "bottom"];
+
+const read = <T>(studio: Studio, task: (doc: DocumentView) => Promise<T>) =>
+  studio.enqueue(async (current) => {
+    if (!current) throw new Error("프로젝트가 아직 열리지 않았습니다");
+    return task(current);
+  });
+
+/** 최신 문서를 보고 정한 편집을 적용한다. 정하고 적용하는 사이에 다른 편집이 끼어들지 않는다. */
+const change = <T extends { edit: Edit }>(studio: Studio, plan: (doc: DocumentView) => Promise<T>) =>
+  read(studio, async (doc) => {
+    const planned = await plan(doc);
+    const { document, createdId } = await api.applyCommand(doc.revision, planned.edit);
+    studio.accept(document);
+    return { ...planned, document, createdId };
+  });
+
+const nameOf = (doc: DocumentView, id: string | null) => doc.project.objects.find((o) => o.id === id)?.name ?? "";
+
+const summary = async (object: SceneObject) =>
+  tidy({
+    id: object.id,
+    name: object.name,
+    position: object.transform.position,
+    rotationDeg: degreesOf(object.transform),
+    shape: await describe(object.generator),
+  });
+
+/** 크게 바뀌는 치수를 하나씩 맞추면 옆선이 불룩해지므로, 먼저 전체를 비율대로 늘이거나 줄인다. */
+async function scaled(wheel: Wheel, sizes: Args): Promise<Wheel> {
+  const now = await wheelSize(wheel);
+  const ratio = (key: keyof typeof now) => {
+    const value = numberArg(sizes, key);
+    return value === undefined || now[key] === null ? undefined : value / now[key];
+  };
+  const across = ratio("rimMm") ?? ratio("bellyMm") ?? ratio("baseMm") ?? 1;
+  const up = ratio("heightMm") ?? 1;
+  if (!(across > 0 && up > 0)) throw new Error("치수는 0보다 커야 합니다");
+  const scale = (points: Point[]) => points.map(([r, y]): Point => [r * across, y * up]);
+  const { foot } = wheel;
+  return {
+    ...wheel,
+    outer: scale(wheel.outer),
+    inner: wheel.inner && scale(wheel.inner),
+    foot: foot && { ...foot, diameterMm: foot.diameterMm * across },
+  };
+}
+
+/** 새 기물이면 주지 않은 치수도 비율대로 따라 바뀐다. */
+async function resized(generator: Generator, sizes: Args, fresh = false): Promise<Generator> {
+  if (generator.type === "wheel" && Object.keys(sizes).length) {
+    const reshaped = numberArg(sizes, "rimMm") !== undefined && numberArg(sizes, "baseMm") !== undefined;
+    if (fresh || (reshaped && (await wheelSize(generator)).bellyMm === null)) generator = await scaled(generator, sizes);
+  }
+  for (const [key, measure] of MEASURES) {
+    const value = numberArg(sizes, key);
+    if (value === undefined) continue;
+    if (generator.type !== "wheel") throw new Error("물레 기물이 아닙니다. change_shape로 값을 바꿔 주세요");
+    generator = await api.fitWheel(generator, measure, value);
+  }
+  return generator;
+}
+
+const TOOLS: Record<string, Tool> = {
+  get_project: (_, studio) =>
+    read(studio, async ({ project, path, dirty }) => ({
+      report: {
+        name: project.name,
+        file: path === null ? "아직 저장한 적 없음" : dirty ? "저장 안 된 변경 있음" : "저장됨",
+        clay: tidy({
+          name: project.clay.name,
+          dryingPercent: project.clay.dryingRate * 100,
+          firingPercent: project.clay.firingRate * 100,
+          densityGPerCm3: project.clay.densityGPerCm3,
+          note: project.clay.source === "example" ? "예시 값" : "직접 잰 값",
+        }),
+        selected: project.objects.filter((o) => studio.selectedIds.includes(o.id)).map((o) => o.name),
+        objects: await Promise.all(project.objects.map(summary)),
+      },
+    })),
+
+  measure_object: (args, studio) =>
+    read(studio, async (doc) => {
+      const object = findObject(doc, textArg(args, "object"), studio.selectedIds);
+      const [inspection, wall] = await Promise.all([
+        api.inspectObject(object.id),
+        hasUnevenWall(object.generator) ? api.checkShape(object.id) : null,
+      ]);
+      return { report: tidy({ name: object.name, ...inspection, ...(wall && { wall }) }) };
+    }),
+
+  look: (args, studio) =>
+    read(studio, async (doc) => {
+      const angle = (textArg(args, "angle") ?? "studio") as ViewAngle;
+      if (!ANGLES.includes(angle)) throw new Error(`angle은 ${ANGLES.join(", ")} 가운데 하나입니다`);
+      const wanted = textArg(args, "object");
+      const { objects } = doc.project;
+      if (!objects.length) return { report: "아직 만든 것이 없습니다" };
+      const object = wanted === undefined ? null : findObject(doc, wanted, []);
+      return {
+        report: `${object?.name ?? "전체"}, ${angle}`,
+        picture: await studio.capture(objects, angle, object?.id ?? null),
+      };
+    }),
+
+  async add_shape(args, studio) {
+    const kind = textArg(args, "kind") as keyof typeof KINDS | undefined;
+    if (!kind || !(kind in KINDS)) throw new Error(`kind는 ${Object.keys(KINDS).join(", ")} 가운데 하나입니다`);
+    const added = await change(studio, async (doc) => {
+      const { objects } = doc.project;
+      const attachTo = textArg(args, "attachTo");
+      const fitted = kind === "handle" || kind === "spout";
+      if (attachTo !== undefined && !fitted) throw new Error("attachTo는 손잡이와 물대에만 씁니다. 다른 파트는 놓은 뒤 join_objects로 합치세요");
+      const host = attachTo === undefined ? null : findObject(doc, attachTo, []);
+      if (host && !isVessel(host.generator)) throw new Error(`'${host.name}'에는 붙일 수 없습니다. 속이 빈 기물을 골라 주세요`);
+      const draft = createShape(KINDS[kind], objects, host);
+      const generator = await resized(overlay(draft.generator, recordArg(args, "shape") ?? {}), recordArg(args, "size") ?? {}, true);
+      const position = vectorArg(args, "position");
+      const transform = fitted ? draft.transform : besideAll(generator, objects);
+      const edit: Edit = {
+        type: "addObject",
+        name: textArg(args, "name") ?? draft.name,
+        transform: position ? { ...transform, position } : transform,
+        generator,
+      };
+      return { edit, host };
+    });
+    const { host, createdId, document } = added;
+    const name = nameOf(document, createdId);
+    if (!host) {
+      studio.select(createdId!);
+      const object = document.project.objects.find((o) => o.id === createdId)!;
+      return { report: { added: await summary(object) }, notice: `${name} 추가` };
+    }
+    try {
+      const joined = await change(studio, async () => ({
+        edit: { type: "joinObjects", ids: [host.id, createdId!], operation: "union" } as Edit,
+      }));
+      studio.select(joined.createdId!);
+      const object = joined.document.project.objects.find((o) => o.id === joined.createdId)!;
+      return { report: { added: await summary(object) }, notice: `${host.name}에 ${name} 붙이기` };
+    } catch (reason) {
+      throw new Error(`'${name}'을 만들었지만 '${host.name}'에 붙이지 못했습니다: ${String(reason)}. place_object로 자리를 옮겨 join_objects로 합치거나 undo로 지우세요`);
+    }
+  },
+
+  async set_wheel_size(args, studio) {
+    const given = MEASURES.filter(([key]) => numberArg(args, key) !== undefined);
+    if (!given.length) throw new Error("바꿀 치수를 하나 이상 주세요");
+    const { target, generator } = await change(studio, async (doc) => {
+      const found = findTarget(findObject(doc, textArg(args, "object"), studio.selectedIds), textArg(args, "part"));
+      const target = foundationOf(found);
+      const generator = await resized(target.part.generator, args);
+      return { target, generator, edit: { type: "replaceObject", object: changed(target, { generator }) } };
+    });
+    return {
+      report: {
+        name: target.part.name,
+        measured: tidy(generator.type === "wheel" && (await wheelSize(generator))),
+        ...(target.path.length && { note: "붙인 파트와 구멍은 제자리에 있습니다. look으로 이음매를 확인하고 필요하면 place_object로 맞추세요" }),
+      },
+      notice: `${target.part.name} ${given.map(([key, , label]) => `${label} ${numberArg(args, key)} mm`).join(", ")}`,
+    };
+  },
+
+  async change_shape(args, studio) {
+    const patch = recordArg(args, "shape");
+    if (!patch || !Object.keys(patch).length) throw new Error("shape에 바꿀 값을 하나 이상 주세요");
+    const { target, generator } = await change(studio, async (doc) => {
+      const target = findTarget(findObject(doc, textArg(args, "object"), studio.selectedIds), textArg(args, "part"));
+      const { type } = target.part.generator;
+      if (type === "boolean") throw new Error("합친 객체입니다. part로 고칠 파트를 정해 주세요");
+      if (type === "sculpted") throw new Error("손으로 빚은 객체는 값으로 바꿀 수 없습니다. 앱에서 빚기 전으로 되돌린 뒤 바꿀 수 있습니다");
+      const generator = overlay(target.part.generator, patch);
+      return { target, generator, edit: { type: "replaceObject", object: changed(target, { generator }) } };
+    });
+    return { report: { name: target.part.name, shape: tidy(await describe(generator)) }, notice: `${target.part.name} 모양 변경` };
+  },
+
+  async place_object(args, studio) {
+    const [position, moveBy, rotation] = ["position", "moveBy", "rotationDeg"].map((key) => vectorArg(args, key));
+    const name = textArg(args, "name");
+    if (!position && !moveBy && !rotation && !name) throw new Error("바꿀 위치, 회전, 이름 가운데 하나를 주세요");
+    const { target, next } = await change(studio, async (doc) => {
+      const target = findTarget(findObject(doc, textArg(args, "object"), studio.selectedIds), textArg(args, "part"));
+      if (target.path[target.path.length - 1] === 0 && (position || moveBy || rotation)) {
+        throw new Error("바탕이 되는 첫 파트는 따로 옮길 수 없습니다. 객체 전체를 옮기거나 다른 파트를 옮기세요");
+      }
+      const { transform } = target.part;
+      const from = position ?? transform.position;
+      const next = {
+        name: name ?? target.part.name,
+        transform: {
+          position: from.map((v, i) => v + (moveBy?.[i] ?? 0)) as typeof from,
+          rotationQuaternion: rotation ? quaternionOf(rotation) : transform.rotationQuaternion,
+        },
+      };
+      return { target, next, edit: { type: "replaceObject", object: changed(target, next) } };
+    });
+    const moved = position || moveBy || rotation;
+    return {
+      report: tidy({ name: next.name, position: next.transform.position, rotationDeg: degreesOf(next.transform) }),
+      notice: moved ? `${next.name} 배치 변경` : `${target.part.name}의 이름을 ${next.name}(으)로 변경`,
+    };
+  },
+
+  async duplicate_object(args, studio) {
+    const { createdId, document } = await change(studio, async (doc) => ({
+      edit: { type: "duplicateObject", id: findObject(doc, textArg(args, "object"), studio.selectedIds).id },
+    }));
+    studio.select(createdId!);
+    const object = document.project.objects.find((o) => o.id === createdId)!;
+    return { report: { added: object.name, id: object.id, position: tidy(object.transform.position) }, notice: `${object.name} 복제` };
+  },
+
+  async delete_object(args, studio) {
+    const wanted = textArg(args, "object");
+    if (wanted === undefined) throw new Error("지울 객체를 정해 주세요");
+    const { target } = await change(studio, async (doc) => {
+      const target = findTarget(findObject(doc, wanted, []), textArg(args, "part"));
+      const { object, path } = target;
+      if (!path.length) return { target, edit: { type: "deleteObject", id: object.id } as Edit };
+      if (path[path.length - 1] === 0) throw new Error("바탕이 되는 첫 파트는 뺄 수 없습니다");
+      const generator = withPart(object.generator, path, null);
+      return { target, edit: { type: "replaceObject", object: { ...object, generator } } as Edit };
+    });
+    return { report: `${target.part.name}을(를) 지웠습니다. undo로 되돌릴 수 있습니다`, notice: `${target.part.name} 지우기` };
+  },
+
+  async join_objects(args, studio) {
+    const names = args.objects;
+    const operation = args.operation;
+    if (!Array.isArray(names) || names.length < 2) throw new Error("objects에 객체를 두 개 이상 주세요");
+    if (operation !== "union" && operation !== "difference") throw new Error("operation은 union이나 difference입니다");
+    const { createdId, document } = await change(studio, async (doc) => ({
+      edit: { type: "joinObjects", ids: names.map((name) => findObject(doc, String(name), []).id), operation },
+    }));
+    studio.select(createdId!);
+    const object = document.project.objects.find((o) => o.id === createdId)!;
+    return { report: await summary(object), notice: `${object.name} ${operation === "union" ? "합치기" : "빼기"}` };
+  },
+
+  async separate_object(args, studio) {
+    const { before, document } = await change(studio, async (doc) => {
+      const { id } = findObject(doc, textArg(args, "object"), studio.selectedIds);
+      return { before: new Set(doc.project.objects.map((o) => o.id)), edit: { type: "separateObject", id } };
+    });
+    const parts = document.project.objects.filter((o) => !before.has(o.id)).map(({ id, name }) => ({ id, name }));
+    return { report: { separated: parts }, notice: `${parts.map((p) => p.name).join(", ")}(으)로 나누기` };
+  },
+
+  async fit_lid(args, studio) {
+    const { vessel, lid, createdId, document } = await change(studio, async (doc) => {
+      const vessel = findObject(doc, textArg(args, "vessel"), studio.selectedIds);
+      const wanted = textArg(args, "lid");
+      const lid = wanted === undefined ? null : findObject(doc, wanted, []).id;
+      return { vessel, lid, edit: { type: "fitLid", vessel: vessel.id, lid } };
+    });
+    const object = document.project.objects.find((o) => o.id === (createdId ?? lid))!;
+    return { report: await summary(object), notice: `${vessel.name}에 ${object.name} 맞추기` };
+  },
+
+  async pierce_object(args, studio) {
+    const where = textArg(args, "where") as PierceSpot["where"];
+    if (!["wall", "floor", "top"].includes(where)) throw new Error("where는 wall, floor, top 가운데 하나입니다");
+    const diameterMm = numberArg(args, "diameterMm");
+    if (diameterMm === undefined) throw new Error("diameterMm을 주세요");
+    const heightMm = numberArg(args, "heightMm");
+    if (where === "wall" && heightMm === undefined) throw new Error("옆벽을 뚫을 때는 heightMm을 주세요");
+    const repeat = numberArg(args, "repeat") ?? 1;
+    const { object } = await change(studio, async (doc) => {
+      const object = findObject(doc, textArg(args, "object"), studio.selectedIds);
+      const spot = await surfaceAt(object.generator, {
+        where,
+        heightMm: heightMm ?? 0,
+        angleDeg: numberArg(args, "angleDeg") ?? 90,
+        distanceMm: numberArg(args, "distanceMm") ?? 0,
+      });
+      return { object, edit: { type: "pierceObject", id: object.id, ...spot, diameterMm, repeat } };
+    });
+    return {
+      report: `${object.name}에 지름 ${diameterMm} mm 구멍 ${repeat}개를 냈습니다`,
+      notice: `${object.name}에 구멍 ${repeat}개`,
+    };
+  },
+
+  async set_clay(args, studio) {
+    const { clay } = await change(studio, async (doc) => {
+      const old = doc.project.clay;
+      const percent = (key: string) => {
+        const value = numberArg(args, key);
+        return value === undefined ? undefined : value / 100;
+      };
+      const clay = {
+        ...old,
+        name: textArg(args, "name") ?? old.name,
+        dryingRate: percent("dryingPercent") ?? old.dryingRate,
+        firingRate: percent("firingPercent") ?? old.firingRate,
+        densityGPerCm3: numberArg(args, "densityGPerCm3") ?? old.densityGPerCm3,
+      };
+      return { clay, edit: { type: "setClay", clay } };
+    });
+    const total = 1 - (1 - clay.dryingRate) * (1 - clay.firingRate);
+    return { report: tidy({ name: clay.name, totalShrinkagePercent: total * 100 }), notice: `점토 ${clay.name} 값 변경` };
+  },
+
+  undo: (args, studio) => step(args, studio, "undo"),
+  redo: (args, studio) => step(args, studio, "redo"),
+
+  async save_project(_, studio) {
+    const path = await read(studio, async (doc) => doc.path);
+    const saving = studio.enqueue(async () => studio.accept(await api.saveProject(false)));
+    if (path !== null) {
+      await saving;
+      return { report: `저장했습니다: ${path}` };
+    }
+    // 위치를 고르는 동안 대화가 멈춰 있지 않게 기다리지 않는다. 실패는 저장 안 됨 표시로 남는다.
+    saving.catch(() => {});
+    return { report: "앱에 저장 위치를 고르는 창을 띄웠습니다. 사용자가 위치를 고르면 저장됩니다" };
+  },
+};
+
+async function step(args: Args, studio: Studio, way: "undo" | "redo"): Promise<Outcome> {
+  const steps = numberArg(args, "steps") ?? 1;
+  const [flag, label] = way === "undo" ? (["canUndo", "실행 취소"] as const) : (["canRedo", "다시 실행"] as const);
+  const done = await read(studio, async (doc) => {
+    let count = 0;
+    for (; count < steps && doc[flag]; count++) doc = await api[way](doc.revision);
+    studio.accept(doc);
+    return count;
+  });
+  if (!done) throw new Error(`${label}할 편집이 없습니다`);
+  return { report: `${done}번 ${label}했습니다`, notice: `${label} ${done}번` };
+}
+
+export async function callTool(name: string, args: Args, studio: Studio): Promise<Outcome> {
+  if (!Object.hasOwn(TOOLS, name)) throw new Error(`모르는 도구입니다: ${name}`);
+  return TOOLS[name](args ?? {}, studio);
+}

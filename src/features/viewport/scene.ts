@@ -8,7 +8,7 @@ import type { Brush, Ray, SceneObject, Transform, Vec3 } from "../../bridge/mode
 import { createGrid, creasedGeometry, outlineMaterial, sculptGeometry } from "./shading";
 
 export type GizmoMode = "translate" | "rotate";
-export type ViewAngle = "front" | "top" | "studio";
+export type ViewAngle = "front" | "top" | "studio" | "side" | "bottom";
 
 export interface PierceTarget {
   id: string;
@@ -40,6 +40,8 @@ export interface ViewportScene {
   fit(): void;
   /** 정해진 방향에서 모두 보이게 한다. */
   look(angle: ViewAngle): void;
+  /** 화면의 시점은 그대로 두고 정해진 방향에서 본 모습을 JPEG로 만든다. id를 주면 그 객체만 담는다. */
+  capture(angle: ViewAngle, id: string | null): string;
   /** 현재 장면을 즉시 그리고 GPU 작업이 끝날 때까지 기다린다. */
   renderAndFinish(): void;
   dispose(): void;
@@ -52,6 +54,8 @@ const VIEWS: Record<ViewAngle, Vec3> = {
   // 바로 위에서는 화면의 위아래를 정할 수 없어 아주 조금 기울인다.
   top: [0, 1, 0.001],
   studio: [170, 105, 220],
+  side: [1, 0, 0],
+  bottom: [0, -1, 0.001],
 };
 
 export function createScene(container: HTMLElement, events: SceneEvents): ViewportScene {
@@ -148,9 +152,9 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
     });
   });
 
-  const bounds = () => {
+  const bounds = (shown: Iterable<THREE.Mesh> = meshes.values()) => {
     const box = new THREE.Box3();
-    for (const mesh of meshes.values()) if (mesh.geometry.getAttribute("position")) box.expandByObject(mesh);
+    for (const mesh of shown) if (mesh.geometry.getAttribute("position")) box.expandByObject(mesh);
     return box;
   };
   const isVisible = (box: THREE.Box3) => {
@@ -165,14 +169,18 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
       return Math.abs(corner.x) <= 1 && Math.abs(corner.y) <= 1 && Math.abs(corner.z) <= 1;
     });
   };
+  /** 상자가 모두 보이는 자리로 카메라를 옮기고 바라볼 가운데를 돌려준다. */
+  const frameBox = (eye: THREE.PerspectiveCamera, box: THREE.Box3, direction: THREE.Vector3) => {
+    const { center, radius } = box.getBoundingSphere(new THREE.Sphere());
+    const vertical = THREE.MathUtils.degToRad(eye.fov / 2);
+    const narrow = Math.min(vertical, Math.atan(Math.tan(vertical) * eye.aspect));
+    eye.position.copy(center).addScaledVector(direction, (radius / Math.sin(narrow)) * 1.2);
+    return center;
+  };
   const fit = (direction = camera.position.clone().sub(orbit.target).normalize()) => {
     const box = bounds();
     if (box.isEmpty()) return;
-    const { center, radius } = box.getBoundingSphere(new THREE.Sphere());
-    const vertical = THREE.MathUtils.degToRad(camera.fov / 2);
-    const narrow = Math.min(vertical, Math.atan(Math.tan(vertical) * camera.aspect));
-    orbit.target.copy(center);
-    camera.position.copy(center).addScaledVector(direction, (radius / Math.sin(narrow)) * 1.2);
+    orbit.target.copy(frameBox(camera, box, direction));
     orbit.update();
     requestRender();
   };
@@ -424,6 +432,31 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
     },
     fit: () => fit(),
     look: (angle) => fit(new THREE.Vector3(...VIEWS[angle]).normalize()),
+    capture(angle, id) {
+      const eye = camera.clone();
+      const only = id === null ? undefined : meshes.get(id);
+      const box = bounds(only ? [only] : undefined);
+      if (!box.isEmpty()) eye.lookAt(frameBox(eye, box, new THREE.Vector3(...VIEWS[angle]).normalize()));
+      // 편집용 표시와 다른 객체를 잠시 감춘다.
+      const hidden: THREE.Object3D[] = [gizmo.getHelper(), ring, ...[...meshes.values()].map((mesh) => mesh.children[0])];
+      if (only) hidden.push(...[...meshes.values()].filter((mesh) => mesh !== only));
+      if (angle === "bottom") hidden.push(grid, ground);
+      const before = hidden.map((thing) => thing.visible);
+      hidden.forEach((thing) => (thing.visible = false));
+      light();
+      renderer.render(scene, eye);
+      const { width, height } = renderer.domElement;
+      const scale = Math.min(1, 1000 / Math.max(width, height));
+      const picture = document.createElement("canvas");
+      [picture.width, picture.height] = [Math.round(width * scale), Math.round(height * scale)];
+      const context = picture.getContext("2d")!;
+      context.fillStyle = "#e9ecf1";
+      context.fillRect(0, 0, picture.width, picture.height);
+      context.drawImage(renderer.domElement, 0, 0, picture.width, picture.height);
+      hidden.forEach((thing, i) => (thing.visible = before[i]));
+      render();
+      return picture.toDataURL("image/jpeg", 0.85);
+    },
     renderAndFinish() {
       render();
       const gl = renderer.getContext();
