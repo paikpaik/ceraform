@@ -6,6 +6,7 @@ import { baume, fire, flowOf, isMixed, layered, linear, rawThickness, seenThroug
 import { coneOf } from "../src/features/glaze/firing";
 import { GLAZES, recipeOf } from "../src/features/glaze/glazes";
 import { MATERIALS } from "../src/features/glaze/materials";
+import { readSpot, referenceProblem, spotProblem, trueColor, type Spot } from "../src/features/glaze/spot";
 
 const near = (actual: number, expected: number, within: number, what = "") =>
   assert.ok(Math.abs(actual - expected) <= within, `${what} ${actual} ≠ ${expected} ± ${within}`);
@@ -182,4 +183,44 @@ test("시편을 넣으면 그 두께에서 그 색이 나오고 다른 소성에
   }
   assert.ok(!fire(tested, kiln({ atmosphere: "oxidation" }), clay).report.calibrated);
   assert.ok(!fire(tested, kiln({ peakC: 1200 }), clay).report.calibrated);
+});
+
+/** 왼쪽은 기준, 오른쪽은 유약인 사진. light는 조명의 색이고, shine이면 유약의 1/4이 하얗게 번쩍인다. */
+function photograph(reflectance: number, glazeColor: string, light: number[], shine = false) {
+  const [width, height] = [80, 40];
+  const data = new Uint8ClampedArray(width * height * 4).fill(255);
+  const bytes = (values: number[]) => values.map((v) => Math.round((v <= 0.0031308 ? v * 12.92 : 1.055 * Math.min(1, v) ** (1 / 2.4) - 0.055) * 255));
+  const left = bytes(light.map((v) => v * reflectance));
+  const right = bytes(linear(glazeColor).map((v, i) => v * light[i]));
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const wet = shine && x > 40 && x % 4 === 0;
+      data.set(wet ? [255, 255, 255] : x < 40 ? left : right, (y * width + x) * 4);
+    }
+  }
+  return { data, width, height };
+}
+const LEFT: Spot = { x: 20, y: 20, radius: 12 };
+const RIGHT: Spot = { x: 60, y: 20, radius: 12 };
+
+test("노란 조명과 어두운 사진에서도 시편의 색을 되찾는다", () => {
+  for (const [kind, reflectance] of [["paper", 0.88], ["gray", 0.18]] as const) {
+    for (const light of [[1, 0.8, 0.5], [0.4, 0.45, 0.55]]) {
+      for (const wanted of ["#8fb0a2", "#8a2a30", "#3b2a22"]) {
+        const picture = photograph(reflectance, wanted, light, true);
+        const [base, seen] = [readSpot(picture, LEFT)!, readSpot(picture, RIGHT)!];
+        assert.equal(referenceProblem(base), null);
+        assert.equal(spotProblem(seen), null);
+        const got = trueColor(seen, base, kind);
+        linear(got).forEach((v, i) => near(Math.sqrt(v), Math.sqrt(linear(wanted)[i]), 0.02, `${kind} ${wanted} ${got}`));
+      }
+    }
+  }
+});
+
+test("하얗게 날아간 기준과 사진 밖은 알아챈다", () => {
+  const picture = photograph(0.88, "#8fb0a2", [1.4, 1.4, 1.4]);
+  assert.ok(referenceProblem(readSpot(picture, LEFT)!));
+  assert.ok(referenceProblem(readSpot(photograph(0.88, "#8fb0a2", [0.01, 0.01, 0.01]), LEFT)!));
+  assert.equal(readSpot(picture, { x: 500, y: 20, radius: 5 }), null);
 });

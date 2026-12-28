@@ -1,12 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 
+/** 파일을 받겠다고 한 화면들. 나중에 연 창이 먼저 받는다. */
+const takers: object[] = [];
+
 /** 창 어디에나 파일을 끌어다 놓을 수 있게 한다. 끌고 있는 동안 true. */
 export function usePhotoDrop(onDrop: (file: File) => void) {
   const [over, setOver] = useState(false);
   const drop = useRef(onDrop);
   drop.current = onDrop;
   useEffect(() => {
-    const hasFile = (event: DragEvent) => event.dataTransfer?.types.includes("Files") ?? false;
+    const me = {};
+    takers.push(me);
+    const hasFile = (event: DragEvent) => takers.at(-1) === me && (event.dataTransfer?.types.includes("Files") ?? false);
     const onOver = (event: DragEvent) => {
       if (!hasFile(event)) return;
       event.preventDefault();
@@ -28,6 +33,7 @@ export function usePhotoDrop(onDrop: (file: File) => void) {
     window.addEventListener("dragleave", onLeave);
     window.addEventListener("drop", onEnd);
     return () => {
+      takers.splice(takers.indexOf(me), 1);
       window.removeEventListener("dragover", onOver);
       window.removeEventListener("dragleave", onLeave);
       window.removeEventListener("drop", onEnd);
