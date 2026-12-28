@@ -1,7 +1,13 @@
+import type { Kiln } from "../features/glaze/glazes";
 import { invoke } from "@tauri-apps/api/core";
 import { decodeMesh } from "../bridge/mesh";
 import type { Generator, Quaternion, Vec3 } from "../bridge/model";
 import { createScene } from "../features/viewport/scene";
+
+const KILN: Kiln = {
+  clay: { presetId: null, name: "bench", dryingRate: 0, firingRate: 0, densityGPerCm3: 1.8, firedColor: "#c79a78", expansion: 6.64, source: "example" },
+  firing: { name: "bench", peakC: 1250, atmosphere: "reduction", holdMinutes: 30, cooling: "normal" },
+};
 
 interface CylinderParams {
   radius: number;
@@ -34,7 +40,7 @@ export async function runIpcBench(root: HTMLElement) {
     });
     const transform = { position: [0, 0, 0] as Vec3, rotationQuaternion: [0, 0, 0, 1] as Quaternion };
     const generator: Generator = { type: "cylinder", diameterMm: 80, heightMm: 90, wallMm: null };
-    scene.sync([{ id: "bench", name: "bench", transform, generator, coats: [] }], [], "#c79a78");
+    scene.sync([{ id: "bench", name: "bench", transform, generator, coats: [], firing: null }], [], KILN);
     const lines = [
       "| 삼각형 | 전송 크기 | 생성+전송 중앙값 | 생성+전송 p95 | 화면까지 중앙값 | 화면까지 p95 |",
       "|---:|---:|---:|---:|---:|---:|",

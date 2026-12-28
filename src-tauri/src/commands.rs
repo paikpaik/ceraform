@@ -5,10 +5,10 @@ use ceramic_application::{
     build_glazed, build_mesh, export_mesh, inspect, unfold, wheel_drawings, Basis, Document,
     DocumentView, Edit, Inspection, SeamChoice, ShapeCheck, WheelMeasure, WheelSection,
 };
-use ceramic_domain::{Clay, Generator, Glaze, SceneObject};
+use ceramic_domain::{Clay, Firing, Generator, Glaze, Invalid, Material, SceneObject};
 use ceramic_geometry::{Drawing, Outline, Piece};
 use ceramic_io::{Paper, TemplateInfo};
-use serde::{Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Manager, State};
@@ -381,7 +381,6 @@ fn presets_path(app: &AppHandle, file: &str) -> Result<PathBuf> {
 }
 
 const CLAYS: &str = "clay-presets.json";
-const GLAZES: &str = "glaze-presets.json";
 
 #[tauri::command(async)]
 pub fn list_clays(app: AppHandle) -> Result<Vec<Clay>> {
@@ -414,32 +413,96 @@ pub fn delete_clay(app: AppHandle, preset_id: String) -> Result<()> {
     ceramic_io::save_presets(&path, &clays).map_err(text)
 }
 
-#[tauri::command(async)]
-pub fn list_glazes(app: AppHandle) -> Result<Vec<Glaze>> {
-    ceramic_io::load_presets(&presets_path(&app, GLAZES)?).map_err(text)
+/// 이름으로 구분하는 프리셋.
+trait Named: Serialize + DeserializeOwned {
+    const FILE: &str;
+    fn name(&self) -> &str;
+    fn check(&self) -> std::result::Result<(), Invalid>;
 }
 
-/// 이름이 같은 유약이 있으면 바꾸고, 없으면 더한다. 바뀐 목록을 돌려준다.
+macro_rules! named {
+    ($kind:ty, $file:literal) => {
+        impl Named for $kind {
+            const FILE: &str = $file;
+            fn name(&self) -> &str {
+                &self.name
+            }
+            fn check(&self) -> std::result::Result<(), Invalid> {
+                self.validate()
+            }
+        }
+    };
+}
+named!(Glaze, "glaze-presets.json");
+named!(Material, "material-presets.json");
+named!(Firing, "firing-presets.json");
+
+fn list_named<T: Named>(app: &AppHandle) -> Result<Vec<T>> {
+    ceramic_io::load_presets(&presets_path(app, T::FILE)?).map_err(text)
+}
+
+/// 이름이 같은 것이 있으면 바꾸고, 없으면 더한다. 바뀐 목록을 돌려준다.
+fn save_named<T: Named>(app: &AppHandle, item: T) -> Result<Vec<T>> {
+    item.check().map_err(text)?;
+    let mut all = list_named::<T>(app)?;
+    match all.iter_mut().find(|old| old.name() == item.name()) {
+        Some(old) => *old = item,
+        None => all.push(item),
+    }
+    ceramic_io::save_presets(&presets_path(app, T::FILE)?, &all).map_err(text)?;
+    Ok(all)
+}
+
+fn delete_named<T: Named>(app: &AppHandle, name: &str) -> Result<Vec<T>> {
+    let mut all = list_named::<T>(app)?;
+    all.retain(|item| item.name() != name);
+    ceramic_io::save_presets(&presets_path(app, T::FILE)?, &all).map_err(text)?;
+    Ok(all)
+}
+
+#[tauri::command(async)]
+pub fn list_glazes(app: AppHandle) -> Result<Vec<Glaze>> {
+    list_named(&app)
+}
+
 #[tauri::command(async)]
 pub fn save_glaze(app: AppHandle, glaze: Glaze) -> Result<Vec<Glaze>> {
-    glaze.validate().map_err(text)?;
-    let path = presets_path(&app, GLAZES)?;
-    let mut glazes: Vec<Glaze> = ceramic_io::load_presets(&path).map_err(text)?;
-    match glazes.iter_mut().find(|g| g.name == glaze.name) {
-        Some(existing) => *existing = glaze,
-        None => glazes.push(glaze),
-    }
-    ceramic_io::save_presets(&path, &glazes).map_err(text)?;
-    Ok(glazes)
+    save_named(&app, glaze)
 }
 
 #[tauri::command(async)]
 pub fn delete_glaze(app: AppHandle, name: String) -> Result<Vec<Glaze>> {
-    let path = presets_path(&app, GLAZES)?;
-    let mut glazes: Vec<Glaze> = ceramic_io::load_presets(&path).map_err(text)?;
-    glazes.retain(|g| g.name != name);
-    ceramic_io::save_presets(&path, &glazes).map_err(text)?;
-    Ok(glazes)
+    delete_named(&app, &name)
+}
+
+#[tauri::command(async)]
+pub fn list_materials(app: AppHandle) -> Result<Vec<Material>> {
+    list_named(&app)
+}
+
+#[tauri::command(async)]
+pub fn save_material(app: AppHandle, material: Material) -> Result<Vec<Material>> {
+    save_named(&app, material)
+}
+
+#[tauri::command(async)]
+pub fn delete_material(app: AppHandle, name: String) -> Result<Vec<Material>> {
+    delete_named(&app, &name)
+}
+
+#[tauri::command(async)]
+pub fn list_firings(app: AppHandle) -> Result<Vec<Firing>> {
+    list_named(&app)
+}
+
+#[tauri::command(async)]
+pub fn save_firing(app: AppHandle, firing: Firing) -> Result<Vec<Firing>> {
+    save_named(&app, firing)
+}
+
+#[tauri::command(async)]
+pub fn delete_firing(app: AppHandle, name: String) -> Result<Vec<Firing>> {
+    delete_named(&app, &name)
 }
 
 /// 화면이 그린 PNG를 저장하고 경로를 돌려준다. 취소하면 `None`.

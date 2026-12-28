@@ -6,6 +6,7 @@ import { Icon } from "../components/Icon";
 import { Section } from "../components/Section";
 import { TextField } from "../components/TextField";
 import { useChat } from "../features/chat/useChat";
+import { FiringPanel } from "../features/glaze/FiringPanel";
 import { GlazePanel } from "../features/glaze/GlazePanel";
 import { ClayPanel } from "../features/inspector/ClayPanel";
 import { JoinPanel } from "../features/inspector/JoinPanel";
@@ -228,6 +229,8 @@ export function App() {
 
   if (!doc) return <p role="alert">{error}</p>;
 
+  const { clay, firing } = doc.project;
+  const kiln = { clay: colorPreview === null ? clay : { ...clay, firedColor: colorPreview }, firing };
   const generator = target?.generator;
   const host = selected && hostFor(selected, objects);
   const profile =
@@ -268,7 +271,7 @@ export function App() {
           ref={viewport}
           objects={shown}
           selectedIds={selectedIds}
-          firedColor={colorPreview ?? doc.project.clay.firedColor}
+          kiln={kiln}
           onSelect={choose}
           onTransform={(id, transform) => {
             const object = objects.find((o) => o.id === id);
@@ -404,9 +407,10 @@ export function App() {
             <GlazePanel
               key={selected.id}
               object={selected}
-              firedColor={colorPreview ?? doc.project.clay.firedColor}
+              kiln={kiln}
               onPreview={(coats) => setPreview(coats && { id: selected.id, coats })}
               onCommit={(coats: Coat[]) => void replace({ ...selected, coats })}
+              onFiring={(firing) => void replace({ ...selected, firing })}
               onError={setError}
             />
             {/* 기준 파트는 합친 객체의 원점이므로 따로 옮기지 않는다. */}
@@ -440,11 +444,12 @@ export function App() {
           <p className="hint">객체를 고르면 여기에서 치수를 바꿀 수 있습니다.</p>
         )}
         <ClayPanel
-          clay={doc.project.clay}
+          clay={clay}
           onChange={(clay) => void edit({ type: "setClay", clay }).then(() => setColorPreview(null))}
           onPreviewColor={setColorPreview}
           onError={setError}
         />
+        <FiringPanel firing={firing} onChange={(firing) => void edit({ type: "setFiring", firing })} onError={setError} />
       </aside>
       <input
         ref={photoInput}

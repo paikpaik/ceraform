@@ -1,6 +1,8 @@
 import * as api from "../../bridge/commands";
 import type { Coat, DocumentView, Edit, Generator, Point, SceneObject, Wheel, WheelMeasure } from "../../bridge/model";
-import { coatsFrom } from "./coats";
+import { DEFAULT_LAYER, type Kiln } from "../glaze/glazes";
+import { firingText } from "../glaze/firing";
+import { coatReport, coatsFrom, firingFrom, firingReport, glazeFrom, glazeReport, layerFrom, type Shelf } from "./coats";
 import { withPart } from "../inspector/parts";
 import { besideAll, createShape, hasUnevenWall, isVessel } from "../objects/presets";
 import type { ViewAngle } from "../viewport/scene";
@@ -84,14 +86,24 @@ const change = <T extends { edit: Edit }>(studio: Studio, plan: (doc: DocumentVi
 
 const nameOf = (doc: DocumentView, id: string | null) => doc.project.objects.find((o) => o.id === id)?.name ?? "";
 
-const summary = async (object: SceneObject) =>
+const kilnOf = ({ project }: DocumentView, object?: SceneObject): Kiln => ({
+  clay: project.clay,
+  firing: object?.firing ?? project.firing,
+});
+const shelf = async (): Promise<Shelf> => {
+  const [glazes, materials] = await Promise.all([api.listGlazes(), api.listMaterials()]);
+  return { glazes, materials };
+};
+
+const summary = async (object: SceneObject, doc: DocumentView) =>
   tidy({
     id: object.id,
     name: object.name,
     position: object.transform.position,
     rotationDeg: degreesOf(object.transform),
     shape: await describe(object.generator),
-    ...(object.coats.length && { glaze: object.coats }),
+    ...(object.coats.length && { glaze: object.coats.map((coat) => coatReport(coat, kilnOf(doc, object))) }),
+    ...(object.firing && { ownFiring: firingReport(object.firing) }),
   });
 
 /** 크게 바뀌는 치수를 하나씩 맞추면 옆선이 불룩해지므로, 먼저 전체를 비율대로 늘이거나 줄인다. */
@@ -131,7 +143,9 @@ async function resized(generator: Generator, sizes: Args, fresh = false): Promis
 
 const TOOLS: Record<string, Tool> = {
   get_project: (_, studio) =>
-    read(studio, async ({ project, path, dirty }) => ({
+    read(studio, async (doc) => {
+      const { project, path, dirty } = doc;
+      return {
       report: {
         name: project.name,
         file: path === null ? "아직 저장한 적 없음" : dirty ? "저장 안 된 변경 있음" : "저장됨",
@@ -141,12 +155,15 @@ const TOOLS: Record<string, Tool> = {
           firingPercent: project.clay.firingRate * 100,
           densityGPerCm3: project.clay.densityGPerCm3,
           firedColor: project.clay.firedColor,
+          expansion: project.clay.expansion,
           note: project.clay.source === "example" ? "예시 값" : "직접 잰 값",
         }),
         selected: project.objects.filter((o) => studio.selectedIds.includes(o.id)).map((o) => o.name),
-        objects: await Promise.all(project.objects.map(summary)),
+        firing: firingReport(project.firing),
+        objects: await Promise.all(project.objects.map((object) => summary(object, doc))),
       },
-    })),
+    };
+    }),
 
   measure_object: (args, studio) =>
     read(studio, async (doc) => {
@@ -199,7 +216,7 @@ const TOOLS: Record<string, Tool> = {
     if (!host) {
       studio.select(createdId!);
       const object = document.project.objects.find((o) => o.id === createdId)!;
-      return { report: { added: await summary(object) }, notice: `${name} 추가` };
+      return { report: { added: await summary(object, document) }, notice: `${name} 추가` };
     }
     try {
       const joined = await change(studio, async () => ({
@@ -207,7 +224,7 @@ const TOOLS: Record<string, Tool> = {
       }));
       studio.select(joined.createdId!);
       const object = joined.document.project.objects.find((o) => o.id === joined.createdId)!;
-      return { report: { added: await summary(object) }, notice: `${host.name}에 ${name} 붙이기` };
+      return { report: { added: await summary(object, joined.document) }, notice: `${host.name}에 ${name} 붙이기` };
     } catch (reason) {
       throw new Error(`'${name}'을 만들었지만 '${host.name}'에 붙이지 못했습니다: ${String(reason)}. place_object로 자리를 옮겨 join_objects로 합치거나 undo로 지우세요`);
     }
@@ -306,7 +323,7 @@ const TOOLS: Record<string, Tool> = {
     }));
     studio.select(createdId!);
     const object = document.project.objects.find((o) => o.id === createdId)!;
-    return { report: await summary(object), notice: `${object.name} ${operation === "union" ? "합치기" : "빼기"}` };
+    return { report: await summary(object, document), notice: `${object.name} ${operation === "union" ? "합치기" : "빼기"}` };
   },
 
   async separate_object(args, studio) {
@@ -326,7 +343,7 @@ const TOOLS: Record<string, Tool> = {
       return { vessel, lid, edit: { type: "fitLid", vessel: vessel.id, lid } };
     });
     const object = document.project.objects.find((o) => o.id === (createdId ?? lid))!;
-    return { report: await summary(object), notice: `${vessel.name}에 ${object.name} 맞추기` };
+    return { report: await summary(object, document), notice: `${vessel.name}에 ${object.name} 맞추기` };
   },
 
   async pierce_object(args, studio) {
@@ -367,6 +384,7 @@ const TOOLS: Record<string, Tool> = {
         firingRate: percent("firingPercent") ?? old.firingRate,
         densityGPerCm3: numberArg(args, "densityGPerCm3") ?? old.densityGPerCm3,
         firedColor: textArg(args, "firedColor") ?? old.firedColor,
+        expansion: numberArg(args, "expansion") ?? old.expansion,
       };
       return { clay, edit: { type: "setClay", clay } };
     });
@@ -377,15 +395,45 @@ const TOOLS: Record<string, Tool> = {
   async set_glaze(args, studio) {
     const { coats } = args;
     if (!Array.isArray(coats)) throw new Error("coats에 입힐 유약을 순서대로 주세요. 모두 벗기려면 []");
-    const { object, next } = await change(studio, async (doc) => {
+    const { object, next, document } = await change(studio, async (doc) => {
       const object = findObject(doc, textArg(args, "object"), studio.selectedIds);
-      const next: Coat[] = coatsFrom(coats, object, await api.listGlazes());
+      const next: Coat[] = coatsFrom(coats, object, await shelf());
       return { object, next, edit: { type: "replaceObject", object: { ...object, coats: next } } };
     });
     const names = next.map(({ glaze }) => glaze.name).join(", ");
     return {
-      report: tidy({ name: object.name, glaze: next }),
+      report: tidy({ name: object.name, glaze: next.map((coat) => coatReport(coat, kilnOf(document, object))) }),
       notice: names ? `${object.name}에 ${names} 입히기` : `${object.name}의 유약 벗기기`,
+    };
+  },
+
+  calculate_glaze: (args, studio) =>
+    read(studio, async (doc) => {
+      const kiln = kilnOf(doc);
+      const wanted = { ...kiln, firing: firingFrom(recordArg(args, "firing") ?? {}, kiln.firing, firingText) };
+      const layer = args.thicknessMm === undefined ? DEFAULT_LAYER : layerFrom(args);
+      const report = glazeReport(glazeFrom(args.glaze, await shelf()), wanted, layer);
+      return { report: tidy({ firing: firingReport(wanted.firing), glaze: report }) };
+    }),
+
+  async set_firing(args, studio) {
+    const wanted = textArg(args, "object");
+    if (wanted === undefined) {
+      if (args.followProject !== undefined) throw new Error("followProject는 object와 함께 주세요");
+      const { firing } = await change(studio, async (doc) => {
+        const firing = firingFrom(args, doc.project.firing, firingText);
+        return { firing, edit: { type: "setFiring", firing } };
+      });
+      return { report: firingReport(firing), notice: `소성을 ${firingText(firing)}(으)로` };
+    }
+    const { object, firing } = await change(studio, async (doc) => {
+      const object = findObject(doc, wanted, studio.selectedIds);
+      const firing = args.followProject === true ? null : firingFrom(args, object.firing ?? doc.project.firing, firingText);
+      return { object, firing, edit: { type: "replaceObject", object: { ...object, firing } } };
+    });
+    return {
+      report: tidy({ name: object.name, firing: firing ? firingReport(firing) : "프로젝트의 소성을 따릅니다" }),
+      notice: firing ? `${object.name}만 ${firingText(firing)}` : `${object.name}을(를) 프로젝트 소성으로`,
     };
   },
 

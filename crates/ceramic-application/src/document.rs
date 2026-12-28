@@ -3,8 +3,8 @@ use crate::pierce::{pierce, Spot};
 use crate::sculpt::{check, new_id, to_sculpted};
 use crate::{build_mesh, AppError};
 use ceramic_domain::{
-    validate_name, BooleanOperation, Clay, DimensionBasis, Generator, Invalid, Part, Project,
-    SceneObject, SculptMesh, Transform, Units, SCHEMA_VERSION,
+    validate_name, BooleanOperation, Clay, DimensionBasis, Firing, Generator, Invalid, Part,
+    Project, SceneObject, SculptMesh, Transform, Units, SCHEMA_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -67,6 +67,9 @@ pub enum Edit {
     SetClay {
         clay: Clay,
     },
+    SetFiring {
+        firing: Firing,
+    },
     RenameProject {
         name: String,
     },
@@ -103,6 +106,7 @@ impl Document {
             units: Units::Millimeters,
             dimension_basis: DimensionBasis::Finished,
             clay: Clay::example(),
+            firing: Firing::example(),
             objects: Vec::new(),
         };
         Self::with(project, None)
@@ -261,6 +265,7 @@ fn edit_project(project: &mut Project, edit: Edit) -> Result<Option<String>, App
                 transform,
                 generator,
                 coats: Vec::new(),
+                firing: None,
             };
             return insert(project, project.objects.len(), object).map(Some);
         }
@@ -296,6 +301,7 @@ fn edit_project(project: &mut Project, edit: Edit) -> Result<Option<String>, App
                     transform: object.transform.compose(&part.transform),
                     generator: part.generator,
                     coats: object.coats.clone(),
+                    firing: object.firing.clone(),
                 };
                 let id = insert(project, index + i, restored)?;
                 first.get_or_insert(id);
@@ -332,6 +338,7 @@ fn edit_project(project: &mut Project, edit: Edit) -> Result<Option<String>, App
                     transform: vessel.transform.compose(&seat),
                     generator,
                     coats: Vec::new(),
+                    firing: None,
                 };
                 return insert(project, index + 1, object).map(Some);
             };
@@ -349,6 +356,10 @@ fn edit_project(project: &mut Project, edit: Edit) -> Result<Option<String>, App
         Edit::SetClay { clay } => {
             clay.validate()?;
             project.clay = clay;
+        }
+        Edit::SetFiring { firing } => {
+            firing.validate()?;
+            project.firing = firing;
         }
         Edit::RenameProject { name } => {
             validate_name(&name)?;
@@ -417,6 +428,7 @@ fn join(
             parts,
         },
         coats: base.coats,
+        firing: base.firing,
     };
     insert(project, index, joined)
 }
@@ -464,6 +476,7 @@ fn validate_project(project: &Project) -> Result<(), AppError> {
     }
     validate_name(&project.name)?;
     project.clay.validate()?;
+    project.firing.validate()?;
     if project.objects.len() > MAX_OBJECTS {
         return Err(Invalid("객체가 너무 많습니다".into()).into());
     }

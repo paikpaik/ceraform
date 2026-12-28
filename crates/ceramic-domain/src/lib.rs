@@ -4,14 +4,17 @@ mod glaze;
 mod photo;
 mod sculpt;
 
-pub use glaze::{Coat, CoatArea, Glaze, MAX_COATS};
+pub use glaze::{
+    Atmosphere, Coat, CoatArea, Cooling, Firing, Glaze, Ingredient, Layer, Look, Makeup, Material,
+    Recipe, Sample, MAX_COATS,
+};
 pub use photo::{Photo, PhotoImage};
 pub use sculpt::SculptMesh;
 
 use serde::{Deserialize, Serialize};
 
-/// 2: 조각 메시 추가. 3: 볼, 물대, 뚜껑 추가. 4: 물레 추가. 5: 물레에 사진 추가. 6: 유약과 소성 색 추가. 앞 버전과 겹치는 부분은 같은 형식이다.
-pub const SCHEMA_VERSION: u32 = 6;
+/// 2: 조각 메시 추가. 3: 볼, 물대, 뚜껑 추가. 4: 물레 추가. 5: 물레에 사진 추가. 6: 유약과 소성 색 추가. 7: 유약 배합, 소성, 점토 열팽창 추가. 앞 버전과 겹치는 부분은 같은 형식이다.
+pub const SCHEMA_VERSION: u32 = 7;
 pub const MAX_DIMENSION_MM: f64 = 10_000.0;
 const MAX_POINTS: usize = 500;
 const MAX_NAME_CHARS: usize = 100;
@@ -27,6 +30,8 @@ pub struct Project {
     pub units: Units,
     pub dimension_basis: DimensionBasis,
     pub clay: Clay,
+    #[serde(default = "Firing::example")]
+    pub firing: Firing,
     pub objects: Vec<SceneObject>,
 }
 
@@ -56,11 +61,19 @@ pub struct Clay {
     /// 유약 없이 구운 색 `#rrggbb`
     #[serde(default = "example_color")]
     pub fired_color: String,
+    /// 열팽창 계수(×10⁻⁶/K, 20–400℃). 유약과 견주어 빙렬을 짐작한다.
+    #[serde(default = "example_expansion")]
+    pub expansion: f64,
     pub source: ClaySource,
 }
 
 fn example_color() -> String {
     "#c79a78".into()
+}
+
+/// 백색 스톤웨어의 값
+fn example_expansion() -> f64 {
+    6.64
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -80,6 +93,9 @@ pub struct SceneObject {
     /// 먼저 입힌 것부터. 뒤의 것이 위에 덮인다.
     #[serde(default)]
     pub coats: Vec<Coat>,
+    /// 이 객체만 따로 굽는 소성. 없으면 프로젝트의 소성을 따른다.
+    #[serde(default)]
+    pub firing: Option<Firing>,
 }
 
 impl SceneObject {
@@ -87,6 +103,7 @@ impl SceneObject {
     pub fn validate(&self) -> Result<(), Invalid> {
         validate_name(&self.name)?;
         self.transform.validate()?;
+        self.firing.as_ref().map_or(Ok(()), Firing::validate)?;
         glaze::validate_coats(&self.coats)
     }
 }
@@ -289,6 +306,7 @@ impl Clay {
             firing_rate: 0.07,
             density_g_per_cm3: 1.8,
             fired_color: example_color(),
+            expansion: example_expansion(),
             source: ClaySource::Example,
         }
     }
@@ -296,6 +314,10 @@ impl Clay {
     pub fn validate(&self) -> Result<(), Invalid> {
         validate_name(&self.name)?;
         glaze::validate_color(&self.fired_color)?;
+        ensure(
+            (1.0..=15.0).contains(&self.expansion),
+            "점토의 열팽창 계수는 1에서 15 사이여야 합니다",
+        )?;
         let rate = |r: f64| (0.0..1.0).contains(&r);
         ensure(
             rate(self.drying_rate) && rate(self.firing_rate),

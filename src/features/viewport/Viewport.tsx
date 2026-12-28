@@ -1,6 +1,7 @@
 import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
 import { generateMesh } from "../../bridge/commands";
 import type { Brush, Generator, SceneObject } from "../../bridge/model";
+import type { Kiln } from "../glaze/glazes";
 import { IconButton } from "../../components/IconButton";
 import { createScene, type GizmoMode, type PierceTarget, type SceneEvents, type ViewAngle, type ViewportScene } from "./scene";
 
@@ -30,8 +31,8 @@ interface ViewportProps extends Pick<SceneEvents, "onSelect" | "onTransform" | "
   /** 미리보기 중인 형상이 반영된 목록. */
   objects: SceneObject[];
   selectedIds: string[];
-  /** 유약 없이 구운 흙의 색. */
-  firedColor: string;
+  /** 유약의 모습을 정하는 가마와 흙. */
+  kiln: Kiln;
   /** 조각할 객체와 브러시. */
   sculpt: { id: string; brush: Brush } | null;
   /** 구멍을 낼 객체와 구멍 크기. */
@@ -50,7 +51,7 @@ const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && target.closest("input, select, textarea") !== null;
 
 export function Viewport(props: ViewportProps) {
-  const { objects, selectedIds, firedColor, sculpt, pierce, onSelect, onTransform, onPierce, onStrokeEnd, onError, onShapeError, children, ref } = props;
+  const { objects, selectedIds, kiln, sculpt, pierce, onSelect, onTransform, onPierce, onStrokeEnd, onError, onShapeError, children, ref } = props;
   const container = useRef<HTMLDivElement>(null);
   const scene = useRef<ViewportScene | null>(null);
   const shapes = useRef(new Map<string, ShapeJob>());
@@ -101,7 +102,7 @@ export function Viewport(props: ViewportProps) {
   useEffect(() => scene.current!.setPierce(pierce), [pierce]);
 
   useEffect(() => {
-    scene.current!.sync(objects, selectedIds, firedColor);
+    scene.current!.sync(objects, selectedIds, kiln);
     const jobs = shapes.current;
     for (const id of jobs.keys()) {
       if (!objects.some((object) => object.id === id)) jobs.delete(id);
@@ -132,7 +133,7 @@ export function Viewport(props: ViewportProps) {
       job.wanted = jobOf(object);
       if (!job.busy) void pump(id, job);
     }
-  }, [objects, selectedIds, firedColor, sculpt, pierce, redraw, onShapeError]);
+  }, [objects, selectedIds, kiln, sculpt, pierce, redraw, onShapeError]);
 
   useImperativeHandle(ref, () => ({
     async capture(wanted, angle, id) {

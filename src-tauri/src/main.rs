@@ -78,6 +78,12 @@ fn main() {
             commands::list_glazes,
             commands::save_glaze,
             commands::delete_glaze,
+            commands::list_materials,
+            commands::save_material,
+            commands::delete_material,
+            commands::list_firings,
+            commands::save_firing,
+            commands::delete_firing,
             commands::save_picture,
             #[cfg(feature = "ipc-bench")]
             bench::generate_cylinder,
