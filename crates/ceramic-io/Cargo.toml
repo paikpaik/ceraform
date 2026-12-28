@@ -6,6 +6,8 @@ edition.workspace = true
 [dependencies]
 ceramic-domain = { path = "../ceramic-domain" }
 ceramic-geometry = { path = "../ceramic-geometry" }
+fontdb = "0.24.0"
+krilla = { version = "0.8", default-features = false, features = ["simple-text"] }
 serde = "1"
 serde_json = { version = "1", features = ["float_roundtrip"] }
 

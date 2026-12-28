@@ -1,5 +1,9 @@
 //! 프로젝트, 점토 프리셋, STL 파일 입출력.
 
+mod template;
+
+pub use template::{save_template_pdf, save_template_svg, Paper, TemplateInfo};
+
 use ceramic_domain::{Clay, Project, SCHEMA_VERSION};
 use ceramic_geometry::TriangleMesh;
 use serde::{Deserialize, Serialize};
@@ -17,6 +21,8 @@ pub enum IoError {
     Format(serde_json::Error),
     /// 이 앱보다 새로운 버전에서 저장한 파일.
     NewerVersion(u32),
+    /// 재단 템플릿을 그리지 못한 이유.
+    Template(String),
 }
 
 impl std::fmt::Display for IoError {
@@ -28,6 +34,7 @@ impl std::fmt::Display for IoError {
             Self::NewerVersion(v) => {
                 write!(f, "더 새로운 버전의 앱에서 저장한 파일입니다 (형식 {v})")
             }
+            Self::Template(reason) => f.write_str(reason),
         }
     }
 }

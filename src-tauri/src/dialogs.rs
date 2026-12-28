@@ -52,6 +52,16 @@ pub fn pick_save_path(app: &AppHandle, name: &str) -> Option<PathBuf> {
         .ok()
 }
 
+pub fn pick_template_path(app: &AppHandle, name: &str, extension: &str) -> Option<PathBuf> {
+    app.dialog()
+        .file()
+        .add_filter("재단 템플릿", &[extension])
+        .set_file_name(format!("{name}.{extension}"))
+        .blocking_save_file()?
+        .into_path()
+        .ok()
+}
+
 pub fn pick_export_folder(app: &AppHandle) -> Option<PathBuf> {
     app.dialog()
         .file()

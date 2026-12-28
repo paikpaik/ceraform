@@ -1,9 +1,9 @@
+use crate::curve::smooth;
 use crate::loft::{fan, loft};
 use crate::polygon::is_simple;
 use crate::{positive, segments, GeometryError, TriangleMesh};
 use std::f64::consts::TAU;
 
-const STEPS_PER_SPAN: usize = 12;
 const HANDLE_RADIAL: u32 = 32;
 
 /// XY 평면 위의 열린 경로를 따라 원형 단면을 밀어 양 끝이 막힌 관을 만든다.
@@ -23,56 +23,6 @@ pub fn handle(
         return Err(GeometryError::InvalidProfile("경로에 연속으로 겹친 점"));
     }
     sweep(&smooth(control), width, thickness, HANDLE_RADIAL)
-}
-
-/// 제어점을 잇는 곡선을 잘게 나눈 경로.
-fn smooth(control: &[[f64; 2]]) -> Vec<[f64; 2]> {
-    let Some(&last) = control.last() else {
-        return Vec::new();
-    };
-    let mut out = Vec::with_capacity(control.len() * STEPS_PER_SPAN);
-    for [a, b, c, d] in spans(control) {
-        out.extend((0..STEPS_PER_SPAN).map(|s| {
-            let t = s as f64 / STEPS_PER_SPAN as f64;
-            let u = 1.0 - t;
-            [0, 1].map(|k| {
-                u * u * u * a[k]
-                    + 3.0 * u * u * t * b[k]
-                    + 3.0 * u * t * t * c[k]
-                    + t * t * t * d[k]
-            })
-        }));
-    }
-    out.push(last);
-    out
-}
-
-/// 모든 점을 지나는 centripetal Catmull-Rom 곡선의 베지어 구간.
-///
-/// 점 간격이 고르지 않아도 곡선이 꼬이지 않는다. 화면의 `curve.ts`와 같은 식이어야 한다.
-fn spans(points: &[[f64; 2]]) -> impl Iterator<Item = [[f64; 2]; 4]> + '_ {
-    let middle = |a: [f64; 2], b: [f64; 2]| [0, 1].map(|k| (a[k] + b[k]) / 2.0);
-    (0..points.len() - 1).map(move |i| {
-        let (from, to) = (points[i], points[i + 1]);
-        let start = i.checked_sub(1).map(|j| control_point(points[j], from, to));
-        let end = points.get(i + 2).map(|&p| control_point(p, to, from));
-        [
-            from,
-            start.unwrap_or_else(|| middle(from, end.unwrap_or(to))),
-            end.unwrap_or_else(|| middle(to, start.unwrap_or(from))),
-            to,
-        ]
-    })
-}
-
-/// `near`에서 `far`로 가는 구간의 `near` 쪽 조절점. `outer`는 반대편 이웃이다.
-fn control_point(outer: [f64; 2], near: [f64; 2], far: [f64; 2]) -> [f64; 2] {
-    let gap = |p: [f64; 2], q: [f64; 2]| (q[0] - p[0]).hypot(q[1] - p[1]).sqrt();
-    let (a, b) = (gap(outer, near), gap(near, far));
-    [0, 1].map(|k| {
-        (a * a * far[k] - b * b * outer[k] + (2.0 * a * a + 3.0 * a * b + b * b) * near[k])
-            / (3.0 * a * (a + b))
-    })
 }
 
 fn sweep(
@@ -135,6 +85,7 @@ fn sweep(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::curve::spans;
     use std::f64::consts::PI;
 
     #[test]

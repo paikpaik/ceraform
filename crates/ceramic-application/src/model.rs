@@ -1,7 +1,7 @@
 use crate::AppError;
 use ceramic_domain::{Clay, Generator, SceneObject};
 use ceramic_geometry as geo;
-use ceramic_geometry::TriangleMesh;
+use ceramic_geometry::{Outline, Piece, Seam, TriangleMesh};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
 
@@ -42,6 +42,12 @@ pub fn build_mesh(generator: &Generator) -> Result<TriangleMesh, AppError> {
             width_mm,
             thickness_mm,
         } => geo::handle(path, *width_mm, *thickness_mm),
+        Generator::Coil {
+            path,
+            coil_mm,
+            base_mm,
+            smoothed,
+        } => geo::coil_vessel(path, *coil_mm, *base_mm, *smoothed)?.mesh(RADIAL_SEGMENTS),
     }?;
     mesh.validate().map_err(|defect| {
         AppError::Invalid(format!("닫힌 형상을 만들 수 없습니다 ({defect:?})"))
@@ -56,6 +62,15 @@ pub enum Basis {
     Finished,
     /// 수축을 보정한 성형 크기.
     Forming,
+}
+
+impl Basis {
+    fn scale(self, clay: &Clay) -> f64 {
+        match self {
+            Self::Finished => 1.0,
+            Self::Forming => clay.forming_scale(),
+        }
+    }
 }
 
 /// 객체 자신의 축 기준 크기(mm).
@@ -74,10 +89,21 @@ pub struct Inspection {
     pub forming: Size,
     pub finished_volume_cm3: f64,
     pub forming_volume_cm3: f64,
-    /// 성형에 필요한 젖은 점토 질량.
+    /// 준비할 젖은 점토. 코일은 눌리고 깎이기 전의 코일과 바닥판 부피로 계산한다.
+    pub clay_volume_cm3: f64,
     pub clay_mass_g: f64,
     /// 가득 채웠을 때의 완성 용량. 담을 수 없는 형상이면 `None`.
     pub capacity_ml: Option<f64>,
+    pub coils: Option<CoilPlan>,
+}
+
+/// 성형할 때 준비할 코일. 치수는 모두 성형 크기(mm)다.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoilPlan {
+    pub diameter_mm: f64,
+    /// 아래에서부터 한 줄씩 필요한 길이.
+    pub lengths_mm: Vec<f64>,
 }
 
 pub fn inspect(generator: &Generator, clay: &Clay) -> Result<Inspection, AppError> {
@@ -91,7 +117,20 @@ pub fn inspect(generator: &Generator, clay: &Clay) -> Result<Inspection, AppErro
     };
     let finished_volume_cm3 = mesh.volume() / 1000.0;
     let forming_volume_cm3 = finished_volume_cm3 * k.powi(3);
+    let vessel = match generator {
+        Generator::Coil {
+            path,
+            coil_mm,
+            base_mm,
+            smoothed,
+        } => Some((
+            geo::coil_vessel(path, *coil_mm, *base_mm, *smoothed)?,
+            *coil_mm,
+        )),
+        _ => None,
+    };
     let capacity_mm3 = match *generator {
+        Generator::Coil { .. } => vessel.as_ref().map(|(v, _)| v.capacity()),
         Generator::Box {
             width_mm,
             depth_mm,
@@ -105,14 +144,116 @@ pub fn inspect(generator: &Generator, clay: &Clay) -> Result<Inspection, AppErro
         } => Some(PI * (diameter_mm / 2.0 - wall).powi(2) * (height_mm - wall)),
         _ => None,
     };
+    let clay_volume_cm3 = vessel.as_ref().map_or(forming_volume_cm3, |(v, _)| {
+        v.raw_clay_volume() / 1000.0 * k.powi(3)
+    });
     Ok(Inspection {
         finished: size(1.0),
         forming: size(k),
         finished_volume_cm3,
         forming_volume_cm3,
-        clay_mass_g: forming_volume_cm3 * clay.density_g_per_cm3,
+        clay_volume_cm3,
+        clay_mass_g: clay_volume_cm3 * clay.density_g_per_cm3,
         capacity_ml: capacity_mm3.map(|v| v / 1000.0),
+        coils: vessel.map(|(v, diameter)| CoilPlan {
+            diameter_mm: diameter * k,
+            lengths_mm: v.radii.iter().map(|r| 2.0 * PI * r * k).collect(),
+        }),
     })
+}
+
+/// 재단 조각의 세로 이음매.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum SeamChoice {
+    Butt,
+    Miter,
+    /// 폭은 재단하는 판에서 그대로 재는 값이라 수축 보정을 하지 않는다.
+    Overlap {
+        width_mm: f64,
+    },
+}
+
+const MAX_OVERLAP_MM: f64 = 100.0;
+
+impl SeamChoice {
+    /// `around`는 원통 벽의 둘레(mm).
+    fn for_cylinder(self, around: f64) -> Result<Seam, AppError> {
+        match self {
+            Self::Butt => Ok(Seam::Butt),
+            Self::Miter => Ok(Seam::Miter),
+            Self::Overlap { width_mm }
+                if width_mm > 0.0 && width_mm <= MAX_OVERLAP_MM && width_mm < around =>
+            {
+                Ok(Seam::Overlap(width_mm))
+            }
+            Self::Overlap { .. } => Err(AppError::Invalid(format!(
+                "겹침 폭은 0보다 크고 {MAX_OVERLAP_MM}mm 이하이며 벽 둘레보다 짧아야 합니다"
+            ))),
+        }
+    }
+
+    /// 상자 모서리는 겹칠 수 없어 겹침을 맞댐으로 다룬다.
+    fn for_box(self) -> Seam {
+        match self {
+            Self::Miter => Seam::Miter,
+            Self::Butt | Self::Overlap { .. } => Seam::Butt,
+        }
+    }
+}
+
+/// 판으로 만드는 형상을 재단할 조각으로 나눈다. 펼칠 수 없으면 이유를 돌려준다.
+pub fn unfold(
+    generator: &Generator,
+    basis: Basis,
+    clay: &Clay,
+    seam: SeamChoice,
+) -> Result<Vec<Piece>, AppError> {
+    build_mesh(generator)?;
+    let k = basis.scale(clay);
+    match *generator {
+        Generator::Extrusion {
+            ref outline,
+            thickness_mm,
+        } => Ok(vec![Piece::new(
+            "판",
+            1,
+            Outline::Polygon(outline.iter().map(|p| p.map(|v| v * k)).collect()),
+            thickness_mm * k,
+        )]),
+        Generator::Box {
+            width_mm,
+            depth_mm,
+            height_mm,
+            wall_mm: Some(wall),
+        } => Ok(geo::unfold_open_box(
+            width_mm * k,
+            depth_mm * k,
+            height_mm * k,
+            wall * k,
+            seam.for_box(),
+        )),
+        Generator::Cylinder {
+            diameter_mm,
+            height_mm,
+            wall_mm: Some(wall),
+        } => Ok(geo::unfold_cup(
+            diameter_mm * k,
+            height_mm * k,
+            wall * k,
+            seam.for_cylinder(std::f64::consts::PI * (diameter_mm - wall) * k)?,
+        )),
+        Generator::Box { .. } | Generator::Cylinder { .. } => Err(AppError::Invalid(
+            "속이 찬 형상은 판으로 재단하지 않습니다. 속 비우기를 켜 주세요".into(),
+        )),
+        Generator::Sweep { .. } | Generator::Coil { .. } => Err(AppError::Invalid(
+            "휘어진 형상은 평면으로 정확히 펼칠 수 없습니다".into(),
+        )),
+    }
 }
 
 /// 배치와 치수 기준을 적용한 출력용 메시.
@@ -124,10 +265,7 @@ pub fn export_mesh(
     clay: &Clay,
 ) -> Result<TriangleMesh, AppError> {
     let mut mesh = build_mesh(&object.generator)?;
-    let scale = match basis {
-        Basis::Finished => 1.0,
-        Basis::Forming => clay.forming_scale(),
-    };
+    let scale = basis.scale(clay);
     for p in &mut mesh.positions {
         let [x, y, z] = object.transform.apply(*p).map(|v| v * scale);
         *p = [x, -z, y];

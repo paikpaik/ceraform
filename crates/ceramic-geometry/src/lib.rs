@@ -2,17 +2,22 @@
 //!
 //! 단위는 mm, 좌표계는 오른손 Y-up이며 삼각형은 바깥에서 볼 때 반시계 방향이다.
 
+mod coil;
+mod curve;
 mod extrude;
 mod loft;
 mod mesh;
 mod polygon;
 mod revolve;
 mod sweep;
+mod unfold;
 
+pub use coil::{coil_vessel, CoilVessel};
 pub use extrude::{block, extrude, open_box};
 pub use mesh::{MeshDefect, TriangleMesh};
 pub use revolve::{cup, cylinder, revolve};
 pub use sweep::{handle, tube};
+pub use unfold::{unfold_cup, unfold_open_box, Outline, Piece, Seam};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GeometryError {

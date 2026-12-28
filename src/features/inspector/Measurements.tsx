@@ -29,12 +29,29 @@ export function Measurements({ id, revision }: { id: string; revision: number })
       <dd className="strong">{size(report.forming)} mm</dd>
       <dt>필요한 점토 (젖은 상태)</dt>
       <dd>
-        {report.formingVolumeCm3.toFixed(1)} cm³ · 약 {Math.round(report.clayMassG)} g
+        {report.clayVolumeCm3.toFixed(1)} cm³ · 약 {Math.round(report.clayMassG)} g
       </dd>
       {report.capacityMl !== null && (
         <>
           <dt>완성 용량 (가득)</dt>
           <dd>{Math.round(report.capacityMl)} ml</dd>
+        </>
+      )}
+      {report.coils && (
+        <>
+          <dt>코일 (성형 크기)</dt>
+          <dd>
+            지름 {mm(report.coils.diameterMm)} mm · {report.coils.lengthsMm.length}줄 · 모두{" "}
+            {(report.coils.lengthsMm.reduce((a, b) => a + b, 0) / 1000).toFixed(2)} m
+            <details>
+              <summary>줄별 길이 (아래부터)</summary>
+              <ol>
+                {report.coils.lengthsMm.map((length, i) => (
+                  <li key={i}>{Math.round(length)} mm</li>
+                ))}
+              </ol>
+            </details>
+          </dd>
         </>
       )}
     </dl>

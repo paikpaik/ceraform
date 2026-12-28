@@ -38,6 +38,8 @@ fn main() {
             commands::generate_mesh,
             commands::inspect_object,
             commands::export_stl,
+            commands::list_pieces,
+            commands::export_template,
             commands::list_clays,
             commands::save_clay,
             commands::delete_clay,

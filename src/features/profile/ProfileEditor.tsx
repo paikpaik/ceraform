@@ -4,12 +4,21 @@ import type { Point } from "../../bridge/model";
 import { smoothSpans, spanMiddle } from "./curve";
 
 interface ProfileEditorProps {
-  /** outline: 위에서 본 닫힌 윤곽(아래가 +Z), path: 옆에서 본 열린 경로(위가 +Y) */
-  kind: "outline" | "path";
+  /**
+   * outline: 위에서 본 닫힌 윤곽(아래가 +Z), path: 옆에서 본 열린 경로(위가 +Y),
+   * wall: 회전축에서 잰 [반지름, 높이] 벽 중심선
+   */
+  kind: "outline" | "path" | "wall";
   points: Point[];
   onPreview(points: Point[] | null): void;
   onCommit(points: Point[]): void;
 }
+
+const TEXT = {
+  outline: { title: "판 윤곽 (위에서 본 모습)", label: "판 윤곽 편집기", axes: ["X", "Z"] },
+  path: { title: "손잡이 경로 (옆에서 본 모습)", label: "손잡이 경로 편집기", axes: ["X", "Y"] },
+  wall: { title: "벽 중심선 (옆에서 본 단면)", label: "벽 중심선 편집기", axes: ["반지름", "높이"] },
+} as const;
 
 const SNAP = 1;
 const snap = (value: number) => Math.round(value / SNAP) * SNAP;
@@ -38,7 +47,9 @@ export function ProfileEditor({ kind, points, onPreview, onCommit }: ProfileEdit
   const toView = ([x, y]: Point): Point => [x, y * flip];
   const shown = (drag?.points ?? points).map(toView);
   // 끌고 있는 동안에는 보기 범위를 고정해 점이 손에서 벗어나지 않게 한다.
-  const frame = frameOf(points.map(toView));
+  // 벽은 회전축(x=0)에서 떨어진 거리가 중요하므로 축도 함께 보여 준다.
+  const reference = kind === "wall" ? [...points, [0, points[0][1]] as Point] : points;
+  const frame = frameOf(reference.map(toView));
   const unit = Math.max(frame.width / 520, frame.height / 180);
   const minimum = closed ? 3 : 2;
   const active = selected !== null && selected < points.length ? selected : null;
@@ -97,7 +108,7 @@ export function ProfileEditor({ kind, points, onPreview, onCommit }: ProfileEdit
       <svg
         ref={svg}
         tabIndex={0}
-        aria-label={closed ? "판 윤곽 편집기" : "손잡이 경로 편집기"}
+        aria-label={TEXT[kind].label}
         viewBox={`${frame.x} ${frame.y} ${frame.width} ${frame.height}`}
         onPointerMove={moveDrag}
         onPointerUp={() => endDrag(true)}
@@ -147,16 +158,16 @@ export function ProfileEditor({ kind, points, onPreview, onCommit }: ProfileEdit
         ))}
       </svg>
       <div className="point-fields">
-        <h2>{closed ? "판 윤곽 (위에서 본 모습)" : "손잡이 경로 (옆에서 본 모습)"}</h2>
+        <h2>{TEXT[kind].title}</h2>
         {active === null ? (
           <p className="hint">점을 끌어 옮기고, 작은 원을 눌러 점을 추가하세요.</p>
         ) : (
           <>
             <div className="grid-2">
-              <NumberField key={`x${active}`} label="X" value={points[active][0]} onCommit={setAxis(0)} />
+              <NumberField key={`x${active}`} label={TEXT[kind].axes[0]} value={points[active][0]} onCommit={setAxis(0)} />
               <NumberField
                 key={`y${active}`}
-                label={closed ? "Z" : "Y"}
+                label={TEXT[kind].axes[1]}
                 value={points[active][1]}
                 onCommit={setAxis(1)}
               />

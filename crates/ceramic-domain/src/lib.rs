@@ -100,6 +100,14 @@ pub enum Generator {
         width_mm: f64,
         thickness_mm: f64,
     },
+    /// 판 바닥 위에 벽 중심선 `[반지름, 높이]`를 따라 코일을 쌓은 기물.
+    Coil {
+        path: Vec<[f64; 2]>,
+        coil_mm: f64,
+        base_mm: f64,
+        /// 코일 자국을 매끈하게 다듬었는지 여부.
+        smoothed: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -227,6 +235,12 @@ impl Generator {
                 width_mm,
                 thickness_mm,
             } => (path, vec![*width_mm, *thickness_mm]),
+            Self::Coil {
+                path,
+                coil_mm,
+                base_mm,
+                ..
+            } => (path, vec![*coil_mm, *base_mm]),
         };
         ensure(points.len() <= MAX_POINTS, "점은 500개까지 쓸 수 있습니다")?;
         ensure(

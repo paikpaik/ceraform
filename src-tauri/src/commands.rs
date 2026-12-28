@@ -2,10 +2,13 @@ use crate::dialogs;
 use crate::state::AppState;
 use crate::transfer::encode_mesh;
 use ceramic_application::{
-    build_mesh, export_mesh, inspect, Basis, Document, DocumentView, Edit, Inspection,
+    build_mesh, export_mesh, inspect, unfold, Basis, Document, DocumentView, Edit, Inspection,
+    SeamChoice,
 };
 use ceramic_domain::{Clay, Generator};
-use serde::Serialize;
+use ceramic_geometry::{Outline, Piece};
+use ceramic_io::{Paper, TemplateInfo};
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use tauri::ipc::Response;
 use tauri::{AppHandle, Manager, State};
@@ -169,6 +172,111 @@ pub fn export_stl(
         written.push(path);
     }
     Ok(written)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PieceSummary {
+    name: String,
+    count: u32,
+    round: bool,
+    width_mm: f64,
+    height_mm: f64,
+    thickness_mm: f64,
+    note: Option<String>,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TemplateFormat {
+    Pdf,
+    Svg,
+}
+
+fn unfold_by_id(
+    state: &AppState,
+    id: &str,
+    basis: Basis,
+    seam: SeamChoice,
+) -> Result<(Vec<Piece>, TemplateInfo)> {
+    let (object, clay) = {
+        let document = state.document();
+        let object = document.object(id).map_err(text)?.clone();
+        (object, document.project().clay.clone())
+    };
+    let pieces = unfold(&object.generator, basis, &clay, seam).map_err(text)?;
+    let basis = match basis {
+        Basis::Finished => "완성 크기 (수축 보정 없음)".into(),
+        Basis::Forming => format!(
+            "성형 크기 (수축률 {:.2}% 보정)",
+            clay.total_shrinkage() * 100.0
+        ),
+    };
+    Ok((
+        pieces,
+        TemplateInfo {
+            object: object.name,
+            basis,
+        },
+    ))
+}
+
+/// 재단할 조각 목록. 펼칠 수 없는 형상이면 이유를 오류로 돌려준다.
+#[tauri::command(async)]
+pub fn list_pieces(
+    state: State<AppState>,
+    id: String,
+    basis: Basis,
+    seam: SeamChoice,
+) -> Result<Vec<PieceSummary>> {
+    let (pieces, _) = unfold_by_id(&state, &id, basis, seam)?;
+    Ok(pieces
+        .into_iter()
+        .map(|piece| {
+            let [width_mm, height_mm] = piece.outline.bounds().1;
+            PieceSummary {
+                round: matches!(piece.outline, Outline::Circle { .. }),
+                name: piece.name,
+                count: piece.count,
+                width_mm,
+                height_mm,
+                thickness_mm: piece.thickness,
+                note: piece.note,
+            }
+        })
+        .collect())
+}
+
+/// 1:1 재단 템플릿을 저장하고 경로를 돌려준다. 취소하면 `None`.
+#[tauri::command(async)]
+pub fn export_template(
+    app: AppHandle,
+    state: State<AppState>,
+    id: String,
+    basis: Basis,
+    seam: SeamChoice,
+    format: TemplateFormat,
+    paper: Paper,
+) -> Result<Option<PathBuf>> {
+    let (pieces, info) = unfold_by_id(&state, &id, basis, seam)?;
+    let label = match basis {
+        Basis::Finished => "완성",
+        Basis::Forming => "성형",
+    };
+    let extension = match format {
+        TemplateFormat::Pdf => "pdf",
+        TemplateFormat::Svg => "svg",
+    };
+    let name = format!("{}-재단-{label}", file_name(&info.object));
+    let Some(path) = dialogs::pick_template_path(&app, &name, extension) else {
+        return Ok(None);
+    };
+    match format {
+        TemplateFormat::Pdf => ceramic_io::save_template_pdf(&path, &pieces, &info, paper),
+        TemplateFormat::Svg => ceramic_io::save_template_svg(&path, &pieces, &info),
+    }
+    .map_err(text)?;
+    Ok(Some(path))
 }
 
 /// 파일 이름에 쓸 수 없는 문자를 바꾼다.

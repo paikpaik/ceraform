@@ -1,6 +1,16 @@
 import { invoke } from "@tauri-apps/api/core";
 import { decodeMesh, type MeshData } from "./mesh";
-import type { Basis, Clay, DocumentView, Edit, Generator, Inspection } from "./model";
+import type {
+  Basis,
+  Clay,
+  DocumentView,
+  Edit,
+  Generator,
+  Inspection,
+  PieceSummary,
+  TemplateFormat,
+  TemplateOptions,
+} from "./model";
 
 export const getDocument = () => invoke<DocumentView>("get_document");
 
@@ -23,6 +33,11 @@ export const generateMesh = async (generator: Generator): Promise<MeshData> =>
 export const inspectObject = (id: string) => invoke<Inspection>("inspect_object", { id });
 export const exportStl = (ids: string[], basis: Basis) =>
   invoke<string[]>("export_stl", { ids, basis });
+
+export const listPieces = (id: string, { basis, seam }: TemplateOptions) =>
+  invoke<PieceSummary[]>("list_pieces", { id, basis, seam });
+export const exportTemplate = (id: string, format: TemplateFormat, options: TemplateOptions) =>
+  invoke<string | null>("export_template", { id, format, ...options });
 
 export const listClays = () => invoke<Clay[]>("list_clays");
 export const saveClay = (clay: Clay) => invoke<Clay>("save_clay", { clay });
