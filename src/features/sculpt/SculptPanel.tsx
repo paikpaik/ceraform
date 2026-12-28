@@ -1,6 +1,8 @@
 import { useState } from "react";
 import type { Brush, SculptTool } from "../../bridge/model";
+import { Icon } from "../../components/Icon";
 import { NumberField } from "../../components/NumberField";
+import { Segmented } from "../../components/Segmented";
 
 export const DEFAULT_BRUSH: Brush = {
   tool: "push",
@@ -36,38 +38,29 @@ const TOOLS: Record<SculptTool, { label: string; hint: string; reverse?: string;
 };
 
 const DETAILS = [
-  { mm: 3, label: "거칠게 (3mm)" },
-  { mm: 2, label: "보통 (2mm)" },
-  { mm: 1.2, label: "곱게 (1.2mm)" },
+  { value: 3, label: "3 mm" },
+  { value: 2, label: "2 mm" },
+  { value: 1.2, label: "1.2 mm" },
 ];
 
 function DetailSelect({ value, onChange }: { value: number; onChange(value: number): void }) {
-  return (
-    <label className="field">
-      <span>표면 간격</span>
-      <select value={value} onChange={(event) => onChange(Number(event.target.value))}>
-        {DETAILS.map(({ mm, label }) => (
-          <option key={mm} value={mm}>
-            {label}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
+  return <Segmented label="표면 간격" value={value} options={DETAILS} onChange={onChange} />;
 }
 
 /** 아직 조각하지 않은 객체에서 조각을 시작한다. */
 export function SculptStart({ onStart }: { onStart(detailMm: number): void }) {
   const [detail, setDetail] = useState(2);
   return (
-    <div className="sculpt">
-      <h2>손으로 빚기</h2>
+    <>
+      <button className="wide" onClick={() => onStart(detail)}>
+        <Icon name="sculpted" size={16} />
+        손으로 빚기 시작
+      </button>
       <DetailSelect value={detail} onChange={setDetail} />
-      <button onClick={() => onStart(detail)}>조각 시작</button>
       <p className="hint">
-        조각한 뒤에는 치수 입력으로 모양을 바꿀 수 없습니다. 원래 형상은 보관되어 언제든 되돌릴 수 있습니다.
+        빚은 뒤에는 치수 입력으로 모양을 바꿀 수 없습니다. 원래 형상은 보관되어 언제든 되돌릴 수 있습니다.
       </p>
-    </div>
+    </>
   );
 }
 
@@ -88,14 +81,13 @@ export function SculptPanel(props: SculptPanelProps) {
   const gentle = brush.tool === "paddle" || brush.tool === "smooth";
   const set = (next: Partial<Brush>) => onBrush({ ...brush, ...next });
   return (
-    <div className="sculpt">
-      <h2>손으로 빚기</h2>
+    <>
       <button className="wide" aria-pressed={active} onClick={() => onToggle(!active)}>
-        {active ? "조각 도구 끄기" : "조각 도구 켜기"}
+        {active ? "빚기 끝내기" : "이어서 빚기"}
       </button>
       {active && (
-        <>
-          <div className="grid-3">
+        <div className="tool">
+          <div className="brushes">
             {(Object.keys(TOOLS) as SculptTool[]).map((key) => (
               <button key={key} aria-pressed={key === brush.tool} onClick={() => set({ tool: key, invert: false })}>
                 {TOOLS[key].label}
@@ -149,13 +141,13 @@ export function SculptPanel(props: SculptPanelProps) {
             기물 위에서 끌면 조각하고, 빈 곳을 끌면 화면이 돌아갑니다. Shift를 누르면 다듬기, [ ] 키로 크기를
             바꿉니다.
           </p>
-        </>
+        </div>
       )}
       <DetailSelect value={detail} onChange={setDetail} />
-      <div className="grid-2">
+      <div className="actions">
         <button onClick={() => onRefine(detail)}>더 잘게 나누기</button>
-        <button onClick={onReset}>조각 전으로</button>
+        <button onClick={onReset}>빚기 전으로</button>
       </div>
-    </div>
+    </>
   );
 }

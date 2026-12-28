@@ -1,4 +1,5 @@
 import type { Generator, Point, SceneObject, Transform, Vec3, Wheel } from "../../bridge/model";
+import type { IconName } from "../../components/Icon";
 import { smoothSpans, spanAt } from "../profile/curve";
 
 export type ShapeKind = Exclude<Generator["type"], "boolean" | "sculpted" | "lid" | "wheel">;
@@ -8,7 +9,7 @@ export const SHAPE_LABELS: Record<ShapeKind, string> = {
   box: "박스",
   cylinder: "원통",
   coil: "코일",
-  bowl: "볼",
+  bowl: "핀치볼",
   sweep: "손잡이",
   spout: "물대",
 };
@@ -25,6 +26,33 @@ const foundation = (generator: Generator): Generator => {
 
 /** 물레에서 시작한 형상이면 단면 도안을 만들 수 있다. */
 export const isWheel = (generator: Generator) => foundation(generator).type === "wheel";
+
+/** 목록과 속성에 보일 아이콘. */
+export function iconOf(generator: Generator): IconName {
+  switch (generator.type) {
+    case "boolean":
+      return "joined";
+    case "sculpted":
+    case "extrusion":
+    case "box":
+    case "cylinder":
+    case "coil":
+    case "sweep":
+    case "spout":
+    case "lid":
+      return generator.type;
+    case "bowl":
+      return "pinch";
+    case "wheel": {
+      // 넓이와 높이의 비, 입구가 오므라든 정도로 기형을 짐작한다.
+      const width = 2 * Math.max(...generator.outer.map((p) => p[0]));
+      const ratio = (generator.outer[generator.outer.length - 1][1] - generator.outer[0][1]) / width;
+      const mouth = (2 * generator.outer[generator.outer.length - 1][0]) / width;
+      if (ratio >= 0.75 && mouth < 0.8) return "vase";
+      return ratio < 0.25 ? "plate" : ratio < 0.75 ? "bowl" : ratio < 1.4 ? "cup" : "vase";
+    }
+  }
+}
 
 /** 뚜껑이거나 뚜껑에 구멍을 낸 것인지. */
 export const isLid = (generator: Generator) => foundation(generator).type === "lid";
@@ -292,4 +320,11 @@ export const WHEEL_TEMPLATES = {
     name: "화병",
     generator: thrown([[36, 0], [53.77, 39.74], [59.57, 84.44], [39.96, 139.07], [25.23, 170.86], [33.334, 198.675]], [5, 7, 12], null),
   },
+};
+
+export const WHEEL_ICONS: Record<WheelKind, IconName> = {
+  wheelCup: "cup",
+  wheelBowl: "bowl",
+  wheelPlate: "plate",
+  wheelVase: "vase",
 };

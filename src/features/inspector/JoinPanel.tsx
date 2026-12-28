@@ -26,16 +26,13 @@ export function JoinPanel({ objects, onJoin, onFitLid }: JoinPanelProps) {
   const vessel = lid && objects.find((object) => object !== lid && isVessel(object.generator));
 
   return (
-    <section>
-      <h2>파트 {objects.length}개 선택</h2>
+    <>
       {lid && vessel && (
-        <div className="sculpt">
           <button className="wide" onClick={() => onFitLid(vessel.id, lid.id)}>
             뚜껑 크기를 입구에 다시 맞추기
           </button>
-        </div>
       )}
-      <label className="field">
+      <label className="row">
         <span>기준 파트</span>
         <select value={base.id} onChange={(event) => setChosen(event.target.value)}>
           {objects.map((object) => (
@@ -45,7 +42,7 @@ export function JoinPanel({ objects, onJoin, onFitLid }: JoinPanelProps) {
           ))}
         </select>
       </label>
-      <div className="grid-2">
+      <div className="actions">
         <button onClick={() => join("union")}>합치기</button>
         <button onClick={() => join("difference")}>빼기</button>
       </div>
@@ -55,6 +52,6 @@ export function JoinPanel({ objects, onJoin, onFitLid }: JoinPanelProps) {
         빼기: {base.name}에서 나머지 파트 모양만큼 깎아 냅니다.
       </p>
       <p className="hint">원본 파트는 안에 보존되어 나중에 고치거나 분리할 수 있습니다.</p>
-    </section>
+    </>
   );
 }

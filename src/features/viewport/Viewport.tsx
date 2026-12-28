@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { generateMesh } from "../../bridge/commands";
 import type { Brush, SceneObject } from "../../bridge/model";
+import { IconButton } from "../../components/IconButton";
 import { createScene, type GizmoMode, type PierceTarget, type SceneEvents, type ViewportScene } from "./scene";
 
 /** 한 객체의 형상 계산. 형상은 JSON으로 비교한다. */
@@ -25,10 +26,15 @@ interface ViewportProps extends Pick<SceneEvents, "onSelect" | "onTransform" | "
   onError(message: string): void;
   /** 형상을 만들지 못한 이유. 모두 성공하면 null. */
   onShapeError(message: string | null): void;
+  /** 화면 위에 겹쳐 보일 안내. */
+  children?: ReactNode;
 }
 
+const isTyping = (target: EventTarget | null) =>
+  target instanceof HTMLElement && target.closest("input, select, textarea") !== null;
+
 export function Viewport(props: ViewportProps) {
-  const { objects, selectedIds, sculpt, pierce, onSelect, onTransform, onPierce, onStrokeEnd, onError, onShapeError } = props;
+  const { objects, selectedIds, sculpt, pierce, onSelect, onTransform, onPierce, onStrokeEnd, onError, onShapeError, children } = props;
   const container = useRef<HTMLDivElement>(null);
   const scene = useRef<ViewportScene | null>(null);
   const shapes = useRef(new Map<string, ShapeJob>());
@@ -114,22 +120,56 @@ export function Viewport(props: ViewportProps) {
     setMode(next);
     scene.current?.setGizmo(next);
   };
+  const movable = !sculpt && !pierce;
+  const press = useRef<(key: string) => void>(() => {});
+  press.current = (key) => {
+    if (key === "v" && movable) choose("translate");
+    if (key === "r" && movable) choose("rotate");
+    if (key === "f") scene.current?.fit();
+    if (key === "1") scene.current?.look("studio");
+    if (key === "2") scene.current?.look("front");
+    if (key === "3") scene.current?.look("top");
+  };
+  useEffect(() => {
+    // 한글 자판에서도 같은 자리의 키로 동작하도록 글자가 아니라 키 위치를 본다.
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target)) return;
+      press.current(event.code.replace(/^(Key|Digit)/, "").toLowerCase());
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   return (
     <div className="viewport">
       <div ref={container} className="canvas" />
-      <div className="viewport-tools">
-        {!sculpt && !pierce && (
-          <>
-            <button aria-pressed={mode === "translate"} onClick={() => choose("translate")}>
-              이동
-            </button>
-            <button aria-pressed={mode === "rotate"} onClick={() => choose("rotate")}>
-              회전
-            </button>
-          </>
-        )}
-        <button onClick={() => scene.current?.fit()}>화면 맞춤</button>
+      <div className="viewport-tools left">
+        <IconButton
+          icon="move"
+          label="이동"
+          keys="V"
+          pressed={movable && mode === "translate"}
+          disabled={!movable}
+          onClick={() => choose("translate")}
+        />
+        <IconButton
+          icon="rotate"
+          label="회전"
+          keys="R"
+          pressed={movable && mode === "rotate"}
+          disabled={!movable}
+          onClick={() => choose("rotate")}
+        />
       </div>
+      <div className="viewport-tools right">
+        <IconButton icon="studio" label="입체로 보기" keys="1" onClick={() => scene.current?.look("studio")} />
+        <IconButton icon="front" label="정면에서 보기" keys="2" onClick={() => scene.current?.look("front")} />
+        <IconButton icon="top" label="위에서 보기" keys="3" onClick={() => scene.current?.look("top")} />
+        <span className="divider" />
+        <IconButton icon="fit" label="화면 맞춤" keys="F" onClick={() => scene.current?.fit()} />
+      </div>
+      {objects.length > 0 && <span className="scale">격자 한 칸 10 mm</span>}
+      {children}
     </div>
   );
 }

@@ -312,6 +312,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ceraform"
+version = "0.1.0"
+dependencies = [
+ "ceramic-application",
+ "ceramic-domain",
+ "ceramic-geometry",
+ "ceramic-io",
+ "serde",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "uuid",
+]
+
+[[package]]
 name = "ceramic-application"
 version = "0.1.0"
 dependencies = [
@@ -351,21 +366,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
-]
-
-[[package]]
-name = "ceramic-studio"
-version = "0.1.0"
-dependencies = [
- "ceramic-application",
- "ceramic-domain",
- "ceramic-geometry",
- "ceramic-io",
- "serde",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "uuid",
 ]
 
 [[package]]

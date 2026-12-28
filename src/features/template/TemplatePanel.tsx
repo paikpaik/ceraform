@@ -1,15 +1,14 @@
 import { useEffect, useState } from "react";
 import { listPieces } from "../../bridge/commands";
 import type {
-  Basis,
   Generator,
-  Paper,
   PieceSummary,
   Seam,
   TemplateFormat,
   TemplateOptions,
 } from "../../bridge/model";
 import { NumberField } from "../../components/NumberField";
+import { Segmented } from "../../components/Segmented";
 
 interface TemplatePanelProps {
   id: string;
@@ -25,6 +24,12 @@ const SEAMS: Record<Seam["type"], Seam> = {
   butt: { type: "butt" },
   overlap: { type: "overlap", widthMm: 10 },
 };
+
+const JOINTS: { value: Seam["type"]; label: string }[] = [
+  { value: "miter", label: "사선 45°" },
+  { value: "butt", label: "맞댐" },
+  { value: "overlap", label: "겹침" },
+];
 
 /** 판으로 만드는 형상을 자르기 위한 1:1 도안. */
 export function TemplatePanel({ id, revision, shape, options, onChange, onExport }: TemplatePanelProps) {
@@ -50,7 +55,7 @@ export function TemplatePanel({ id, revision, shape, options, onChange, onExport
   const hasSeam = shape === "cylinder" || shape === "box";
   return (
     <div className="template">
-      <h2>재단 템플릿 (1:1)</h2>
+      <h3>재단 템플릿 (1:1)</h3>
       {failed ? (
         <p className="hint">{result.reason}</p>
       ) : (
@@ -69,19 +74,12 @@ export function TemplatePanel({ id, revision, shape, options, onChange, onExport
       )}
       {hasSeam && !(failed && seam.type !== "overlap") && (
         <>
-          <label className="field">
-            <span>{shape === "box" ? "모서리" : "이음매"}</span>
-            <select
-              value={seam.type}
-              onChange={(event) =>
-                onChange({ ...options, seam: SEAMS[event.target.value as Seam["type"]] })
-              }
-            >
-              <option value="miter">사선 45°</option>
-              <option value="butt">맞댐</option>
-              {shape === "cylinder" && <option value="overlap">겹침</option>}
-            </select>
-          </label>
+          <Segmented
+            label={shape === "box" ? "모서리" : "이음매"}
+            value={seam.type}
+            options={shape === "box" ? JOINTS.slice(0, 2) : JOINTS}
+            onChange={(type) => onChange({ ...options, seam: SEAMS[type] })}
+          />
           {seam.type === "overlap" && (
             <NumberField
               label="겹침 폭 (판에서 잰 값)"
@@ -101,7 +99,7 @@ export function TemplatePanel({ id, revision, shape, options, onChange, onExport
 export function SectionPanel(props: OutputChoiceProps) {
   return (
     <div className="template">
-      <h2>단면 도안 (1:1)</h2>
+      <h3>단면 도안 (1:1)</h3>
       <p className="hint">치수를 적은 단면과, 물레질하면서 대어 볼 바깥 형판을 함께 저장합니다.</p>
       <OutputChoice {...props} />
     </div>
@@ -110,27 +108,24 @@ export function SectionPanel(props: OutputChoiceProps) {
 
 type OutputChoiceProps = Pick<TemplatePanelProps, "options" | "onChange" | "onExport">;
 
+const BASES = [
+  { value: "forming", label: "성형 크기" },
+  { value: "finished", label: "완성 크기" },
+] as const;
+const PAPERS = [
+  { value: "a4", label: "A4" },
+  { value: "a3", label: "A3" },
+] as const;
+
 function OutputChoice({ options, onChange, onExport }: OutputChoiceProps) {
   return (
-    <div className="grid-2">
-      <select
-        aria-label="템플릿 치수 기준"
-        value={options.basis}
-        onChange={(event) => onChange({ ...options, basis: event.target.value as Basis })}
-      >
-        <option value="forming">성형 크기</option>
-        <option value="finished">완성 크기</option>
-      </select>
-      <select
-        aria-label="PDF 용지"
-        value={options.paper}
-        onChange={(event) => onChange({ ...options, paper: event.target.value as Paper })}
-      >
-        <option value="a4">A4 용지</option>
-        <option value="a3">A3 용지</option>
-      </select>
-      <button onClick={() => onExport("pdf")}>PDF 저장</button>
-      <button onClick={() => onExport("svg")}>SVG 저장</button>
-    </div>
+    <>
+      <Segmented label="치수 기준" value={options.basis} options={BASES} onChange={(basis) => onChange({ ...options, basis })} />
+      <Segmented label="PDF 용지" value={options.paper} options={PAPERS} onChange={(paper) => onChange({ ...options, paper })} />
+      <div className="actions">
+        <button onClick={() => onExport("pdf")}>PDF 저장</button>
+        <button onClick={() => onExport("svg")}>SVG 저장</button>
+      </div>
+    </>
   );
 }

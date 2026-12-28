@@ -1,11 +1,14 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import * as api from "../../bridge/commands";
 import type { MeshData, MovedVertices } from "../../bridge/mesh";
 import type { Brush, Ray, SceneObject, Transform, Vec3 } from "../../bridge/model";
+import { createGrid, creasedGeometry, outlineMaterial, sculptGeometry } from "./shading";
 
 export type GizmoMode = "translate" | "rotate";
+export type ViewAngle = "front" | "top" | "studio";
 
 export interface PierceTarget {
   id: string;
@@ -35,6 +38,8 @@ export interface ViewportScene {
   /** 누르면 구멍을 낼 객체. 구멍 도구를 쓰지 않으면 null. */
   setPierce(target: PierceTarget | null): void;
   fit(): void;
+  /** 정해진 방향에서 모두 보이게 한다. */
+  look(angle: ViewAngle): void;
   /** 현재 장면을 즉시 그리고 GPU 작업이 끝날 때까지 기다린다. */
   renderAndFinish(): void;
   dispose(): void;
@@ -42,29 +47,57 @@ export interface ViewportScene {
 
 const CLICK_TOLERANCE_PX = 4;
 
+const VIEWS: Record<ViewAngle, Vec3> = {
+  front: [0, 0, 1],
+  // 바로 위에서는 화면의 위아래를 정할 수 없어 아주 조금 기울인다.
+  top: [0, 1, 0.001],
+  studio: [170, 105, 220],
+};
+
 export function createScene(container: HTMLElement, events: SceneEvents): ViewportScene {
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  // 배경은 CSS가 그린다.
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, stencil: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   container.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0xe9e6e1);
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7f72, 2));
-  const sun = new THREE.DirectionalLight(0xffffff, 2);
-  sun.position.set(120, 220, 160);
-  scene.add(sun);
-  scene.add(new THREE.GridHelper(300, 30, 0x8c857b, 0xc9c4bb)); // 한 칸 10mm
-  scene.add(new THREE.AxesHelper(60));
+  const generator = new THREE.PMREMGenerator(renderer);
+  const room = new RoomEnvironment();
+  const surroundings = generator.fromScene(room, 0.06);
+  room.dispose();
+  generator.dispose();
+  scene.environment = surroundings.texture;
+  scene.environmentIntensity = 0.55;
+  const sun = new THREE.DirectionalLight(0xfff8ee, 2.1);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.radius = 6;
+  sun.shadow.normalBias = 0.4;
+  scene.add(sun, sun.target);
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+    new THREE.ShadowMaterial({ color: 0x1c2740, opacity: 0.22, depthWrite: false }),
+  );
+  ground.receiveShadow = true;
+  ground.position.y = -0.05;
+  const grid = createGrid();
+  grid.position.y = -0.04;
+  scene.add(ground, grid);
 
   const camera = new THREE.PerspectiveCamera(40, 1, 1, 100000);
   camera.position.set(170, 150, 220);
   const orbit = new OrbitControls(camera, renderer.domElement);
   orbit.target.set(0, 45, 0);
 
-  // 정점을 공유하는 메시도 모서리가 또렷하도록 면 단위로 음영을 계산한다.
-  const clay = { roughness: 0.85, flatShading: true };
-  const normalMaterial = new THREE.MeshStandardMaterial({ ...clay, color: 0xb9785a });
-  const selectedMaterial = new THREE.MeshStandardMaterial({ ...clay, color: 0xd28a5f, emissive: 0x3a1a08 });
+  const clay = new THREE.MeshStandardMaterial({ color: 0xc79a78, roughness: 0.78 });
+  const outline = outlineMaterial(0x2450b8);
+  // 고른 객체가 덮은 자리를 표시해 두어 윤곽선이 바깥 둘레에만 그려지게 한다.
+  const chosen = clay.clone();
+  chosen.stencilWrite = true;
+  chosen.stencilRef = 1;
+  chosen.stencilZPass = THREE.ReplaceStencilOp;
 
   const parts = new THREE.Group();
   scene.add(parts);
@@ -73,11 +106,29 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
   const gizmo = new TransformControls(camera, renderer.domElement);
   gizmo.setTranslationSnap(1);
   gizmo.setRotationSnap(THREE.MathUtils.degToRad(5));
+  gizmo.setSize(0.75);
+  gizmo.setColors(0xc8553d, 0x4f8f5b, 0x2450b8, 0xe0a526);
   scene.add(gizmo.getHelper());
+
+  /** 그림자가 모든 기물을 담으면서도 또렷하도록 조명을 크기에 맞춘다. */
+  const light = () => {
+    const box = bounds();
+    if (box.isEmpty()) return;
+    const { center, radius } = box.getBoundingSphere(new THREE.Sphere());
+    const reach = radius * 1.6;
+    sun.target.position.copy(center);
+    sun.position.set(-0.55, 1.15, 0.6).normalize().multiplyScalar(reach * 3).add(center);
+    const eye = sun.shadow.camera;
+    [eye.left, eye.right, eye.bottom, eye.top, eye.near, eye.far] = [-reach, reach, -reach, reach, reach, reach * 6];
+    eye.updateProjectionMatrix();
+    ground.position.set(center.x, ground.position.y, center.z);
+    ground.scale.setScalar(reach * 8);
+  };
 
   let frame = 0;
   const render = () => {
     frame = 0;
+    light();
     renderer.render(scene, camera);
   };
   const requestRender = () => {
@@ -97,7 +148,11 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
     });
   });
 
-  const bounds = () => new THREE.Box3().setFromObject(parts);
+  const bounds = () => {
+    const box = new THREE.Box3();
+    for (const mesh of meshes.values()) if (mesh.geometry.getAttribute("position")) box.expandByObject(mesh);
+    return box;
+  };
   const isVisible = (box: THREE.Box3) => {
     if (box.isEmpty()) return true;
     camera.updateMatrixWorld();
@@ -110,15 +165,14 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
       return Math.abs(corner.x) <= 1 && Math.abs(corner.y) <= 1 && Math.abs(corner.z) <= 1;
     });
   };
-  const fit = () => {
+  const fit = (direction = camera.position.clone().sub(orbit.target).normalize()) => {
     const box = bounds();
     if (box.isEmpty()) return;
     const { center, radius } = box.getBoundingSphere(new THREE.Sphere());
     const vertical = THREE.MathUtils.degToRad(camera.fov / 2);
     const narrow = Math.min(vertical, Math.atan(Math.tan(vertical) * camera.aspect));
-    const direction = camera.position.clone().sub(orbit.target).normalize();
     orbit.target.copy(center);
-    camera.position.copy(center).addScaledVector(direction, (radius / Math.sin(narrow)) * 1.15);
+    camera.position.copy(center).addScaledVector(direction, (radius / Math.sin(narrow)) * 1.2);
     orbit.update();
     requestRender();
   };
@@ -133,7 +187,7 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
         return new THREE.Vector3(Math.cos(a), Math.sin(a), 0);
       }),
     ),
-    new THREE.LineBasicMaterial({ color: 0x2e2a26, depthTest: false, transparent: true, opacity: 0.8 }),
+    new THREE.LineBasicMaterial({ color: 0x1c2740, depthTest: false, transparent: true, opacity: 0.8 }),
   );
   ring.visible = false;
   ring.renderOrder = 1;
@@ -163,6 +217,7 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
       target[v * 3 + 2] = positions[i * 3 + 2];
     });
     attribute.needsUpdate = true;
+    mesh.geometry.computeVertexNormals();
     // 다음 클릭 판정이 옛 경계로 이루어지지 않게 한다.
     mesh.geometry.boundingSphere = null;
     mesh.geometry.boundingBox = null;
@@ -293,6 +348,7 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
     const { clientWidth: width, clientHeight: height } = container;
     if (!width || !height) return;
     renderer.setSize(width, height);
+    outline.uniforms.size.value.set(width, height);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
     render();
@@ -312,15 +368,23 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
         mesh.geometry.dispose();
         meshes.delete(id);
       }
-      for (const { id, transform } of objects) {
+      for (const { id, transform, generator } of objects) {
         let mesh = meshes.get(id);
         if (!mesh) {
-          mesh = new THREE.Mesh(new THREE.BufferGeometry(), normalMaterial);
+          mesh = new THREE.Mesh(new THREE.BufferGeometry(), clay);
           mesh.name = id;
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          const line = new THREE.Mesh(mesh.geometry, outline);
+          line.raycast = () => {};
+          line.renderOrder = 1;
+          mesh.add(line);
           meshes.set(id, mesh);
           parts.add(mesh);
         }
-        mesh.material = selectedIds.includes(id) ? selectedMaterial : normalMaterial;
+        mesh.children[0].visible = selectedIds.includes(id);
+        mesh.material = selectedIds.includes(id) ? chosen : clay;
+        mesh.userData.sculpted = generator.type === "sculpted";
         mesh.position.fromArray(transform.position);
         mesh.quaternion.fromArray(transform.rotationQuaternion);
       }
@@ -330,15 +394,13 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
       else if (gizmo.object !== selected) gizmo.attach(selected);
       requestRender();
     },
-    setGeometry(id, { positions, indices }) {
+    setGeometry(id, data) {
       const mesh = meshes.get(id);
       if (!mesh) return;
       const wasVisible = isVisible(bounds());
-      const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-      geometry.setIndex(new THREE.BufferAttribute(indices, 1));
       mesh.geometry.dispose();
-      mesh.geometry = geometry;
+      mesh.geometry = mesh.userData.sculpted ? sculptGeometry(data) : creasedGeometry(data);
+      (mesh.children[0] as THREE.Mesh).geometry = mesh.geometry;
       // 사용자가 일부러 확대해 둔 경우가 아니라면, 커진 모델이 화면을 벗어나지 않게 한다.
       if (wasVisible && !isVisible(bounds())) fit();
       requestRender();
@@ -360,7 +422,8 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
     setGizmo(mode) {
       gizmo.setMode(mode);
     },
-    fit,
+    fit: () => fit(),
+    look: (angle) => fit(new THREE.Vector3(...VIEWS[angle]).normalize()),
     renderAndFinish() {
       render();
       const gl = renderer.getContext();
@@ -384,8 +447,15 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
       gizmo.dispose();
       orbit.dispose();
       for (const mesh of meshes.values()) mesh.geometry.dispose();
-      normalMaterial.dispose();
-      selectedMaterial.dispose();
+      clay.dispose();
+      outline.dispose();
+      chosen.dispose();
+      surroundings.dispose();
+      sun.dispose();
+      for (const thing of [ground, grid]) {
+        thing.geometry.dispose();
+        (thing.material as THREE.Material).dispose();
+      }
       renderer.dispose();
       renderer.domElement.remove();
     },
