@@ -62,6 +62,16 @@ pub fn pick_template_path(app: &AppHandle, name: &str, extension: &str) -> Optio
         .ok()
 }
 
+pub fn pick_picture_path(app: &AppHandle, name: &str) -> Option<PathBuf> {
+    app.dialog()
+        .file()
+        .add_filter("그림", &["png"])
+        .set_file_name(format!("{name}.png"))
+        .blocking_save_file()?
+        .into_path()
+        .ok()
+}
+
 pub fn pick_export_folder(app: &AppHandle) -> Option<PathBuf> {
     app.dialog()
         .file()

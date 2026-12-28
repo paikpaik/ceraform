@@ -2,15 +2,15 @@ use crate::dialogs;
 use crate::state::AppState;
 use crate::transfer::encode_mesh;
 use ceramic_application::{
-    build_mesh, export_mesh, inspect, unfold, wheel_drawings, Basis, Document, DocumentView, Edit,
-    Inspection, SeamChoice, ShapeCheck, WheelMeasure, WheelSection,
+    build_glazed, build_mesh, export_mesh, inspect, unfold, wheel_drawings, Basis, Document,
+    DocumentView, Edit, Inspection, SeamChoice, ShapeCheck, WheelMeasure, WheelSection,
 };
-use ceramic_domain::{Clay, Generator, SceneObject};
+use ceramic_domain::{Clay, Generator, Glaze, SceneObject};
 use ceramic_geometry::{Drawing, Outline, Piece};
 use ceramic_io::{Paper, TemplateInfo};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use tauri::ipc::Response;
+use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Manager, State};
 
 pub type Result<T> = std::result::Result<T, String>;
@@ -116,12 +116,18 @@ pub fn redo(state: State<AppState>, expected_revision: u64) -> Result<DocumentVi
 }
 
 /// 문서를 바꾸지 않고 파라미터만으로 메시를 만든다. 편집 중 미리보기에도 쓴다.
-/// 형식은 `transfer::encode_mesh` 참고.
+/// 형식은 `transfer::encode_mesh` 참고. `areas`면 끝에 삼각형마다 `Area`를 1바이트씩 붙인다.
 #[tauri::command(async)]
-pub fn generate_mesh(generator: Generator) -> Result<Response> {
-    build_mesh(&generator)
-        .map(|mesh| Response::new(encode_mesh(&mesh)))
-        .map_err(text)
+pub fn generate_mesh(generator: Generator, areas: bool) -> Result<Response> {
+    let bytes = if areas {
+        let (mesh, areas) = build_glazed(&generator).map_err(text)?;
+        let mut bytes = encode_mesh(&mesh);
+        bytes.extend(areas.into_iter().map(|area| area as u8));
+        bytes
+    } else {
+        encode_mesh(&build_mesh(&generator).map_err(text)?)
+    };
+    Ok(Response::new(bytes))
 }
 
 /// 물레 기물의 단면과 잰 치수. 편집 중 미리보기에도 쓴다.
@@ -370,25 +376,24 @@ fn free_path(folder: &Path, stem: &str) -> PathBuf {
         .expect("빈 번호는 항상 있다")
 }
 
-fn clays_path(app: &AppHandle) -> Result<PathBuf> {
-    Ok(app
-        .path()
-        .app_data_dir()
-        .map_err(text)?
-        .join("clay-presets.json"))
+fn presets_path(app: &AppHandle, file: &str) -> Result<PathBuf> {
+    Ok(app.path().app_data_dir().map_err(text)?.join(file))
 }
+
+const CLAYS: &str = "clay-presets.json";
+const GLAZES: &str = "glaze-presets.json";
 
 #[tauri::command(async)]
 pub fn list_clays(app: AppHandle) -> Result<Vec<Clay>> {
-    ceramic_io::load_clays(&clays_path(&app)?).map_err(text)
+    ceramic_io::load_presets(&presets_path(&app, CLAYS)?).map_err(text)
 }
 
 /// 프리셋을 추가하거나 같은 ID를 갱신하고, ID가 채워진 값을 돌려준다.
 #[tauri::command(async)]
 pub fn save_clay(app: AppHandle, mut clay: Clay) -> Result<Clay> {
     clay.validate().map_err(text)?;
-    let path = clays_path(&app)?;
-    let mut clays = ceramic_io::load_clays(&path).map_err(text)?;
+    let path = presets_path(&app, CLAYS)?;
+    let mut clays: Vec<Clay> = ceramic_io::load_presets(&path).map_err(text)?;
     let id = clay
         .preset_id
         .get_or_insert_with(|| uuid::Uuid::new_v4().to_string())
@@ -397,16 +402,62 @@ pub fn save_clay(app: AppHandle, mut clay: Clay) -> Result<Clay> {
         Some(existing) => *existing = clay.clone(),
         None => clays.push(clay.clone()),
     }
-    ceramic_io::save_clays(&path, &clays).map_err(text)?;
+    ceramic_io::save_presets(&path, &clays).map_err(text)?;
     Ok(clay)
 }
 
 #[tauri::command(async)]
 pub fn delete_clay(app: AppHandle, preset_id: String) -> Result<()> {
-    let path = clays_path(&app)?;
-    let mut clays = ceramic_io::load_clays(&path).map_err(text)?;
+    let path = presets_path(&app, CLAYS)?;
+    let mut clays: Vec<Clay> = ceramic_io::load_presets(&path).map_err(text)?;
     clays.retain(|c| c.preset_id.as_ref() != Some(&preset_id));
-    ceramic_io::save_clays(&path, &clays).map_err(text)
+    ceramic_io::save_presets(&path, &clays).map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn list_glazes(app: AppHandle) -> Result<Vec<Glaze>> {
+    ceramic_io::load_presets(&presets_path(&app, GLAZES)?).map_err(text)
+}
+
+/// 이름이 같은 유약이 있으면 바꾸고, 없으면 더한다. 바뀐 목록을 돌려준다.
+#[tauri::command(async)]
+pub fn save_glaze(app: AppHandle, glaze: Glaze) -> Result<Vec<Glaze>> {
+    glaze.validate().map_err(text)?;
+    let path = presets_path(&app, GLAZES)?;
+    let mut glazes: Vec<Glaze> = ceramic_io::load_presets(&path).map_err(text)?;
+    match glazes.iter_mut().find(|g| g.name == glaze.name) {
+        Some(existing) => *existing = glaze,
+        None => glazes.push(glaze),
+    }
+    ceramic_io::save_presets(&path, &glazes).map_err(text)?;
+    Ok(glazes)
+}
+
+#[tauri::command(async)]
+pub fn delete_glaze(app: AppHandle, name: String) -> Result<Vec<Glaze>> {
+    let path = presets_path(&app, GLAZES)?;
+    let mut glazes: Vec<Glaze> = ceramic_io::load_presets(&path).map_err(text)?;
+    glazes.retain(|g| g.name != name);
+    ceramic_io::save_presets(&path, &glazes).map_err(text)?;
+    Ok(glazes)
+}
+
+/// 화면이 그린 PNG를 저장하고 경로를 돌려준다. 취소하면 `None`.
+#[tauri::command(async)]
+pub fn save_picture(
+    app: AppHandle,
+    state: State<AppState>,
+    request: Request,
+) -> Result<Option<PathBuf>> {
+    let InvokeBody::Raw(png) = request.body() else {
+        return Err("그림을 읽지 못했습니다".into());
+    };
+    let name = file_name(&state.document().project().name);
+    let Some(path) = dialogs::pick_picture_path(&app, &name) else {
+        return Ok(None);
+    };
+    ceramic_io::save_picture(&path, png).map_err(text)?;
+    Ok(Some(path))
 }
 
 #[cfg(test)]

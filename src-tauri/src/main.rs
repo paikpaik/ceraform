@@ -75,6 +75,10 @@ fn main() {
             commands::list_clays,
             commands::save_clay,
             commands::delete_clay,
+            commands::list_glazes,
+            commands::save_glaze,
+            commands::delete_glaze,
+            commands::save_picture,
             #[cfg(feature = "ipc-bench")]
             bench::generate_cylinder,
             #[cfg(feature = "ipc-bench")]

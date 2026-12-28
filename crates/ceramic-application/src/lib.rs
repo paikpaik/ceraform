@@ -11,7 +11,8 @@ mod wheel;
 
 pub use document::{Document, DocumentView, Edit};
 pub use model::{
-    build_mesh, export_mesh, inspect, unfold, Basis, CoilPlan, Inspection, SeamChoice, Size,
+    build_glazed, build_mesh, export_mesh, inspect, unfold, Basis, CoilPlan, Inspection,
+    SeamChoice, Size,
 };
 
 pub use photo::{draft_from_photo, Known, PhotoDraft, PhotoOptions};

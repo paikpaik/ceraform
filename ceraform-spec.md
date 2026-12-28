@@ -205,6 +205,20 @@ Ceraform은 도자기의 디자인, 형태 편집, 제작 치수 계산, 석고 
 - 도구 목록과 Claude에게 주는 안내는 `src-tauri/src/chat`의 `tools.json`과 `guide.md`에 있다.
 - 유닉스 소켓을 쓰므로 macOS에서만 동작한다. Windows를 지원할 때 이름 있는 파이프를 더한다.
 
+### 3.7 유약
+
+| ID | 기능 | 우선순위 |
+|---|---|---|
+| GLZ-01 | 기본 유약과 내 유약에서 골라 입히기, 최대 네 겹 덧입히기 | P1 |
+| GLZ-02 | 입힐 곳(전체·겉·안), 아래·위 끝, 흘러내림, 굽 안쪽 지정 | P1 |
+| GLZ-03 | 색, 광택, 불투명도, 모서리 비침, 철 반점, 빙렬 조절 | P1 |
+| GLZ-04 | 유약 없이 구운 흙의 색, 지금 보이는 모습을 PNG로 저장 | P1 |
+
+- 유약은 화면에만 보이고 치수, 부피, STL에는 영향을 주지 않는다. 높이는 객체의 가장 낮은 곳에서 잰다.
+- 바닥에 닿는 면에는 언제나 입히지 않는다. 처음 입히면 굽 끝 3mm를 남기고 안쪽은 바닥까지 채우며, 덧입히면 입술 쪽 3분의 1에서 시작한다.
+- 면의 구분(겉, 안, 굽 안쪽, 바닥)은 Rust가 손잡이와 구멍을 뺀 몸통을 기준으로 삼각형마다 정한다. 화면은 이 구분과 모서리까지의 거리로 유약의 얇아짐과 고임을 그린다.
+- 합친 객체는 전체에 입힌다. 파트마다 다른 유약은 두지 않는다. 합치면 바탕 객체의 유약이 남고, 나누면 모든 파트가 물려받는다.
+
 ## 4. 화면 구성
 
 ```text
@@ -339,11 +353,11 @@ ceraform/
 
 ### 7.1 프로젝트 구조
 
-프로젝트 확장자는 가칭 .ceramic. 첫 구현은 버전이 있는 UTF-8 JSON 파일로 시작한다. 메시 캐시는 필요할 때 재생성하며 프로젝트 파라미터를 우선 저장한다. 다만 조각된 메시는 파라미터로 재생성할 수 없으므로 반드시 저장한다. 조각 메시는 같은 JSON 파일의 `meshes`에 ID별로 담는다(f32 위치와 u32 번호를 base64로 기록, 형식 버전 2부터). 버전 3은 볼, 물대, 뚜껑을, 버전 4는 물레 기물을, 버전 5는 단면을 뜬 사진을 더했다. 사진은 `photos`에 ID별 base64 JPEG로 담고(한 장 8MB까지), 물레 기물의 `photo`에는 사진 ID와 사진 좌표를 mm로 옮기는 행렬만 적는다. 앞 버전 파일은 그대로 열린다. 파일은 256MB까지 연다. 재질 이미지처럼 큰 리소스가 필요해지면 압축 패키지로 옮기는 것을 다시 검토한다.
+프로젝트 확장자는 가칭 .ceramic. 첫 구현은 버전이 있는 UTF-8 JSON 파일로 시작한다. 메시 캐시는 필요할 때 재생성하며 프로젝트 파라미터를 우선 저장한다. 다만 조각된 메시는 파라미터로 재생성할 수 없으므로 반드시 저장한다. 조각 메시는 같은 JSON 파일의 `meshes`에 ID별로 담는다(f32 위치와 u32 번호를 base64로 기록, 형식 버전 2부터). 버전 3은 볼, 물대, 뚜껑을, 버전 4는 물레 기물을, 버전 5는 단면을 뜬 사진을, 버전 6은 유약(`coats`)과 소성 색(`firedColor`)을 더했다. 사진은 `photos`에 ID별 base64 JPEG로 담고(한 장 8MB까지), 물레 기물의 `photo`에는 사진 ID와 사진 좌표를 mm로 옮기는 행렬만 적는다. 앞 버전 파일은 그대로 열린다. 파일은 256MB까지 연다. 재질 이미지처럼 큰 리소스가 필요해지면 압축 패키지로 옮기는 것을 다시 검토한다.
 
 ```json
 {
-  "schemaVersion": 5,
+  "schemaVersion": 6,
   "projectId": "p-001",
   "name": "First Mug",
   "units": "mm",
@@ -354,6 +368,7 @@ ceraform/
     "dryingRate": 0.05,
     "firingRate": 0.07,
     "densityGPerCm3": 1.8,
+    "firedColor": "#c79a78",
     "source": "example"
   },
   "objects": [
@@ -373,7 +388,18 @@ ceraform/
         "cornerMm": 10,
         "foot": { "diameterMm": 52, "widthMm": 5, "heightMm": 5 },
         "lip": { "roundness": 1, "tiltDeg": 0 }
-      }
+      },
+      "coats": [
+        {
+          "glaze": { "name": "청자유", "color": "#a4c4b1", "gloss": 0.9, "opacity": 0.6, "breaking": 0.4, "speckle": 0, "crackle": 0.6 },
+          "area": "all",
+          "fromMm": 3,
+          "toMm": null,
+          "dripMm": 0,
+          "underside": false,
+          "levelInside": false
+        }
+      ]
     },
     {
       "id": "mold-001",
@@ -457,7 +483,7 @@ pub trait GeometryGenerator {
 | save_project | 경로를 새로 고를지 여부 | 문서 (취소하면 없음) |
 | apply_command | expectedRevision, 편집 명령 | 문서, 새 객체 ID |
 | undo / redo | expectedRevision | 문서 |
-| generate_mesh | 생성 파라미터 | 메시 바이너리 (미리보기 겸용) |
+| generate_mesh | 생성 파라미터, 면 구분이 필요한지 | 메시 바이너리 (미리보기 겸용) |
 | inspect_object | 객체 ID | 완성·성형 치수, 부피, 점토량, 용량 |
 | export_stl | 객체 ID 목록, 치수 기준 | 저장한 파일 경로 |
 | check_shape | 객체 ID | 가장 얇은 벽, 표면 겹침 여부 |
@@ -466,6 +492,8 @@ pub trait GeometryGenerator {
 | list_pieces | 객체 ID, 치수 기준, 이음매 | 재단할 조각 목록 (펼칠 수 없으면 이유) |
 | export_template | 객체 ID, 치수 기준, 이음매, PDF/SVG, 용지 | 저장한 파일 경로 |
 | list_clays / save_clay / delete_clay | 점토 프리셋 | 프리셋 |
+| list_glazes / save_glaze / delete_glaze | 유약 | 내 유약 목록 |
+| save_picture | PNG 바이너리 | 저장한 파일 경로 (취소하면 없음) |
 | load_photo | 사진 픽셀 바이너리 | - |
 | trace_photo | 민감도, 찾을 영역, 잰 치수 | 물레 기물 초안, 사진 행렬, 치수, 안내 |
 | keep_photo / photo_image | JPEG 바이너리 / 사진 ID | 사진 ID / JPEG 바이너리 |

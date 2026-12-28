@@ -8,7 +8,7 @@ const CREASE = Math.cos(THREE.MathUtils.degToRad(32));
  * 곡면은 매끈하게, 꺾인 모서리는 또렷하게 보이는 형상.
  * 모서리에서 법선을 나누려고 삼각형마다 정점을 따로 둔다.
  */
-export function creasedGeometry({ positions, indices }: MeshData): THREE.BufferGeometry {
+export function creasedGeometry({ positions, indices, areas }: MeshData): THREE.BufferGeometry {
   const corners = indices.length;
   const faces = corners / 3;
   // 넓이에 비례하는 면 법선과 그 단위 벡터
@@ -59,16 +59,116 @@ export function creasedGeometry({ positions, indices }: MeshData): THREE.BufferG
   geometry.setAttribute("normal", new THREE.BufferAttribute(normal, 3));
   geometry.setAttribute("outward", new THREE.BufferAttribute(outward, 3));
   geometry.normalizeNormals();
+  if (areas) {
+    const { edge } = glazeAttributes(positions, indices, areas);
+    const [edges, regions] = [new Float32Array(corners * 2), new Float32Array(corners * 3)];
+    for (let i = 0; i < corners; i++) {
+      edges[2 * i] = edge[2 * indices[i]];
+      edges[2 * i + 1] = edge[2 * indices[i] + 1];
+      // 안과 밖의 경계가 또렷하도록 삼각형마다 하나로 정한다.
+      const area = areas[Math.floor(i / 3)];
+      if (area) regions[3 * i + area - 1] = 1;
+    }
+    geometry.setAttribute("edge", new THREE.BufferAttribute(edges, 2));
+    geometry.setAttribute("region", new THREE.BufferAttribute(regions, 3));
+  }
   return geometry;
 }
 
+/** 모서리나 구석의 영향이 미치는 거리. */
+export const EDGE_MM = [1.6, 2.5];
+const FAR = 5;
+
+const ramp = (value: number, from: number, to: number) => {
+  const t = Math.min(1, Math.max(0, (value - from) / (to - from)));
+  return t * t * (3 - 2 * t);
+};
+
+/**
+ * 유약이 얇아지거나 고이는 정도와 자리.
+ * edge는 [볼록한 모서리, 오목한 구석]까지의 거리(mm)로, 덜 휜 곳은 그만큼 멀다고 본다. 정점이 성긴 면에서도
+ * 모서리 둘레만 달라지도록 휜 정도가 아니라 거리를 넘긴다. region은 [안, 굽 안쪽, 바닥] 비율이다.
+ */
+function glazeAttributes(positions: Float32Array, indices: Uint32Array, areas: Uint8Array) {
+  const count = positions.length / 3;
+  const normal = new Float32Array(count * 3);
+  const region = new Float32Array(count * 3);
+  const faces = new Uint16Array(count);
+  const at = (v: number, w: number, k: number) => positions[3 * v + k] - positions[3 * w + k];
+  for (let i = 0; i < indices.length; i += 3) {
+    const [a, b, c] = [indices[i], indices[i + 1], indices[i + 2]];
+    const n = [
+      at(b, a, 1) * at(c, a, 2) - at(b, a, 2) * at(c, a, 1),
+      at(b, a, 2) * at(c, a, 0) - at(b, a, 0) * at(c, a, 2),
+      at(b, a, 0) * at(c, a, 1) - at(b, a, 1) * at(c, a, 0),
+    ];
+    const area = areas[i / 3];
+    for (const v of [a, b, c]) {
+      for (let k = 0; k < 3; k++) normal[3 * v + k] += n[k];
+      faces[v]++;
+      if (area) region[3 * v + area - 1]++;
+    }
+  }
+  for (let v = 0; v < count; v++) {
+    const length = Math.hypot(normal[3 * v], normal[3 * v + 1], normal[3 * v + 2]) || 1;
+    for (let k = 0; k < 3; k++) {
+      normal[3 * v + k] /= length;
+      region[3 * v + k] /= faces[v] || 1;
+    }
+  }
+  const [most, least] = [new Float32Array(count), new Float32Array(count)];
+  for (let i = 0; i < indices.length; i++) {
+    const v = indices[i];
+    const w = indices[i % 3 === 2 ? i - 2 : i + 1];
+    const d = [at(v, w, 0), at(v, w, 1), at(v, w, 2)];
+    // 아주 짧은 변은 잰 값이 튀므로 0.2mm로 본다.
+    const square = Math.max(0.04, d[0] ** 2 + d[1] ** 2 + d[2] ** 2);
+    const seen = (p: number, sign: number) => {
+      const k = (2 * sign * (normal[3 * p] * d[0] + normal[3 * p + 1] * d[1] + normal[3 * p + 2] * d[2])) / square;
+      most[p] = Math.max(most[p], k);
+      least[p] = Math.min(least[p], k);
+    };
+    seen(v, 1);
+    seen(w, -1);
+  }
+  const edge = new Float32Array(count * 2).fill(FAR);
+  for (let v = 0; v < count; v++) {
+    const [convex, concave] = [ramp(most[v], 0.24, 0.5), ramp(-least[v], 0.05, 0.3)];
+    if (convex > 0) edge[2 * v] = (1 - convex) * EDGE_MM[0];
+    if (concave > 0) edge[2 * v + 1] = (1 - concave) * EDGE_MM[1];
+  }
+  for (let changed = true, round = 0; changed && round < 16; round++) {
+    changed = false;
+    for (let i = 0; i < indices.length; i++) {
+      const v = indices[i];
+      const w = indices[i % 3 === 2 ? i - 2 : i + 1];
+      const [thin, pool] = [Math.min(edge[2 * v], edge[2 * w]), Math.min(edge[2 * v + 1], edge[2 * w + 1])];
+      if (thin >= EDGE_MM[0] && pool >= EDGE_MM[1]) continue;
+      const length = Math.hypot(at(v, w, 0), at(v, w, 1), at(v, w, 2));
+      for (let k = 0; k < 2; k++) {
+        const [a, b] = [2 * v + k, 2 * w + k];
+        const reach = Math.min(edge[a], edge[b]);
+        if (reach >= EDGE_MM[k] || Math.max(edge[a], edge[b]) <= reach + length + 1e-3) continue;
+        edge[edge[a] > edge[b] ? a : b] = reach + length;
+        changed = true;
+      }
+    }
+  }
+  return { edge, region };
+}
+
 /** 조각하는 형상. 움직인 정점만 고칠 수 있게 Rust와 같은 정점 번호를 지킨다. */
-export function sculptGeometry({ positions, indices }: MeshData): THREE.BufferGeometry {
+export function sculptGeometry({ positions, indices, areas }: MeshData): THREE.BufferGeometry {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   geometry.setIndex(new THREE.BufferAttribute(indices, 1));
   geometry.computeVertexNormals();
   geometry.setAttribute("outward", geometry.getAttribute("normal"));
+  if (areas) {
+    const { edge, region } = glazeAttributes(positions, indices, areas);
+    geometry.setAttribute("edge", new THREE.BufferAttribute(edge, 2));
+    geometry.setAttribute("region", new THREE.BufferAttribute(region, 3));
+  }
   return geometry;
 }
 

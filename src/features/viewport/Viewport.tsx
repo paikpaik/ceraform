@@ -1,8 +1,11 @@
 import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
 import { generateMesh } from "../../bridge/commands";
-import type { Brush, SceneObject } from "../../bridge/model";
+import type { Brush, Generator, SceneObject } from "../../bridge/model";
 import { IconButton } from "../../components/IconButton";
 import { createScene, type GizmoMode, type PierceTarget, type SceneEvents, type ViewAngle, type ViewportScene } from "./scene";
+
+/** 유약은 어느 면이 안쪽인지도 알아야 그릴 수 있다. */
+const jobOf = ({ generator, coats }: SceneObject) => JSON.stringify([generator, coats.length > 0]);
 
 /** 한 객체의 형상 계산. 형상은 JSON으로 비교한다. */
 interface ShapeJob {
@@ -16,6 +19,8 @@ interface ShapeJob {
 export interface ViewportHandle {
   /** objects의 형상이 모두 화면에 오른 뒤의 모습. JPEG data URL. */
   capture(objects: SceneObject[], angle: ViewAngle, id: string | null): Promise<string>;
+  /** 지금 시점 그대로의 PNG. 배경이 null이면 투명하다. */
+  picture(background: string | null): Promise<Blob>;
 }
 
 /** 형상 계산을 기다리는 시간. */
@@ -25,6 +30,8 @@ interface ViewportProps extends Pick<SceneEvents, "onSelect" | "onTransform" | "
   /** 미리보기 중인 형상이 반영된 목록. */
   objects: SceneObject[];
   selectedIds: string[];
+  /** 유약 없이 구운 흙의 색. */
+  firedColor: string;
   /** 조각할 객체와 브러시. */
   sculpt: { id: string; brush: Brush } | null;
   /** 구멍을 낼 객체와 구멍 크기. */
@@ -43,7 +50,7 @@ const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && target.closest("input, select, textarea") !== null;
 
 export function Viewport(props: ViewportProps) {
-  const { objects, selectedIds, sculpt, pierce, onSelect, onTransform, onPierce, onStrokeEnd, onError, onShapeError, children, ref } = props;
+  const { objects, selectedIds, firedColor, sculpt, pierce, onSelect, onTransform, onPierce, onStrokeEnd, onError, onShapeError, children, ref } = props;
   const container = useRef<HTMLDivElement>(null);
   const scene = useRef<ViewportScene | null>(null);
   const shapes = useRef(new Map<string, ShapeJob>());
@@ -94,7 +101,7 @@ export function Viewport(props: ViewportProps) {
   useEffect(() => scene.current!.setPierce(pierce), [pierce]);
 
   useEffect(() => {
-    scene.current!.sync(objects, selectedIds);
+    scene.current!.sync(objects, selectedIds, firedColor);
     const jobs = shapes.current;
     for (const id of jobs.keys()) {
       if (!objects.some((object) => object.id === id)) jobs.delete(id);
@@ -105,7 +112,8 @@ export function Viewport(props: ViewportProps) {
       while (jobs.get(id) === job && job.done !== job.wanted) {
         const wanted = job.wanted;
         try {
-          const mesh = await generateMesh(JSON.parse(wanted));
+          const [generator, glazed] = JSON.parse(wanted) as [Generator, boolean];
+          const mesh = await generateMesh(generator, glazed);
           if (jobs.get(id) !== job) return;
           scene.current?.setGeometry(id, mesh);
           onShapeError(null);
@@ -117,19 +125,20 @@ export function Viewport(props: ViewportProps) {
       }
       job.busy = false;
     };
-    for (const { id, generator } of objects) {
+    for (const object of objects) {
+      const { id } = object;
       const job = jobs.get(id) ?? { wanted: "", done: "", busy: false, saving: false };
       jobs.set(id, job);
-      job.wanted = JSON.stringify(generator);
+      job.wanted = jobOf(object);
       if (!job.busy) void pump(id, job);
     }
-  }, [objects, selectedIds, sculpt, pierce, redraw, onShapeError]);
+  }, [objects, selectedIds, firedColor, sculpt, pierce, redraw, onShapeError]);
 
   useImperativeHandle(ref, () => ({
     async capture(wanted, angle, id) {
-      const settled = ({ id, generator }: SceneObject) => {
-        const job = shapes.current.get(id);
-        return job !== undefined && !job.busy && job.done === JSON.stringify(generator);
+      const settled = (object: SceneObject) => {
+        const job = shapes.current.get(object.id);
+        return job !== undefined && !job.busy && job.done === jobOf(object);
       };
       const deadline = Date.now() + SETTLE_MS;
       do await new Promise((resolve) => setTimeout(resolve, 30));
@@ -137,6 +146,7 @@ export function Viewport(props: ViewportProps) {
       if (!scene.current) throw new Error("화면이 아직 준비되지 않았습니다");
       return scene.current.capture(angle, id);
     },
+    picture: (background) => scene.current!.picture(background),
   }), []);
 
   const choose = (next: GizmoMode) => {

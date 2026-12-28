@@ -6,10 +6,10 @@ mod template;
 pub use template::{piece_drawings, save_drawings_pdf, save_drawings_svg, Paper, TemplateInfo};
 
 use base64::{engine::general_purpose::STANDARD, Engine};
-use ceramic_domain::{Clay, PhotoImage, Project, SCHEMA_VERSION};
+use ceramic_domain::{PhotoImage, Project, SCHEMA_VERSION};
 use ceramic_geometry::TriangleMesh;
 use meshes::StoredMesh;
-use serde::{Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -156,23 +156,26 @@ pub fn load_project(path: &Path) -> Result<Project, IoError> {
     Ok(serde_json::from_slice(&bytes)?)
 }
 
-/// 저장된 프리셋이 없으면 빈 목록.
-pub fn load_clays(path: &Path) -> Result<Vec<Clay>, IoError> {
+/// 점토나 유약 프리셋. 저장된 것이 없으면 빈 목록.
+pub fn load_presets<T: DeserializeOwned>(path: &Path) -> Result<Vec<T>, IoError> {
     if !path.exists() {
         return Ok(Vec::new());
     }
     Ok(serde_json::from_slice(&read_limited(path)?)?)
 }
 
-pub fn save_clays(path: &Path, clays: &[Clay]) -> Result<(), IoError> {
+pub fn save_presets<T: Serialize>(path: &Path, presets: &[T]) -> Result<(), IoError> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    write_atomic(path, &to_json(clays)?)
+    write_atomic(path, &serde_json::to_vec_pretty(presets)?)
 }
 
-fn to_json<T: Serialize + ?Sized>(value: &T) -> Result<Vec<u8>, IoError> {
-    Ok(serde_json::to_vec_pretty(value)?)
+pub fn save_picture(path: &Path, png: &[u8]) -> Result<(), IoError> {
+    if !png.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err(IoError::BrokenPhoto);
+    }
+    write_atomic(path, png)
 }
 
 /// 바이너리 STL. STL에는 단위가 없으므로 `note`를 헤더에 남긴다.
@@ -211,6 +214,7 @@ fn encode_stl(mesh: &TriangleMesh, note: &str) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ceramic_domain::Clay;
 
     #[test]
     fn failed_write_keeps_existing_file_and_leaves_no_temp() {
@@ -241,9 +245,9 @@ mod tests {
     fn clay_presets_round_trip() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("sub/clays.json");
-        assert!(load_clays(&path).unwrap().is_empty());
-        save_clays(&path, &[Clay::example()]).unwrap();
-        assert_eq!(load_clays(&path).unwrap(), [Clay::example()]);
+        assert!(load_presets::<Clay>(&path).unwrap().is_empty());
+        save_presets(&path, &[Clay::example()]).unwrap();
+        assert_eq!(load_presets::<Clay>(&path).unwrap(), [Clay::example()]);
     }
 
     #[test]

@@ -1,4 +1,4 @@
-use crate::join::join_mesh;
+use crate::join::{join_mesh, placed};
 use crate::lid::body;
 use crate::sculpt::triangles;
 use crate::wheel::{section_of, thrown_of};
@@ -106,6 +106,18 @@ pub fn build_mesh(generator: &Generator) -> Result<TriangleMesh, AppError> {
         AppError::Invalid(format!("닫힌 형상을 만들 수 없습니다 ({defect:?})"))
     })?;
     Ok(mesh)
+}
+
+/// `build_mesh`와, 유약을 입힐 때 쓰는 삼각형마다의 구분.
+pub fn build_glazed(generator: &Generator) -> Result<(TriangleMesh, Vec<geo::Area>), AppError> {
+    let mesh = build_mesh(generator)?;
+    let (pot, placement) = body(generator);
+    let areas = if std::ptr::eq(pot, generator) {
+        geo::areas(&mesh, &mesh)
+    } else {
+        geo::areas(&mesh, &placed(build_mesh(pot)?, &placement))
+    };
+    Ok((mesh, areas))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

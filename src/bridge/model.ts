@@ -93,7 +93,7 @@ export type Opening =
 export type BooleanOperation = "union" | "difference";
 
 /** 합친 객체 안에 보존된 원본. 배치는 합친 객체 기준이다. */
-export type Part = Omit<SceneObject, "id">;
+export type Part = Omit<SceneObject, "id" | "coats">;
 
 export interface Transform {
   position: Vec3;
@@ -105,6 +105,40 @@ export interface SceneObject {
   name: string;
   transform: Transform;
   generator: Generator;
+  /** 먼저 입힌 것부터. 뒤의 것이 위에 덮인다. */
+  coats: Coat[];
+}
+
+/** 유약 하나의 구워진 모습. 비율은 모두 0에서 1. */
+export interface Glaze {
+  name: string;
+  /** #rrggbb */
+  color: string;
+  gloss: number;
+  /** 0이면 아래가 그대로 비치고 1이면 가린다. */
+  opacity: number;
+  /** 모서리에서 얇아져 아래가 드러나는 정도. */
+  breaking: number;
+  /** 철 반점. */
+  speckle: number;
+  /** 빙렬. */
+  crackle: number;
+}
+
+export type CoatArea = "all" | "outside" | "inside";
+
+/** 유약 한 겹. 높이는 객체의 가장 낮은 곳에서 잰다. */
+export interface Coat {
+  glaze: Glaze;
+  area: CoatArea;
+  fromMm: number;
+  /** null이면 끝까지. */
+  toMm: number | null;
+  dripMm: number;
+  /** 굽 안쪽이나 뚜껑 밑면에도 입히는지. */
+  underside: boolean;
+  /** 아래 끝을 안쪽에도 적용하는지. 아니면 안쪽은 바닥까지 입힌다. */
+  levelInside: boolean;
 }
 
 export interface Clay {
@@ -113,6 +147,8 @@ export interface Clay {
   dryingRate: number;
   firingRate: number;
   densityGPerCm3: number;
+  /** 유약 없이 구운 색. #rrggbb */
+  firedColor: string;
   source: "example" | "measured";
 }
 

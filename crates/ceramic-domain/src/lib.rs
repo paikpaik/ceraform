@@ -1,15 +1,17 @@
 //! 프로젝트 파일에 저장되는 모델. 치수는 모두 소성 후 완성 크기(mm)다.
 
+mod glaze;
 mod photo;
 mod sculpt;
 
+pub use glaze::{Coat, CoatArea, Glaze, MAX_COATS};
 pub use photo::{Photo, PhotoImage};
 pub use sculpt::SculptMesh;
 
 use serde::{Deserialize, Serialize};
 
-/// 2: 조각 메시 추가. 3: 볼, 물대, 뚜껑 추가. 4: 물레 추가. 5: 물레에 사진 추가. 앞 버전과 겹치는 부분은 같은 형식이다.
-pub const SCHEMA_VERSION: u32 = 5;
+/// 2: 조각 메시 추가. 3: 볼, 물대, 뚜껑 추가. 4: 물레 추가. 5: 물레에 사진 추가. 6: 유약과 소성 색 추가. 앞 버전과 겹치는 부분은 같은 형식이다.
+pub const SCHEMA_VERSION: u32 = 6;
 pub const MAX_DIMENSION_MM: f64 = 10_000.0;
 const MAX_POINTS: usize = 500;
 const MAX_NAME_CHARS: usize = 100;
@@ -51,7 +53,14 @@ pub struct Clay {
     pub firing_rate: f64,
     /// 성형할 때의 젖은 점토 밀도.
     pub density_g_per_cm3: f64,
+    /// 유약 없이 구운 색 `#rrggbb`
+    #[serde(default = "example_color")]
+    pub fired_color: String,
     pub source: ClaySource,
+}
+
+fn example_color() -> String {
+    "#c79a78".into()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -68,6 +77,18 @@ pub struct SceneObject {
     pub name: String,
     pub transform: Transform,
     pub generator: Generator,
+    /// 먼저 입힌 것부터. 뒤의 것이 위에 덮인다.
+    #[serde(default)]
+    pub coats: Vec<Coat>,
+}
+
+impl SceneObject {
+    /// 형상을 뺀 나머지 값을 검사한다.
+    pub fn validate(&self) -> Result<(), Invalid> {
+        validate_name(&self.name)?;
+        self.transform.validate()?;
+        glaze::validate_coats(&self.coats)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -267,12 +288,14 @@ impl Clay {
             drying_rate: 0.05,
             firing_rate: 0.07,
             density_g_per_cm3: 1.8,
+            fired_color: example_color(),
             source: ClaySource::Example,
         }
     }
 
     pub fn validate(&self) -> Result<(), Invalid> {
         validate_name(&self.name)?;
+        glaze::validate_color(&self.fired_color)?;
         let rate = |r: f64| (0.0..1.0).contains(&r);
         ensure(
             rate(self.drying_rate) && rate(self.firing_rate),

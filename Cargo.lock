@@ -336,6 +336,7 @@ dependencies = [
  "ceramic-geometry",
  "ceramic-io",
  "serde",
+ "serde_json",
  "tempfile",
  "uuid",
 ]
