@@ -3,30 +3,37 @@ import { generateMesh } from "../../bridge/commands";
 import type { SceneObject } from "../../bridge/model";
 import { createScene, type GizmoMode, type SceneEvents, type ViewportScene } from "./scene";
 
+/** 한 객체의 형상 계산. 형상은 JSON으로 비교한다. */
+interface ShapeJob {
+  wanted: string;
+  done: string;
+  busy: boolean;
+}
+
 interface ViewportProps extends SceneEvents {
   /** 미리보기 중인 형상이 반영된 목록. */
   objects: SceneObject[];
-  selectedId: string | null;
+  selectedIds: string[];
   /** 형상을 만들지 못한 이유. 모두 성공하면 null. */
   onShapeError(message: string | null): void;
 }
 
 export function Viewport(props: ViewportProps) {
-  const { objects, selectedId, onSelect, onTransform, onShapeError } = props;
+  const { objects, selectedIds, onSelect, onTransform, onShapeError } = props;
   const container = useRef<HTMLDivElement>(null);
   const scene = useRef<ViewportScene | null>(null);
-  const requested = useRef(new Map<string, string>());
+  const shapes = useRef(new Map<string, ShapeJob>());
   const events = useRef<SceneEvents>({ onSelect, onTransform });
   events.current = { onSelect, onTransform };
   const [mode, setMode] = useState<GizmoMode>("translate");
 
   useEffect(() => {
     const created = createScene(container.current!, {
-      onSelect: (id) => events.current.onSelect(id),
+      onSelect: (id, additive) => events.current.onSelect(id, additive),
       onTransform: (id, transform) => events.current.onTransform(id, transform),
     });
     scene.current = created;
-    requested.current.clear();
+    shapes.current.clear();
     return () => {
       scene.current = null;
       created.dispose();
@@ -34,27 +41,36 @@ export function Viewport(props: ViewportProps) {
   }, []);
 
   useEffect(() => {
-    scene.current!.sync(objects, selectedId);
-    const wanted = requested.current;
-    for (const id of wanted.keys()) {
-      if (!objects.some((object) => object.id === id)) wanted.delete(id);
+    scene.current!.sync(objects, selectedIds);
+    const jobs = shapes.current;
+    for (const id of jobs.keys()) {
+      if (!objects.some((object) => object.id === id)) jobs.delete(id);
     }
-    for (const { id, generator } of objects) {
-      const key = JSON.stringify(generator);
-      if (wanted.get(id) === key) continue;
-      wanted.set(id, key);
-      // 늦게 도착한 이전 형상은 버리고, 실패하면 마지막으로 유효했던 형상을 남긴다.
-      const current = () => wanted.get(id) === key;
-      generateMesh(generator).then(
-        (mesh) => {
-          if (!current()) return;
+    // 객체마다 한 번에 하나씩만 계산한다. 계산하는 동안 바뀐 형상은 마지막 것만 이어서 만든다.
+    const pump = async (id: string, job: ShapeJob) => {
+      job.busy = true;
+      while (jobs.get(id) === job && job.done !== job.wanted) {
+        const wanted = job.wanted;
+        try {
+          const mesh = await generateMesh(JSON.parse(wanted));
+          if (jobs.get(id) !== job) return;
           scene.current?.setGeometry(id, mesh);
           onShapeError(null);
-        },
-        (reason) => current() && onShapeError(String(reason)),
-      );
+        } catch (reason) {
+          // 실패하면 마지막으로 유효했던 형상을 남긴다.
+          if (jobs.get(id) === job && job.wanted === wanted) onShapeError(String(reason));
+        }
+        job.done = wanted;
+      }
+      job.busy = false;
+    };
+    for (const { id, generator } of objects) {
+      const job = jobs.get(id) ?? { wanted: "", done: "", busy: false };
+      jobs.set(id, job);
+      job.wanted = JSON.stringify(generator);
+      if (!job.busy) void pump(id, job);
     }
-  }, [objects, selectedId, onShapeError]);
+  }, [objects, selectedIds, onShapeError]);
 
   const choose = (next: GizmoMode) => {
     setMode(next);

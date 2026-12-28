@@ -1,6 +1,6 @@
 import type { Generator, Point, SceneObject, Transform, Vec3 } from "../../bridge/model";
 
-export type ShapeKind = Generator["type"];
+export type ShapeKind = Exclude<Generator["type"], "boolean">;
 
 export const SHAPE_LABELS: Record<ShapeKind, string> = {
   extrusion: "평판",
@@ -21,13 +21,23 @@ function coilRadiusAt(path: Point[], coilMm: number, y: number): number {
   return a[0] + t * (b[0] - a[0]);
 }
 
+/** 합친 형상이면 기준이 되는 첫 파트의 형상. 기준 파트의 배치는 합친 객체와 같다. */
+const foundation = (generator: Generator): Generator =>
+  generator.type === "boolean" ? foundation(generator.parts[0].generator) : generator;
+
+/** 속이 비어 무언가를 담을 수 있는 형상인지. */
+export function isVessel(generator: Generator): boolean {
+  const shape = foundation(generator);
+  return shape.type === "coil" || ("wallMm" in shape && shape.wallMm !== null);
+}
+
 /** 손잡이는 선택한 기물의 벽 가운데에 끝이 묻히도록 높이에 맞춰 만든다. */
 function handleFor(target: SceneObject | null): { transform: Transform; generator: Generator } {
   let half = 25;
   let position: Vec3 = [0, 40, 0];
   // 위아래 끝을 벽의 기울기에 맞춰 안팎으로 옮기는 거리
   let [top, bottom] = [0, 0];
-  const shape = target?.generator;
+  const shape = target && foundation(target.generator);
   if (target && (shape?.type === "cylinder" || shape?.type === "box")) {
     const outer = (shape.type === "cylinder" ? shape.diameterMm : shape.widthMm) / 2;
     const [x, y, z] = target.transform.position;
@@ -70,6 +80,12 @@ function spanX(generator: Generator): [number, number] {
     case "coil": {
       const outer = Math.max(...generator.path.map((p) => p[0])) + generator.coilMm / 2;
       return [-outer, outer];
+    }
+    case "boolean": {
+      const spans = generator.parts.map((part) =>
+        spanX(part.generator).map((x) => x + part.transform.position[0]),
+      );
+      return [Math.min(...spans.map((s) => s[0])), Math.max(...spans.map((s) => s[1]))];
     }
     default: {
       const xs = (generator.type === "extrusion" ? generator.outline : generator.path).map((p) => p[0]);

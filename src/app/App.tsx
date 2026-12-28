@@ -1,10 +1,12 @@
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../bridge/commands";
-import type { Basis, Generator, Point, SceneObject, TemplateFormat, TemplateOptions } from "../bridge/model";
+import type { Basis, Generator, Part, Point, SceneObject, TemplateFormat, TemplateOptions } from "../bridge/model";
 import { TextField } from "../components/TextField";
 import { ClayPanel } from "../features/inspector/ClayPanel";
+import { JoinPanel } from "../features/inspector/JoinPanel";
 import { Measurements } from "../features/inspector/Measurements";
+import { PartList } from "../features/inspector/PartList";
 import { PlacementFields } from "../features/inspector/PlacementFields";
 import { TemplatePanel } from "../features/template/TemplatePanel";
 import { ShapeFields } from "../features/inspector/ShapeFields";
@@ -24,7 +26,9 @@ const isTyping = (target: EventTarget | null) =>
 
 export function App() {
   const { document: doc, error, setError, run, edit, load } = useDocument();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  // 합친 객체 안에서 고치고 있는 파트
+  const [partIndex, setPartIndex] = useState<number | null>(null);
   const [preview, setPreview] = useState<{ id: string; generator: Generator } | null>(null);
   const [shapeError, setShapeError] = useState<string | null>(null);
   const [template, setTemplate] = useState<TemplateOptions>({
@@ -35,7 +39,13 @@ export function App() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const objects = doc?.project.objects ?? NO_OBJECTS;
-  const selected = objects.find((object) => object.id === selectedId) ?? null;
+  // 고른 순서를 지킨다. 실행 취소로 사라진 객체는 빠진다.
+  const chosen = selectedIds.flatMap((id) => objects.find((object) => object.id === id) ?? []);
+  const selected = chosen.length === 1 ? chosen[0] : null;
+  const joined = selected?.generator.type === "boolean" ? selected.generator : null;
+  const part = joined && partIndex !== null ? (joined.parts[partIndex] ?? null) : null;
+  /** 속성 패널과 도면 편집기가 다루는 대상. */
+  const target: Part | null = part ?? selected;
   const shown = useMemo(
     () =>
       preview
@@ -52,7 +62,7 @@ export function App() {
       switch (action) {
         case "new":
         case "open":
-          if (await load(action === "new" ? api.newProject : api.openProject)) setSelectedId(null);
+          if (await load(action === "new" ? api.newProject : api.openProject)) setSelectedIds([]);
           break;
         case "save":
         case "saveAs":
@@ -81,7 +91,21 @@ export function App() {
   };
   const select = async (request: Promise<string | null | undefined>) => {
     const id = await request;
-    if (id) setSelectedId(id);
+    if (id) choose(id, false);
+  };
+  const choose = (id: string | null, additive: boolean) => {
+    setPartIndex(null);
+    if (!additive) setSelectedIds(id ? [id] : []);
+    else if (id) setSelectedIds((ids) => (ids.includes(id) ? ids.filter((old) => old !== id) : [...ids, id]));
+  };
+  /** 합친 객체의 파트를 고치면 그 파트만 바꾼 전체 형상을 만든다. */
+  const shapeWith = (next: Partial<Part>): Generator | null =>
+    joined && part
+      ? { ...joined, parts: joined.parts.map((p) => (p === part ? { ...p, ...next } : p)) }
+      : (next.generator ?? null);
+  const commit = (next: Partial<Part>) => {
+    if (!selected) return;
+    void replace(part ? { ...selected, generator: shapeWith(next)! } : { ...selected, ...next });
   };
   const remove = useCallback((id: string) => void edit({ type: "deleteObject", id }), [edit]);
 
@@ -99,7 +123,7 @@ export function App() {
 
   const exportStl = async (scope: "selected" | "all", basis: Basis) => {
     setNotice(null);
-    const targets = scope === "all" ? objects : selected ? [selected] : [];
+    const targets = scope === "all" ? objects : chosen;
     const files = await run(() => api.exportStl(targets.map((o) => o.id), basis));
     if (files?.length) {
       const label = basis === "finished" ? "완성" : "성형";
@@ -116,30 +140,32 @@ export function App() {
 
   if (!doc) return <p role="alert">{error}</p>;
 
-  const generator = selected?.generator;
+  const generator = target?.generator;
   const profile =
     generator?.type === "extrusion"
       ? { kind: "outline" as const, points: generator.outline, with: (outline: Point[]) => ({ ...generator, outline }) }
       : generator?.type === "sweep" || generator?.type === "coil"
         ? { kind: generator.type === "coil" ? ("wall" as const) : ("path" as const), points: generator.path, with: (path: Point[]) => ({ ...generator, path }) }
         : null;
-  const previewShape = (next: Generator | null) =>
-    setPreview(next && selected ? { id: selected.id, generator: next } : null);
+  const previewShape = (next: Generator | null) => {
+    const shape = next && shapeWith({ generator: next });
+    setPreview(shape && selected ? { id: selected.id, generator: shape } : null);
+  };
   const message = error ?? shapeError;
 
   return (
     <div className="layout">
       <Toolbar
         document={doc}
-        hasSelection={selected !== null}
+        hasSelection={chosen.length > 0}
         onAction={(action) => void act(action)}
         onRename={(name) => void edit({ type: "renameProject", name })}
         onExport={(scope, basis) => void exportStl(scope, basis)}
       />
       <ObjectPanel
         objects={objects}
-        selectedId={selectedId}
-        onSelect={setSelectedId}
+        selectedIds={selectedIds}
+        onSelect={choose}
         onAdd={(kind: ShapeKind) => void select(edit({ type: "addObject", ...createShape(kind, objects, selected) }))}
         onDuplicate={(id) => void select(edit({ type: "duplicateObject", id }))}
         onDelete={remove}
@@ -147,8 +173,8 @@ export function App() {
       <main>
         <Viewport
           objects={shown}
-          selectedId={selectedId}
-          onSelect={setSelectedId}
+          selectedIds={selectedIds}
+          onSelect={choose}
           onTransform={(id, transform) => {
             const object = objects.find((o) => o.id === id);
             if (object) void replace({ ...object, transform });
@@ -157,42 +183,57 @@ export function App() {
         />
         {selected && profile && (
           <ProfileEditor
-            key={selected.id}
+            key={`${selected.id}/${partIndex}`}
             kind={profile.kind}
             points={profile.points}
             onPreview={(points) => previewShape(points && profile.with(points))}
-            onCommit={(points) => void replace({ ...selected, generator: profile.with(points) })}
+            onCommit={(points) => commit({ generator: profile.with(points) })}
           />
         )}
       </main>
       <aside className="panel inspector">
-        {selected ? (
-          <section key={selected.id}>
+        {chosen.length > 1 ? (
+          <JoinPanel
+            objects={chosen}
+            onJoin={(ids, operation) => void select(edit({ type: "joinObjects", ids, operation }))}
+          />
+        ) : selected && target ? (
+          <section key={`${selected.id}/${partIndex}`}>
             <h2>속성 (완성 크기)</h2>
-            <TextField
-              label="이름"
-              value={selected.name}
-              onCommit={(name) => void replace({ ...selected, name })}
-            />
+            {joined && (
+              <PartList
+                generator={joined}
+                active={part ? partIndex : null}
+                onSelect={setPartIndex}
+                onChange={(next) => void replace({ ...selected, generator: next })}
+                onSeparate={() => void select(edit({ type: "separateObject", id: selected.id }))}
+              />
+            )}
+            <TextField label="이름" value={target.name} onCommit={(name) => commit({ name })} />
             <ShapeFields
-              generator={selected.generator}
+              generator={target.generator}
               onPreview={previewShape}
-              onCommit={(next) => void replace({ ...selected, generator: next })}
+              onCommit={(next) => commit({ generator: next })}
             />
-            <PlacementFields
-              transform={selected.transform}
-              onCommit={(transform) => void replace({ ...selected, transform })}
-            />
+            {/* 기준 파트는 합친 객체의 원점이므로 따로 옮기지 않는다. */}
+            {!(part && partIndex === 0) && (
+              <PlacementFields
+                transform={target.transform}
+                onCommit={(transform) => commit({ transform })}
+              />
+            )}
             <h2>치수 확인</h2>
             <Measurements id={selected.id} revision={doc.revision} />
-            <TemplatePanel
-              id={selected.id}
-              revision={doc.revision}
-              shape={selected.generator.type}
-              options={template}
-              onChange={setTemplate}
-              onExport={(format) => void exportTemplate(selected.id, format)}
-            />
+            {!joined && (
+              <TemplatePanel
+                id={selected.id}
+                revision={doc.revision}
+                shape={selected.generator.type}
+                options={template}
+                onChange={setTemplate}
+                onExport={(format) => void exportTemplate(selected.id, format)}
+              />
+            )}
           </section>
         ) : (
           <p className="hint">객체를 선택하면 치수를 바꿀 수 있습니다.</p>
@@ -205,7 +246,7 @@ export function App() {
       </aside>
       <footer className="status">
         <span>단위: mm</span>
-        <span>{selected ? `선택: ${selected.name}` : "선택 없음"}</span>
+        <span>{chosen.length ? `선택: ${chosen.map((o) => o.name).join(", ")}` : "선택 없음"}</span>
         {message ? <span role="alert">{message}</span> : notice && <span role="status">{notice}</span>}
       </footer>
     </div>

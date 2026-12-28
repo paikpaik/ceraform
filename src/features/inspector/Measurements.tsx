@@ -23,6 +23,11 @@ export function Measurements({ id, revision }: { id: string; revision: number })
   if (!report) return null;
   return (
     <dl className="measurements">
+      {report.trappedVoids > 0 && (
+        <dd role="alert">
+          막힌 빈 공간이 {report.trappedVoids}곳 있습니다. 소성할 때 터질 수 있으니 공기구멍을 뚫어 주세요.
+        </dd>
+      )}
       <dt>완성 크기 (너비×깊이×높이)</dt>
       <dd>{size(report.finished)} mm</dd>
       <dt>성형 크기 (너비×깊이×높이)</dt>

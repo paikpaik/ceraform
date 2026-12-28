@@ -27,7 +27,7 @@ export async function runIpcBench(root: HTMLElement) {
     const scene = createScene(root, { onSelect() {}, onTransform() {} });
     const transform = { position: [0, 0, 0] as Vec3, rotationQuaternion: [0, 0, 0, 1] as Quaternion };
     const generator: Generator = { type: "cylinder", diameterMm: 80, heightMm: 90, wallMm: null };
-    scene.sync([{ id: "bench", name: "bench", transform, generator }], null);
+    scene.sync([{ id: "bench", name: "bench", transform, generator }], []);
     const lines = [
       "| 삼각형 | 전송 크기 | 생성+전송 중앙값 | 생성+전송 p95 | 화면까지 중앙값 | 화면까지 p95 |",
       "|---:|---:|---:|---:|---:|---:|",
