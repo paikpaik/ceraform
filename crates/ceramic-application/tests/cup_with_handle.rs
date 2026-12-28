@@ -1,6 +1,8 @@
 //! M1-1 완료 기준: 원통 컵과 손잡이 배치 → 저장 → 재개 → 파트별 STL 출력.
 
-use ceramic_application::{export_mesh, inspect, AppError, Basis, Document, Edit};
+use ceramic_application::{
+    export_mesh, inspect, unfold, AppError, Basis, Document, Edit, SeamChoice,
+};
 use ceramic_domain::{Clay, Generator, Transform};
 use std::path::PathBuf;
 
@@ -169,4 +171,78 @@ fn opening_checks_file_contents() {
     let mut project = doc.project().clone();
     project.objects[0].transform.rotation_quaternion = [0.0; 4];
     assert!(Document::open(project, PathBuf::from("x")).is_err());
+}
+
+#[test]
+fn templates_are_scaled_to_forming_size_once() {
+    let mut doc = Document::new();
+    let id = apply(&mut doc, cup()).unwrap().unwrap();
+    let clay = Clay {
+        drying_rate: 0.0,
+        firing_rate: 0.12,
+        ..Clay::example()
+    };
+    let generator = &doc.object(&id).unwrap().generator;
+    let size = |basis, seam| {
+        unfold(generator, basis, &clay, seam).unwrap()[0]
+            .outline
+            .bounds()
+            .1
+    };
+    let (finished, forming) = (
+        size(Basis::Finished, SeamChoice::Butt),
+        size(Basis::Forming, SeamChoice::Butt),
+    );
+    assert!((finished[0] - 238.761).abs() < 1e-3);
+    assert!((forming[0] - 238.761 / 0.88).abs() < 1e-3);
+    assert!((forming[1] - 86.0 / 0.88).abs() < 1e-9);
+    // 겹침 폭은 판에서 재는 값 그대로, 사선 여유는 성형 두께만큼 더한다.
+    let overlap = size(Basis::Forming, SeamChoice::Overlap { width_mm: 10.0 });
+    assert!((overlap[0] - forming[0] - 10.0).abs() < 1e-9);
+    let miter = size(Basis::Forming, SeamChoice::Miter);
+    assert!((miter[0] - forming[0] - 4.0 / 0.88).abs() < 1e-9);
+    for width_mm in [f64::NAN, 0.0, 101.0] {
+        let seam = SeamChoice::Overlap { width_mm };
+        assert!(unfold(generator, Basis::Forming, &clay, seam).is_err());
+    }
+    // 둘레보다 넓게 겹칠 수는 없다.
+    let thin = Generator::Cylinder {
+        diameter_mm: 20.0,
+        height_mm: 50.0,
+        wall_mm: Some(3.0),
+    };
+    let seam = SeamChoice::Overlap { width_mm: 90.0 };
+    assert!(unfold(&thin, Basis::Forming, &clay, seam).is_err());
+    // 겹침을 쓰지 않는 상자는 원통에서 고른 값에 영향을 받지 않는다.
+    let tray = Generator::Box {
+        width_mm: 90.0,
+        depth_mm: 70.0,
+        height_mm: 60.0,
+        wall_mm: Some(5.0),
+    };
+    let seam = SeamChoice::Overlap { width_mm: 500.0 };
+    let pieces = unfold(&tray, Basis::Finished, &clay, seam).unwrap();
+    assert_eq!(pieces[2].outline.bounds().1, [60.0, 55.0]);
+}
+
+#[test]
+fn coil_vessel_reports_coils_in_forming_size() {
+    let generator = Generator::Coil {
+        path: vec![[40.0, 0.0], [40.0, 80.0]],
+        coil_mm: 10.0,
+        base_mm: 8.0,
+        smoothed: false,
+    };
+    let clay = Clay::example();
+    let report = inspect(&generator, &clay).unwrap();
+    let coils = report.coils.unwrap();
+    let k = clay.forming_scale();
+    assert_eq!(coils.lengths_mm.len(), 11);
+    assert!((coils.diameter_mm - 10.0 * k).abs() < 1e-9);
+    assert!((coils.lengths_mm[0] - std::f64::consts::TAU * 40.0 * k).abs() < 1e-6);
+    assert!(report.capacity_ml.unwrap() > 300.0);
+    // 준비할 점토는 눌러 붙인 뒤의 부피보다 많다.
+    assert!(report.clay_volume_cm3 > report.forming_volume_cm3 * 1.02);
+    // 휘어진 형상은 펼치지 않고 이유를 알려 준다.
+    assert!(unfold(&generator, Basis::Forming, &clay, SeamChoice::Miter).is_err());
 }

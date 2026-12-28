@@ -8,7 +8,8 @@ export type Generator =
   | { type: "extrusion"; outline: Point[]; thicknessMm: number }
   | { type: "box"; widthMm: number; depthMm: number; heightMm: number; wallMm: number | null }
   | { type: "cylinder"; diameterMm: number; heightMm: number; wallMm: number | null }
-  | { type: "sweep"; path: Point[]; widthMm: number; thicknessMm: number };
+  | { type: "sweep"; path: Point[]; widthMm: number; thicknessMm: number }
+  | { type: "coil"; path: Point[]; coilMm: number; baseMm: number; smoothed: boolean };
 
 export interface Transform {
   position: Vec3;
@@ -67,6 +68,29 @@ export interface Inspection {
   forming: Size;
   finishedVolumeCm3: number;
   formingVolumeCm3: number;
+  /** 준비할 젖은 점토. 코일은 눌러 붙이기 전 부피로 센다. */
+  clayVolumeCm3: number;
   clayMassG: number;
   capacityMl: number | null;
+  coils: { diameterMm: number; lengthsMm: number[] } | null;
+}
+
+export interface PieceSummary {
+  name: string;
+  count: number;
+  round: boolean;
+  widthMm: number;
+  heightMm: number;
+  thicknessMm: number;
+  note: string | null;
+}
+
+export type Seam = { type: "butt" } | { type: "miter" } | { type: "overlap"; widthMm: number };
+export type TemplateFormat = "pdf" | "svg";
+export type Paper = "a4" | "a3";
+
+export interface TemplateOptions {
+  basis: Basis;
+  seam: Seam;
+  paper: Paper;
 }

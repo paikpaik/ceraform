@@ -1,4 +1,4 @@
-import type { Generator, SceneObject, Transform, Vec3 } from "../../bridge/model";
+import type { Generator, Point, SceneObject, Transform, Vec3 } from "../../bridge/model";
 
 export type ShapeKind = Generator["type"];
 
@@ -6,15 +6,27 @@ export const SHAPE_LABELS: Record<ShapeKind, string> = {
   extrusion: "평판",
   box: "박스",
   cylinder: "원통",
+  coil: "코일",
   sweep: "손잡이",
 };
 
 const at = (position: Vec3): Transform => ({ position, rotationQuaternion: [0, 0, 0, 1] });
 
-/** 손잡이는 선택한 컵의 벽 가운데에 끝이 묻히도록 높이에 맞춰 만든다. */
+/** 코일 기물에서 바닥부터 잰 높이 y의 벽 중심 반지름. 제어점 사이는 직선으로 어림한다. */
+function coilRadiusAt(path: Point[], coilMm: number, y: number): number {
+  const target = y - coilMm / 2 + path[0][1];
+  const i = Math.max(1, path.findIndex((p) => p[1] >= target));
+  const [a, b] = target > path[path.length - 1][1] ? path.slice(-2) : [path[i - 1], path[i]];
+  const t = Math.min(1, Math.max(0, (target - a[1]) / (b[1] - a[1])));
+  return a[0] + t * (b[0] - a[0]);
+}
+
+/** 손잡이는 선택한 기물의 벽 가운데에 끝이 묻히도록 높이에 맞춰 만든다. */
 function handleFor(target: SceneObject | null): { transform: Transform; generator: Generator } {
   let half = 25;
   let position: Vec3 = [0, 40, 0];
+  // 위아래 끝을 벽의 기울기에 맞춰 안팎으로 옮기는 거리
+  let [top, bottom] = [0, 0];
   const shape = target?.generator;
   if (target && (shape?.type === "cylinder" || shape?.type === "box")) {
     const outer = (shape.type === "cylinder" ? shape.diameterMm : shape.widthMm) / 2;
@@ -22,16 +34,25 @@ function handleFor(target: SceneObject | null): { transform: Transform; generato
     half = Math.max(12, shape.heightMm * 0.28);
     position = [x + outer - (shape.wallMm ?? 4) / 2, y + shape.heightMm / 2, z];
   }
+  if (target && shape?.type === "coil") {
+    const height = shape.path[shape.path.length - 1][1] - shape.path[0][1] + shape.coilMm;
+    const [x, y, z] = target.transform.position;
+    const radius = (at: number) => coilRadiusAt(shape.path, shape.coilMm, at);
+    half = Math.max(12, height * 0.28);
+    const base = radius(height / 2);
+    [top, bottom] = [radius(height / 2 + half) - base, radius(height / 2 - half) - base];
+    position = [x + base, y + height / 2, z];
+  }
   const round = (value: number) => Math.round(value * 10) / 10;
   return {
     transform: at(position),
     generator: {
       type: "sweep",
       path: [
-        [0, round(half)],
+        [round(top), round(half)],
         [round(half * 1.1), round(half * 0.85)],
         [round(half * 1.15), round(-half * 0.4)],
-        [0, round(-half)],
+        [round(bottom), round(-half)],
       ],
       widthMm: 14,
       thicknessMm: 7,
@@ -46,6 +67,10 @@ function spanX(generator: Generator): [number, number] {
       return [-generator.widthMm / 2, generator.widthMm / 2];
     case "cylinder":
       return [-generator.diameterMm / 2, generator.diameterMm / 2];
+    case "coil": {
+      const outer = Math.max(...generator.path.map((p) => p[0])) + generator.coilMm / 2;
+      return [-outer, outer];
+    }
     default: {
       const xs = (generator.type === "extrusion" ? generator.outline : generator.path).map((p) => p[0]);
       return [Math.min(...xs), Math.max(...xs)];
@@ -73,4 +98,11 @@ const DEFAULTS: Record<Exclude<ShapeKind, "sweep">, Generator> = {
   },
   box: { type: "box", widthMm: 90, depthMm: 70, heightMm: 60, wallMm: 5 },
   cylinder: { type: "cylinder", diameterMm: 80, heightMm: 90, wallMm: 4 },
+  coil: {
+    type: "coil",
+    path: [[38, 0], [50, 35], [46, 75], [32, 100]],
+    coilMm: 9,
+    baseMm: 7,
+    smoothed: false,
+  },
 };

@@ -1,11 +1,12 @@
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../bridge/commands";
-import type { Basis, Generator, Point, SceneObject } from "../bridge/model";
+import type { Basis, Generator, Point, SceneObject, TemplateFormat, TemplateOptions } from "../bridge/model";
 import { TextField } from "../components/TextField";
 import { ClayPanel } from "../features/inspector/ClayPanel";
 import { Measurements } from "../features/inspector/Measurements";
 import { PlacementFields } from "../features/inspector/PlacementFields";
+import { TemplatePanel } from "../features/template/TemplatePanel";
 import { ShapeFields } from "../features/inspector/ShapeFields";
 import { ObjectPanel } from "../features/objects/ObjectPanel";
 import { createShape, type ShapeKind } from "../features/objects/presets";
@@ -26,6 +27,11 @@ export function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ id: string; generator: Generator } | null>(null);
   const [shapeError, setShapeError] = useState<string | null>(null);
+  const [template, setTemplate] = useState<TemplateOptions>({
+    basis: "forming",
+    seam: { type: "miter" },
+    paper: "a4",
+  });
   const [notice, setNotice] = useState<string | null>(null);
 
   const objects = doc?.project.objects ?? NO_OBJECTS;
@@ -101,14 +107,21 @@ export function App() {
     }
   };
 
+  const exportTemplate = async (id: string, format: TemplateFormat) => {
+    setNotice(null);
+    if (await run(() => api.exportTemplate(id, format, template))) {
+      setNotice("재단 템플릿을 저장했습니다. 인쇄할 때 배율을 100%(실제 크기)로 맞춰 주세요");
+    }
+  };
+
   if (!doc) return <p role="alert">{error}</p>;
 
   const generator = selected?.generator;
   const profile =
     generator?.type === "extrusion"
       ? { kind: "outline" as const, points: generator.outline, with: (outline: Point[]) => ({ ...generator, outline }) }
-      : generator?.type === "sweep"
-        ? { kind: "path" as const, points: generator.path, with: (path: Point[]) => ({ ...generator, path }) }
+      : generator?.type === "sweep" || generator?.type === "coil"
+        ? { kind: generator.type === "coil" ? ("wall" as const) : ("path" as const), points: generator.path, with: (path: Point[]) => ({ ...generator, path }) }
         : null;
   const previewShape = (next: Generator | null) =>
     setPreview(next && selected ? { id: selected.id, generator: next } : null);
@@ -172,6 +185,14 @@ export function App() {
             />
             <h2>치수 확인</h2>
             <Measurements id={selected.id} revision={doc.revision} />
+            <TemplatePanel
+              id={selected.id}
+              revision={doc.revision}
+              shape={selected.generator.type}
+              options={template}
+              onChange={setTemplate}
+              onExport={(format) => void exportTemplate(selected.id, format)}
+            />
           </section>
         ) : (
           <p className="hint">객체를 선택하면 치수를 바꿀 수 있습니다.</p>

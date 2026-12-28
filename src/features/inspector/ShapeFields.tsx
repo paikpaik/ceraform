@@ -29,6 +29,21 @@ export function ShapeFields({ generator, onCommit, onPreview }: ShapeFieldsProps
           {field("단면 두께", g.thicknessMm, (thicknessMm) => ({ ...g, thicknessMm }))}
         </>
       );
+    case "coil":
+      return (
+        <>
+          {field("코일 지름", g.coilMm, (coilMm) => ({ ...g, coilMm }))}
+          {field("바닥 두께", g.baseMm, (baseMm) => ({ ...g, baseMm }))}
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={g.smoothed}
+              onChange={(event) => onCommit({ ...g, smoothed: event.target.checked })}
+            />
+            코일 자국 다듬기
+          </label>
+        </>
+      );
     case "box":
     case "cylinder": {
       // 속을 비울 때 안쪽이 남도록 두께를 고른다.

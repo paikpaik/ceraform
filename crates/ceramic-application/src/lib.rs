@@ -4,7 +4,9 @@ mod document;
 mod model;
 
 pub use document::{Document, DocumentView, Edit};
-pub use model::{build_mesh, export_mesh, inspect, Basis, Inspection, Size};
+pub use model::{
+    build_mesh, export_mesh, inspect, unfold, Basis, CoilPlan, Inspection, SeamChoice, Size,
+};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum AppError {
