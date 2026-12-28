@@ -286,7 +286,7 @@ input[type="range"] { width: 100%; margin: 0; accent-color: var(--cobalt); }
 .samples input[type="text"] { background: var(--porcelain); }
 .samples header { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 .samples header small { flex: 1; }
-.recipe-main > .wide { width: auto; margin-top: 10px; }
+.sample-actions { display: flex; gap: 6px; margin-top: 10px; }
 
 /* 작업대 */
 main { display: flex; flex-direction: column; min-width: 0; }
@@ -360,6 +360,20 @@ main { display: flex; flex-direction: column; min-width: 0; }
 .photo-sizes div { display: flex; justify-content: space-between; line-height: 22px; }
 .photo-sizes dt { color: var(--ink-soft); }
 .note { margin-top: 8px; }
+.ask { padding: 9px 12px; border-radius: var(--radius); background: var(--cobalt-wash); color: var(--cobalt-deep); font-weight: 600; text-wrap: pretty; }
+.spot { display: flex; align-items: center; justify-content: flex-start; gap: 8px; width: 100%; padding: 0 8px; border-color: transparent; background: none; }
+.spot small { margin-left: auto; font-variant-numeric: tabular-nums; }
+.spot .chip { width: 20px; height: 20px; border-radius: 5px; background: repeating-linear-gradient(135deg, var(--mist) 0 3px, var(--line) 3px 5px); box-shadow: inset 0 0 0 1px #1c274026; }
+.glazed { margin-top: 4px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+.photo-end { position: sticky; bottom: -18px; margin: 8px -18px -18px; padding: 8px 18px 18px; border-top: 1px solid var(--line); background: var(--porcelain); }
+.photo-end .hint { margin: 0; }
+.warn { margin: 2px 0 6px; padding-left: 36px; color: var(--ink); }
+.glazed > div { display: flex; }
+.glazed .row { padding-left: 36px; }
+.mark { pointer-events: none; }
+.mark circle { fill: none; stroke: #fff; stroke-width: 2; vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 1.5px #000a); }
+.mark text { fill: #fff; stroke: #1c2740cc; stroke-width: 3; paint-order: stroke; font-weight: 600; text-anchor: middle; }
+.mark.picked circle { stroke: var(--cobalt); stroke-width: 3; filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff); }
 .drop-hint { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: #f3f5f8d9; box-shadow: inset 0 0 0 3px var(--cobalt); pointer-events: none; }
 .drop-hint p { display: grid; justify-items: center; gap: 12px; padding: 28px 40px; border-radius: 14px; background: var(--porcelain); box-shadow: var(--lift); color: var(--cobalt-deep); font-size: 17px; font-weight: 600; }
 
