@@ -1,4 +1,12 @@
 import type { Generator } from "../../bridge/model";
+import { Icon } from "../../components/Icon";
+import { Segmented } from "../../components/Segmented";
+import { iconOf } from "../objects/presets";
+
+const OPERATIONS = [
+  { value: "union", label: "합치기" },
+  { value: "difference", label: "빼기" },
+] as const;
 
 type Joined = Extract<Generator, { type: "boolean" }>;
 
@@ -22,19 +30,13 @@ export function PartList(props: PartListProps) {
   const union = generator.operation === "union";
   return (
     <div className="parts">
-      {onLeave && <button onClick={onLeave}>← 바깥 파트로</button>}
-      <label className="field">
-        <span>합친 방법</span>
-        <select
-          value={generator.operation}
-          onChange={(event) =>
-            onChange({ ...generator, operation: event.target.value as Joined["operation"] })
-          }
-        >
-          <option value="union">합치기</option>
-          <option value="difference">빼기 (첫 파트에서 나머지를 깎음)</option>
-        </select>
-      </label>
+      {onLeave && <button onClick={onLeave}>바깥 파트로</button>}
+      <Segmented
+        label="합친 방법"
+        value={generator.operation}
+        options={OPERATIONS}
+        onChange={(operation) => onChange({ ...generator, operation })}
+      />
       {union && (
         <label className="check">
           <input
@@ -45,19 +47,19 @@ export function PartList(props: PartListProps) {
           기물 안쪽으로 나온 부분 잘라내기
         </label>
       )}
-      <h2>안에 든 파트</h2>
       <ul>
         {generator.parts.map((part, i) => (
           <li key={i}>
-            <button aria-pressed={i === active} onClick={() => onSelect(i === active ? null : i)}>
-              {part.name}
-              {i === 0 && " (기준)"}
-              {part.generator.type === "boolean" && " ›"}
+            <button className="item" aria-pressed={i === active} onClick={() => onSelect(i === active ? null : i)}>
+              <Icon name={iconOf(part.generator)} />
+              <span>{part.name}</span>
+              {i === 0 && <small>기준</small>}
+              {part.generator.type === "boolean" && <Icon name="chevron" size={12} />}
             </button>
           </li>
         ))}
       </ul>
-      <div className="grid-2">
+      <div className="actions">
         {onSeparate && active === null && <button onClick={onSeparate}>파트로 분리</button>}
         {active !== null && active > 0 && <button onClick={onRemove}>이 파트 빼기</button>}
         {active !== null && <button onClick={() => onSelect(null)}>전체 보기</button>}

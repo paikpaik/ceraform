@@ -36,7 +36,7 @@ pub fn confirm_close(window: Window) {
 pub fn pick_project(app: &AppHandle) -> Option<PathBuf> {
     app.dialog()
         .file()
-        .add_filter("Ceramic Studio 프로젝트", &[PROJECT_EXTENSION])
+        .add_filter("Ceraform 프로젝트", &[PROJECT_EXTENSION])
         .blocking_pick_file()?
         .into_path()
         .ok()
@@ -45,7 +45,7 @@ pub fn pick_project(app: &AppHandle) -> Option<PathBuf> {
 pub fn pick_save_path(app: &AppHandle, name: &str) -> Option<PathBuf> {
     app.dialog()
         .file()
-        .add_filter("Ceramic Studio 프로젝트", &[PROJECT_EXTENSION])
+        .add_filter("Ceraform 프로젝트", &[PROJECT_EXTENSION])
         .set_file_name(format!("{name}.{PROJECT_EXTENSION}"))
         .blocking_save_file()?
         .into_path()

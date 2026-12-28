@@ -9,7 +9,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
             .build(app)
     };
     // 기본 종료 항목은 저장 확인을 건너뛰므로 창 닫기를 거치게 한다.
-    let studio = SubmenuBuilder::new(app, "Ceramic Studio")
+    let studio = SubmenuBuilder::new(app, "Ceraform")
         .about(None)
         .separator()
         .item(&item("quit", "종료", "Q")?)

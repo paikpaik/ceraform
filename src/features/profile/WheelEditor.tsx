@@ -35,7 +35,7 @@ export function WheelEditor({ wheel, shown, onPreview, onCommit }: WheelEditorPr
       onPreview={(next) => onPreview(next && withPoints(next))}
       onCommit={(next) => onCommit(withPoints(next))}
     >
-      <div className="grid-2">
+      <div className="segmented">
         <button aria-pressed={kind === "outer"} onClick={() => setLine("outer")}>
           바깥 선
         </button>

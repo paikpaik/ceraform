@@ -146,7 +146,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
           [1, -1].map((side) => (
             <path
               key={side}
-              className={side > 0 ? "section" : "section mirror"}
+              className={side > 0 ? "section-shape" : "section-shape mirror"}
               strokeWidth={unit}
               d={`M${section.map(([x, y]) => `${x * side},${-y}`).join("L")}Z`}
             />
@@ -191,12 +191,12 @@ export function ProfileEditor(props: ProfileEditorProps) {
       </svg>
       <div className="point-fields">
         {children}
-        <h2>{TEXT[kind].title}</h2>
+        <h3>{TEXT[kind].title}</h3>
         {active === null ? (
-          <p className="hint">점을 끌어 옮기고, 작은 원을 눌러 점을 추가하세요.</p>
+          <p className="hint">점을 끌어 옮깁니다. 작은 원을 끌면 점이 하나 늘어납니다.</p>
         ) : (
           <>
-            <div className="grid-2">
+            <div>
               <NumberField key={`x${active}`} label={TEXT[kind].axes[0]} value={points[active][0]} onCommit={setAxis(0)} />
               <NumberField
                 key={`y${active}`}
@@ -205,7 +205,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
                 onCommit={setAxis(1)}
               />
             </div>
-            <button disabled={points.length <= minimum} onClick={remove}>
+            <button className="wide" disabled={points.length <= minimum} onClick={remove}>
               점 삭제
             </button>
           </>

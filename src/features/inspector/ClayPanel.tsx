@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import * as api from "../../bridge/commands";
 import type { Clay } from "../../bridge/model";
 import { NumberField } from "../../components/NumberField";
+import { Section } from "../../components/Section";
 import { TextField } from "../../components/TextField";
 
 interface ClayPanelProps {
@@ -35,9 +36,8 @@ export function ClayPanel({ clay, onChange, onError }: ClayPanelProps) {
   const total = 1 - (1 - clay.dryingRate) * (1 - clay.firingRate);
 
   return (
-    <section>
-      <h2>점토</h2>
-      <label className="field">
+    <Section title="점토" summary={`${clay.name} · 수축 ${(total * 100).toFixed(1)}%`}>
+      <label className="row">
         <span>내 프리셋</span>
         <select
           value={current?.presetId ?? ""}
@@ -57,26 +57,25 @@ export function ClayPanel({ clay, onChange, onError }: ClayPanelProps) {
         </select>
       </label>
       <TextField label="이름" value={clay.name} onCommit={(name) => onChange({ ...clay, name })} />
-      <div className="grid-3">
         <NumberField
-          label="건조"
+          label="건조 수축"
           unit="%"
           value={clay.dryingRate * 100}
           onCommit={(value) => onChange({ ...clay, dryingRate: value / 100 })}
         />
         <NumberField
-          label="소성"
+          label="소성 수축"
           unit="%"
           value={clay.firingRate * 100}
           onCommit={(value) => onChange({ ...clay, firingRate: value / 100 })}
         />
         <NumberField
-          label="밀도"
+          label="젖은 점토 밀도"
+          step={0.05}
           unit="g/cm³"
           value={clay.densityGPerCm3}
           onCommit={(densityGPerCm3) => onChange({ ...clay, densityGPerCm3 })}
         />
-      </div>
       <label className="check">
         <input
           type="checkbox"
@@ -86,10 +85,10 @@ export function ClayPanel({ clay, onChange, onError }: ClayPanelProps) {
         직접 잰 값
       </label>
       <p className="hint">
-        전체 수축률 {(total * 100).toFixed(2)}%
-        {clay.source === "example" && " · 예시 값입니다. 사용하는 점토로 재서 바꿔 주세요."}
+        전체 수축률 {(total * 100).toFixed(2)}%.
+        {clay.source === "example" && " 예시 값이니 쓰시는 점토로 재서 바꿔 주세요."}
       </p>
-      <div className="grid-2">
+      <div className="actions">
         <button onClick={() => void save({ ...clay, presetId: null })}>새 프리셋 저장</button>
         <button
           disabled={!current || sameValues(current, clay)}
@@ -103,6 +102,6 @@ export function ClayPanel({ clay, onChange, onError }: ClayPanelProps) {
           </button>
         )}
       </div>
-    </section>
+    </Section>
   );
 }

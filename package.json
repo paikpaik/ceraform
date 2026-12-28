@@ -1,5 +1,5 @@
 {
-  "name": "ceramic-studio",
+  "name": "ceraform",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "tauri": "tauri",
-    "bench:ipc": "VITE_IPC_BENCH=1 tauri build --no-bundle --features ipc-bench && ./target/release/ceramic-studio"
+    "bench:ipc": "VITE_IPC_BENCH=1 tauri build --no-bundle --features ipc-bench && ./target/release/ceraform"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",

@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Ceramic Studio",
+  "productName": "Ceraform",
   "version": "0.1.0",
   "identifier": "com.ceraform.studio",
   "build": {
@@ -10,7 +10,16 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [{ "title": "Ceramic Studio", "width": 1200, "height": 800, "minWidth": 800, "minHeight": 560 }],
+    "windows": [{
+        "title": "Ceraform",
+        "width": 1360,
+        "height": 860,
+        "minWidth": 1000,
+        "minHeight": 640,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": { "x": 16, "y": 24 }
+      }],
     "security": {
       "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost"
     }

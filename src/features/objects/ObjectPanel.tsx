@@ -1,5 +1,7 @@
 import type { SceneObject } from "../../bridge/model";
-import { SHAPE_LABELS, WHEEL_TEMPLATES, type ShapeKind, type WheelKind } from "./presets";
+import { Icon } from "../../components/Icon";
+import { IconButton } from "../../components/IconButton";
+import { iconOf, SHAPE_LABELS, WHEEL_ICONS, WHEEL_TEMPLATES, type ShapeKind, type WheelKind } from "./presets";
 
 interface ObjectPanelProps {
   objects: SceneObject[];
@@ -11,49 +13,55 @@ interface ObjectPanelProps {
   onDelete(id: string): void;
 }
 
-export function ObjectPanel(props: ObjectPanelProps) {
-  const { objects, selectedIds, onSelect, onAdd, onDuplicate, onDelete } = props;
-  const selectedId = selectedIds.length === 1 ? selectedIds[0] : null;
+const SHAPE_ICONS = { ...Object.fromEntries(Object.keys(SHAPE_LABELS).map((kind) => [kind, kind])), bowl: "pinch" } as Record<
+  ShapeKind,
+  Exclude<ShapeKind, "bowl"> | "pinch"
+>;
+
+export function ObjectPanel({ objects, selectedIds, onSelect, onAdd, onDuplicate, onDelete }: ObjectPanelProps) {
   return (
     <nav className="panel objects">
       <h2>물레</h2>
-      <div className="grid-2">
+      <div className="shapes">
         {(Object.keys(WHEEL_TEMPLATES) as WheelKind[]).map((kind) => (
           <button key={kind} onClick={() => onAdd(kind)}>
-            + {WHEEL_TEMPLATES[kind].name}
+            <Icon name={WHEEL_ICONS[kind]} size={24} />
+            {WHEEL_TEMPLATES[kind].name}
           </button>
         ))}
       </div>
       <h2>핸드빌딩</h2>
-      <div className="grid-2">
+      <div className="shapes">
         {(Object.keys(SHAPE_LABELS) as ShapeKind[]).map((kind) => (
           <button key={kind} onClick={() => onAdd(kind)}>
-            + {SHAPE_LABELS[kind]}
+            <Icon name={SHAPE_ICONS[kind]} size={24} />
+            {SHAPE_LABELS[kind]}
           </button>
         ))}
       </div>
-      <h2>객체</h2>
-      {objects.length === 0 && <p className="hint">위 버튼으로 첫 파트를 추가하세요.</p>}
+      <h2>
+        객체 <small>{objects.length || ""}</small>
+      </h2>
+      {objects.length === 0 && <p className="hint">아직 만든 것이 없습니다.</p>}
       <ul>
         {objects.map((object) => (
           <li key={object.id}>
-            <button aria-pressed={selectedIds.includes(object.id)}
+            <button
+              className="item"
+              aria-pressed={selectedIds.includes(object.id)}
               onClick={(event) => onSelect(object.id, event.shiftKey || event.metaKey || event.ctrlKey)}
             >
-              {object.name}
+              <Icon name={iconOf(object.generator)} />
+              <span>{object.name}</span>
             </button>
+            <span className="item-actions">
+              <IconButton icon="copy" label={`${object.name} 복제`} onClick={() => onDuplicate(object.id)} />
+              <IconButton icon="trash" label={`${object.name} 삭제`} onClick={() => onDelete(object.id)} />
+            </span>
           </li>
         ))}
       </ul>
-      {objects.length > 1 && <p className="hint">Shift를 누른 채 여러 파트를 고르면 합칠 수 있습니다.</p>}
-      <div className="grid-2">
-        <button disabled={!selectedId} onClick={() => selectedId && onDuplicate(selectedId)}>
-          복제
-        </button>
-        <button disabled={!selectedId} onClick={() => selectedId && onDelete(selectedId)}>
-          삭제
-        </button>
-      </div>
+      {objects.length > 1 && <p className="hint">⇧를 누른 채 여러 개를 고르면 합치거나 뺄 수 있습니다.</p>}
     </nav>
   );
 }

@@ -19,23 +19,28 @@ export function PlacementFields({ transform, onCommit }: PlacementFieldsProps) {
 
   return (
     <>
-      <div className="grid-3">
+      <div className="row axes">
+        <span>위치</span>
         {AXES.map((axis, i) => (
           <NumberField
             key={axis}
             label={`위치 ${axis}`}
+            short={axis}
             unit=""
+            step={1}
             value={transform.position[i]}
             onCommit={(value) => onCommit({ ...transform, position: replace(transform.position, i, value) })}
           />
         ))}
       </div>
-      <div className="grid-3">
+      <div className="row axes">
+        <span>회전</span>
         {AXES.map((axis, i) => (
           <NumberField
             key={axis}
-            label={`회전 ${axis}°`}
-            unit=""
+            label={`회전 ${axis}`}
+            short={axis}
+            unit="°"
             step={1}
             value={degrees[i]}
             onCommit={(value) => {

@@ -156,7 +156,7 @@ pub fn save_stl(path: &Path, mesh: &TriangleMesh, note: &str) -> Result<(), IoEr
 fn encode_stl(mesh: &TriangleMesh, note: &str) -> Vec<u8> {
     let mut header = [b' '; 80];
     // "solid"로 시작하면 텍스트 STL로 오인하는 프로그램이 있다.
-    let text = format!("Ceramic Studio STL {note}");
+    let text = format!("Ceraform STL {note}");
     for (slot, byte) in header.iter_mut().zip(text.bytes()) {
         *slot = byte;
     }
@@ -224,7 +224,7 @@ mod tests {
         let mesh = ceramic_geometry::block(10.0, 10.0, 10.0).unwrap();
         let bytes = encode_stl(&mesh, "mm finished");
         assert_eq!(bytes.len(), 84 + 50 * 12);
-        assert!(bytes.starts_with(b"Ceramic Studio STL mm finished"));
+        assert!(bytes.starts_with(b"Ceraform STL mm finished"));
         assert_eq!(u32::from_le_bytes(bytes[80..84].try_into().unwrap()), 12);
     }
 }

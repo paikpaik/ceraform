@@ -1,3 +1,4 @@
+import { Icon } from "../../components/Icon";
 import { NumberField } from "../../components/NumberField";
 
 export interface Drill {
@@ -18,14 +19,13 @@ interface PiercePanelProps {
 /** 표면을 눌러 구멍을 뚫는 도구. */
 export function PiercePanel({ active, drill, onToggle, onDrill }: PiercePanelProps) {
   return (
-    <div className="sculpt">
-      <h2>구멍 뚫기</h2>
+    <>
       <button className="wide" aria-pressed={active} onClick={() => onToggle(!active)}>
-        {active ? "구멍 도구 끄기" : "구멍 도구 켜기"}
+        <Icon name="top" size={16} />
+        {active ? "구멍 뚫기 끝내기" : "구멍 뚫기"}
       </button>
       {active && (
-        <>
-          <div className="grid-2">
+        <div className="tool">
             <NumberField
               label="구멍 지름"
               min={0.5}
@@ -41,12 +41,11 @@ export function PiercePanel({ active, drill, onToggle, onDrill }: PiercePanelPro
               value={drill.repeat}
               onCommit={(value) => onDrill({ ...drill, repeat: Math.min(36, Math.max(1, Math.round(value))) })}
             />
-          </div>
           <p className="hint">
             표면을 누르면 벽 한 겹에 구멍이 납니다. 구멍은 파트로 남아 나중에 크기를 바꾸거나 뺄 수 있습니다.
           </p>
-        </>
+        </div>
       )}
-    </div>
+    </>
   );
 }

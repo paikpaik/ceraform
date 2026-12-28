@@ -25,7 +25,7 @@ export function ShapeCheck({ id, revision, minWallMm }: { id: string; revision: 
   const { thinnestMm, thinnestHeightMm, selfIntersecting } = report;
   const thin = thinnestMm !== null && thinnestMm < minWallMm - 0.1;
   return (
-    <dl className="measurements">
+    <dl className="check-result">
       {thinnestMm !== null && (
         <>
           <dt>가장 얇은 벽 (완성 크기)</dt>
