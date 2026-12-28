@@ -2,13 +2,17 @@
 //!
 //! 단위는 mm, 좌표계는 오른손 Y-up이며 삼각형은 바깥에서 볼 때 반시계 방향이다.
 
+mod extrude;
+mod loft;
 mod mesh;
+mod polygon;
 mod revolve;
 mod sweep;
 
+pub use extrude::{block, extrude, open_box};
 pub use mesh::{MeshDefect, TriangleMesh};
 pub use revolve::{cup, cylinder, revolve};
-pub use sweep::tube;
+pub use sweep::{handle, tube};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GeometryError {

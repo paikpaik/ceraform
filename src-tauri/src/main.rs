@@ -1,14 +1,50 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(feature = "ipc-bench")]
+mod bench;
 mod commands;
+mod dialogs;
+mod menu;
+mod state;
 mod transfer;
+
+use state::AppState;
+use tauri::{Manager, WindowEvent};
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(AppState::default())
+        .setup(|app| {
+            menu::install(app.handle())?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.state::<AppState>().document().is_dirty() {
+                    api.prevent_close();
+                    dialogs::confirm_close(window.clone());
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
-            commands::generate_cylinder,
+            commands::get_document,
+            commands::new_project,
+            commands::open_project,
+            commands::save_project,
+            commands::apply_command,
+            commands::undo,
+            commands::redo,
+            commands::generate_mesh,
+            commands::inspect_object,
+            commands::export_stl,
+            commands::list_clays,
+            commands::save_clay,
+            commands::delete_clay,
             #[cfg(feature = "ipc-bench")]
-            commands::finish_bench,
+            bench::generate_cylinder,
+            #[cfg(feature = "ipc-bench")]
+            bench::finish_bench,
         ])
         .run(tauri::generate_context!())
         .expect("앱을 시작하지 못했습니다");

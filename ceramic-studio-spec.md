@@ -2,7 +2,7 @@
 
 - 문서 버전: 0.2
 - 작성일: 2026-12-28
-- 상태: M0 기술 검증 완료 ([결과](docs/m0-report.md))
+- 상태: M1-1 판 성형과 손잡이 구현 완료, 다음은 M1-2 (M0 [검증 결과](docs/m0-report.md))
 - 제품명: Ceramic Studio (가칭)
 - 대상: 도예가, 공방 운영자, 도자기 디자이너
 - 플랫폼: 로컬 데스크톱 앱 (macOS 우선, Windows 확장)
@@ -311,8 +311,7 @@ ceramic-studio/
       "name": "Mug body",
       "transform": {
         "position": [0, 0, 0],
-        "rotationQuaternion": [0, 0, 0, 1],
-        "scale": [1, 1, 1]
+        "rotationQuaternion": [0, 0, 0, 1]
       },
       "generator": {
         "type": "wheel",
@@ -349,7 +348,9 @@ ceramic-studio/
 - 내부 좌표계: 오른손 좌표계, Y-up. 물레는 Y축 회전, 단면 점은 [radius, height]. 지면은 XZ 평면.
 - 기하 허용오차는 프로젝트의 표시 자릿수와 별개이며, 모델 규모에 맞게 조정한다.
 - 객체는 ID, 이름, 변환, 생성 파라미터, 재질 참조와 선택적 파생 객체 관계를 가진다.
-- Generator 종류: Extrusion, Sweep(손잡이·코일), Boolean, SculptedMesh, Wheel, Mold(M4), ImportedMesh(후속).
+- 객체 변환은 위치와 회전만 가진다. 배율은 벽 두께까지 바꾸므로 두지 않고, 크기는 생성 파라미터로 조절한다.
+- 판과 상자, 원통은 바닥이 y=0이다. 손잡이 경로는 [x, y] 제어점을 지나는 centripetal Catmull-Rom 곡선이다.
+- Generator 종류: Extrusion(평판), Box, Cylinder, Sweep(손잡이·코일), Boolean, SculptedMesh, Wheel, Mold(M4), ImportedMesh(후속).
 - 원본과 파생 형상의 의존 관계는 순환 없는 그래프로 관리한다. 원본 수정 시 파생 캐시를 무효화한다.
 - 삼각 메시를 명령의 작업 원본으로 덮어쓰지 않는다. 자유 조각 결과는 원본과 분리된 메시 기반 비파라메트릭 객체(SculptedMesh)로 저장한다. 원본을 수정해도 조각 결과에 자동 반영하지 않으며, 원본이 변경되었음을 표시한다.
 - 부피 및 제작용 솔리드 출력은 닫힌 일관된 표면이 전제다.
@@ -369,6 +370,8 @@ pub struct TriangleMesh {
 
 pub enum Generator {
     Extrusion(ExtrusionParams),
+    Box(BoxParams),
+    Cylinder(CylinderParams),
     Sweep(SweepParams),
     Boolean(BooleanParams),
     SculptedMesh(SculptedMeshData),
@@ -389,17 +392,20 @@ pub trait GeometryGenerator {
 
 ## 8. Tauri 명령 및 상태 관리
 
+창 하나가 프로젝트 하나를 편집하므로 문서 ID는 주고받지 않는다. 파일 경로는 Rust가 여는 대화상자에서만 고르며, 웹 화면에는 파일 접근 권한을 주지 않는다.
+
 | Command | 요청 | 응답 |
 |---|---|---|
-| create_project | 이름, 초기 모드 | 문서 ID, revision |
-| open_project | 로컬 파일 경로 | 문서 |
-| save_project | 문서 ID, 경로 | 저장 결과 |
-| apply_command | 문서 ID, expectedRevision, 편집 명령 | 새 revision, 변경 객체 |
-| generate_preview | 객체 ID, revision, 품질 | 메시 또는 전송 버퍼 식별자 |
-| inspect_object | 객체 ID, revision | 치수, 부피, 검증 결과 |
-| undo / redo | 문서 ID, expectedRevision | 갱신된 revision |
-| export_model | 객체 ID, revision, 형식, 상태 기준, 저장 경로 | 완료 정보 또는 오류 |
-| cancel_job | 작업 ID | 취소 상태 |
+| get_document | - | 문서와 revision |
+| new_project, open_project | - | 문서 (취소하면 없음) |
+| save_project | 경로를 새로 고를지 여부 | 문서 (취소하면 없음) |
+| apply_command | expectedRevision, 편집 명령 | 문서, 새 객체 ID |
+| undo / redo | expectedRevision | 문서 |
+| generate_mesh | 생성 파라미터 | 메시 바이너리 (미리보기 겸용) |
+| inspect_object | 객체 ID | 완성·성형 치수, 부피, 점토량, 용량 |
+| export_stl | 객체 ID 목록, 치수 기준 | 저장한 파일 경로 |
+| list_clays / save_clay / delete_clay | 점토 프리셋 | 프리셋 |
+| cancel_job (M1-3) | 작업 ID | 취소 상태 |
 
 - 모든 편집은 명령 단위로 처리한다. 드래그 중 프리뷰와 드래그 종료 시 커밋을 분리하고 undo 기록은 하나로 묶는다. 조각은 브러시 획 하나를 명령 하나로 보고, 변경된 정점만 기록한다.
 - 메시 생성 및 분석을 백그라운드에서 수행한다. 오래된 revision의 결과는 화면에 적용하지 않는다.
@@ -413,6 +419,7 @@ pub trait GeometryGenerator {
 - 뷰포트: 선택 강조, 축·격자, 직교뷰, 단면 오버레이, 와이어프레임, 표시용 조명.
 - 편집 중 저해상도 메시, 편집 완료 후 고해상도 메시를 사용한다.
 - 저장/출력은 프리뷰가 아니라 해당 revision의 검증된 출력 품질 메시에서 수행한다.
+- STL은 객체마다 파일 하나로 저장하고, 파트 간 상대 위치를 유지하며, 3D 프린터 관례에 맞춰 Z축이 위를 향하게 한다. 기존 파일은 덮어쓰지 않는다.
 - STL은 단위 메타데이터를 갖지 않으므로 mm 기준임을 내보내기 화면과 동반 안내에 명시한다.
 - OBJ는 재질 참조를 별도로 처리할 수 있으며, GLB는 후속 지원한다.
 - 다수 객체를 내보낼 때는 개별 파일과 결합 파일을 구분한다. 결합 솔리드가 검증되지 않은 모델은 단일 닫힌 솔리드로 광고하지 않는다.
@@ -474,19 +481,19 @@ pub trait GeometryGenerator {
 
 - [x] Git 저장소 및 Rust workspace 초기화
 - [x] Tauri + React + TypeScript 앱 실행
-- [ ] 공통 프로젝트 모델 및 JSON 저장/열기 구현
-- [ ] 편집 명령과 revision 구조, undo/redo 구현
-- [ ] Rust 평판·박스·속이 빈 원통 메시 생성 및 정상 법선 테스트
+- [x] 공통 프로젝트 모델 및 JSON 저장/열기 구현
+- [x] 편집 명령과 revision 구조, undo/redo 구현
+- [x] Rust 평판·박스·속이 빈 원통 메시 생성 및 정상 법선 테스트
 - [x] Tauri 메시 생성 명령과 Three.js BufferGeometry 연결
 - [x] 3D 카메라, 격자 및 선택 모델 표시
-- [ ] 2D 윤곽 편집과 돌출, 치수 변경 시 메시 재생성
-- [ ] 바닥 있는 원통 컵의 치수·부피 계산
-- [ ] 완성 치수 입력과 점토 프리셋 기반 성형 치수 계산
-- [ ] STL 내보내기와 mm 기준 검증
+- [x] 2D 윤곽 편집과 돌출, 치수 변경 시 메시 재생성
+- [x] 바닥 있는 원통 컵의 치수·부피 계산
+- [x] 완성 치수 입력과 점토 프리셋 기반 성형 치수 계산
+- [x] STL 내보내기와 mm 기준 검증
 - [x] Boolean 커널 후보로 원통과 손잡이 합치기 시험
-- [ ] 대표 원통 컵 프로젝트 저장·재개·내보내기 데모
+- [x] 대표 원통 컵 프로젝트 저장·재개·내보내기 데모
 
-완료 목표: 빈 프로젝트에서 판 성형 방식의 원통 컵을 만들고 주요 치수를 바꾼 뒤, 실행 취소와 저장·재개를 거쳐 동일한 모델을 출력할 수 있다. 손잡이 편집은 다음 스프린트에서 M1-1을 완료하며 추가한다.
+완료 목표: 빈 프로젝트에서 판 성형 방식의 원통 컵을 만들고 주요 치수를 바꾼 뒤, 실행 취소와 저장·재개를 거쳐 동일한 모델을 출력할 수 있다. 손잡이 편집과 파트 배치까지 구현해 M1-1을 완료했다.
 
 ## 13. 주요 기술 리스크 및 대응
 

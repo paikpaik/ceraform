@@ -1,0 +1,291 @@
+use crate::{build_mesh, AppError};
+use ceramic_domain::{
+    validate_name, Clay, DimensionBasis, Generator, Invalid, Project, SceneObject, Transform,
+    Units, SCHEMA_VERSION,
+};
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::path::PathBuf;
+use uuid::Uuid;
+
+const MAX_UNDO: usize = 200;
+const MAX_OBJECTS: usize = 1000;
+
+/// 사용자 편집 하나. 실행 취소도 이 단위로 이루어진다.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum Edit {
+    AddObject {
+        name: String,
+        transform: Transform,
+        generator: Generator,
+    },
+    ReplaceObject {
+        object: SceneObject,
+    },
+    DuplicateObject {
+        id: String,
+    },
+    DeleteObject {
+        id: String,
+    },
+    SetClay {
+        clay: Clay,
+    },
+    RenameProject {
+        name: String,
+    },
+}
+
+/// 화면에 보내는 문서 상태.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DocumentView {
+    pub revision: u64,
+    pub project: Project,
+    pub path: Option<PathBuf>,
+    pub dirty: bool,
+    pub can_undo: bool,
+    pub can_redo: bool,
+}
+
+/// 열려 있는 프로젝트. 파라미터만 담아 작으므로 실행 취소는 이전 상태를 통째로 보관한다.
+pub struct Document {
+    project: Project,
+    revision: u64,
+    undo: Vec<Project>,
+    redo: Vec<Project>,
+    saved: Project,
+    path: Option<PathBuf>,
+}
+
+impl Document {
+    pub fn new() -> Self {
+        let project = Project {
+            schema_version: SCHEMA_VERSION,
+            project_id: Uuid::new_v4().to_string(),
+            name: "새 프로젝트".into(),
+            units: Units::Millimeters,
+            dimension_basis: DimensionBasis::Finished,
+            clay: Clay::example(),
+            objects: Vec::new(),
+        };
+        Self::with(project, None)
+    }
+
+    /// 파일에서 읽은 프로젝트를 검사한 뒤 연다.
+    pub fn open(project: Project, path: PathBuf) -> Result<Self, AppError> {
+        validate_project(&project)?;
+        Ok(Self::with(project, Some(path)))
+    }
+
+    fn with(project: Project, path: Option<PathBuf>) -> Self {
+        Self {
+            saved: project.clone(),
+            project,
+            revision: 0,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            path,
+        }
+    }
+
+    pub fn project(&self) -> &Project {
+        &self.project
+    }
+
+    pub fn path(&self) -> Option<&PathBuf> {
+        self.path.as_ref()
+    }
+
+    pub fn is_dirty(&self) -> bool {
+        self.project != self.saved
+    }
+
+    pub fn object(&self, id: &str) -> Result<&SceneObject, AppError> {
+        self.project
+            .objects
+            .iter()
+            .find(|o| o.id == id)
+            .ok_or(AppError::ObjectNotFound)
+    }
+
+    pub fn view(&self) -> DocumentView {
+        DocumentView {
+            revision: self.revision,
+            project: self.project.clone(),
+            path: self.path.clone(),
+            dirty: self.is_dirty(),
+            can_undo: !self.undo.is_empty(),
+            can_redo: !self.redo.is_empty(),
+        }
+    }
+
+    /// `snapshot`을 파일에 쓴 뒤 호출한다. 쓰는 동안 편집이 있었다면 수정됨 상태가 유지된다.
+    pub fn mark_saved(&mut self, snapshot: Project, path: PathBuf) {
+        self.saved = snapshot;
+        self.path = Some(path);
+    }
+
+    /// 편집을 적용하고, 새로 만든 객체가 있으면 그 ID를 돌려준다. 실패하면 문서는 그대로다.
+    pub fn apply(
+        &mut self,
+        expected_revision: u64,
+        edit: Edit,
+    ) -> Result<Option<String>, AppError> {
+        self.check_revision(expected_revision)?;
+        let mut next = self.project.clone();
+        let created = edit_project(&mut next, edit)?;
+        if next != self.project {
+            self.undo.push(std::mem::replace(&mut self.project, next));
+            if self.undo.len() > MAX_UNDO {
+                self.undo.remove(0);
+            }
+            self.redo.clear();
+            self.revision += 1;
+        }
+        Ok(created)
+    }
+
+    pub fn undo(&mut self, expected_revision: u64) -> Result<(), AppError> {
+        self.check_revision(expected_revision)?;
+        if let Some(previous) = self.undo.pop() {
+            self.redo
+                .push(std::mem::replace(&mut self.project, previous));
+            self.revision += 1;
+        }
+        Ok(())
+    }
+
+    pub fn redo(&mut self, expected_revision: u64) -> Result<(), AppError> {
+        self.check_revision(expected_revision)?;
+        if let Some(next) = self.redo.pop() {
+            self.undo.push(std::mem::replace(&mut self.project, next));
+            self.revision += 1;
+        }
+        Ok(())
+    }
+
+    fn check_revision(&self, expected: u64) -> Result<(), AppError> {
+        if expected == self.revision {
+            Ok(())
+        } else {
+            Err(AppError::RevisionConflict)
+        }
+    }
+}
+
+impl Default for Document {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+fn edit_project(project: &mut Project, edit: Edit) -> Result<Option<String>, AppError> {
+    let index_of = |project: &Project, id: &str| {
+        project
+            .objects
+            .iter()
+            .position(|o| o.id == id)
+            .ok_or(AppError::ObjectNotFound)
+    };
+    match edit {
+        Edit::AddObject {
+            name,
+            transform,
+            generator,
+        } => {
+            let object = SceneObject {
+                id: Uuid::new_v4().to_string(),
+                name: unique_name(project, &name),
+                transform,
+                generator,
+            };
+            return insert(project, project.objects.len(), object).map(Some);
+        }
+        Edit::ReplaceObject { object } => {
+            validate_object(&object)?;
+            let index = index_of(project, &object.id)?;
+            project.objects[index] = object;
+        }
+        Edit::DuplicateObject { id } => {
+            let index = index_of(project, &id)?;
+            let mut copy = project.objects[index].clone();
+            copy.id = Uuid::new_v4().to_string();
+            copy.name = unique_name(project, &copy.name);
+            copy.transform.position[0] += 20.0;
+            return insert(project, index + 1, copy).map(Some);
+        }
+        Edit::DeleteObject { id } => {
+            let index = index_of(project, &id)?;
+            project.objects.remove(index);
+        }
+        Edit::SetClay { clay } => {
+            clay.validate()?;
+            project.clay = clay;
+        }
+        Edit::RenameProject { name } => {
+            validate_name(&name)?;
+            project.name = name;
+        }
+    }
+    Ok(None)
+}
+
+fn insert(project: &mut Project, index: usize, object: SceneObject) -> Result<String, AppError> {
+    validate_object(&object)?;
+    if project.objects.len() >= MAX_OBJECTS {
+        return Err(AppError::Invalid(
+            "객체는 1,000개까지 만들 수 있습니다".into(),
+        ));
+    }
+    let id = object.id.clone();
+    project.objects.insert(index, object);
+    Ok(id)
+}
+
+/// 같은 이름이 있으면 "원통 2"처럼 번호를 붙인다.
+fn unique_name(project: &Project, name: &str) -> String {
+    let taken = |candidate: &str| project.objects.iter().any(|o| o.name == candidate);
+    if !taken(name) {
+        return name.into();
+    }
+    let base = name
+        .rsplit_once(' ')
+        .filter(|(_, n)| n.parse::<u32>().is_ok())
+        .map_or(name, |(base, _)| base);
+    (2..)
+        .map(|n| format!("{base} {n}"))
+        .find(|candidate| !taken(candidate))
+        .expect("빈 번호는 항상 있다")
+}
+
+fn validate_object(object: &SceneObject) -> Result<(), AppError> {
+    validate_name(&object.name)?;
+    object.transform.validate()?;
+    build_mesh(&object.generator)?;
+    Ok(())
+}
+
+fn validate_project(project: &Project) -> Result<(), AppError> {
+    if project.schema_version != SCHEMA_VERSION {
+        return Err(AppError::Invalid(format!(
+            "지원하지 않는 프로젝트 버전입니다 ({})",
+            project.schema_version
+        )));
+    }
+    validate_name(&project.name)?;
+    project.clay.validate()?;
+    if project.objects.len() > MAX_OBJECTS {
+        return Err(Invalid("객체가 너무 많습니다".into()).into());
+    }
+    let mut ids = HashSet::new();
+    for object in &project.objects {
+        if object.id.is_empty() || !ids.insert(&object.id) {
+            return Err(AppError::Invalid("객체 ID가 비었거나 중복됩니다".into()));
+        }
+        validate_object(object)
+            .map_err(|e| AppError::Invalid(format!("'{}' 객체: {e}", object.name)))?;
+    }
+    Ok(())
+}

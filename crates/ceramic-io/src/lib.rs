@@ -1,0 +1,196 @@
+//! 프로젝트, 점토 프리셋, STL 파일 입출력.
+
+use ceramic_domain::{Clay, Project, SCHEMA_VERSION};
+use ceramic_geometry::TriangleMesh;
+use serde::{Deserialize, Serialize};
+use std::fs::{self, File};
+use std::io::{self, Write};
+use std::path::Path;
+
+pub const PROJECT_EXTENSION: &str = "ceramic";
+const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
+
+#[derive(Debug)]
+pub enum IoError {
+    File(io::Error),
+    TooLarge,
+    Format(serde_json::Error),
+    /// 이 앱보다 새로운 버전에서 저장한 파일.
+    NewerVersion(u32),
+}
+
+impl std::fmt::Display for IoError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::File(e) => write!(f, "파일을 처리하지 못했습니다: {e}"),
+            Self::TooLarge => f.write_str("파일이 너무 큽니다 (최대 64MB)"),
+            Self::Format(e) => write!(f, "파일 형식이 올바르지 않습니다: {e}"),
+            Self::NewerVersion(v) => {
+                write!(f, "더 새로운 버전의 앱에서 저장한 파일입니다 (형식 {v})")
+            }
+        }
+    }
+}
+
+impl std::error::Error for IoError {}
+
+impl From<io::Error> for IoError {
+    fn from(e: io::Error) -> Self {
+        Self::File(e)
+    }
+}
+
+impl From<serde_json::Error> for IoError {
+    fn from(e: serde_json::Error) -> Self {
+        Self::Format(e)
+    }
+}
+
+fn read_limited(path: &Path) -> Result<Vec<u8>, IoError> {
+    if fs::metadata(path)?.len() > MAX_FILE_BYTES {
+        return Err(IoError::TooLarge);
+    }
+    Ok(fs::read(path)?)
+}
+
+/// 임시 파일에 다 쓴 뒤 교체해, 도중에 실패해도 기존 파일이 남게 한다.
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), IoError> {
+    let name = path
+        .file_name()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "파일 이름이 없습니다"))?;
+    let mut temp_name = std::ffi::OsString::from(".");
+    temp_name.push(name);
+    temp_name.push(format!(".{}.tmp", std::process::id()));
+    let temp = path.with_file_name(temp_name);
+    let result = File::create(&temp)
+        .and_then(|mut file| {
+            file.write_all(bytes)?;
+            file.sync_all()
+        })
+        .and_then(|()| fs::rename(&temp, path));
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    Ok(result?)
+}
+
+pub fn save_project(path: &Path, project: &Project) -> Result<(), IoError> {
+    let mut bytes = serde_json::to_vec_pretty(project)?;
+    bytes.push(b'\n');
+    write_atomic(path, &bytes)
+}
+
+/// 형식과 버전만 확인한다. 내용 검증은 `Document::open`이 맡는다.
+pub fn load_project(path: &Path) -> Result<Project, IoError> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Header {
+        schema_version: u32,
+    }
+    let bytes = read_limited(path)?;
+    let header: Header = serde_json::from_slice(&bytes)?;
+    if header.schema_version > SCHEMA_VERSION {
+        return Err(IoError::NewerVersion(header.schema_version));
+    }
+    Ok(serde_json::from_slice(&bytes)?)
+}
+
+/// 저장된 프리셋이 없으면 빈 목록.
+pub fn load_clays(path: &Path) -> Result<Vec<Clay>, IoError> {
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    Ok(serde_json::from_slice(&read_limited(path)?)?)
+}
+
+pub fn save_clays(path: &Path, clays: &[Clay]) -> Result<(), IoError> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    write_atomic(path, &to_json(clays)?)
+}
+
+fn to_json<T: Serialize + ?Sized>(value: &T) -> Result<Vec<u8>, IoError> {
+    Ok(serde_json::to_vec_pretty(value)?)
+}
+
+/// 바이너리 STL. STL에는 단위가 없으므로 `note`를 헤더에 남긴다.
+pub fn save_stl(path: &Path, mesh: &TriangleMesh, note: &str) -> Result<(), IoError> {
+    write_atomic(path, &encode_stl(mesh, note))
+}
+
+fn encode_stl(mesh: &TriangleMesh, note: &str) -> Vec<u8> {
+    let mut header = [b' '; 80];
+    // "solid"로 시작하면 텍스트 STL로 오인하는 프로그램이 있다.
+    let text = format!("Ceramic Studio STL {note}");
+    for (slot, byte) in header.iter_mut().zip(text.bytes()) {
+        *slot = byte;
+    }
+    let mut out = Vec::with_capacity(84 + 50 * mesh.indices.len());
+    out.extend(header);
+    out.extend((mesh.indices.len() as u32).to_le_bytes());
+    for t in &mesh.indices {
+        let [a, b, c] = t.map(|i| mesh.positions[i as usize]);
+        let u = [0, 1, 2].map(|i| b[i] - a[i]);
+        let v = [0, 1, 2].map(|i| c[i] - a[i]);
+        let n = [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ];
+        let length = n.iter().map(|x| x * x).sum::<f64>().sqrt();
+        for value in n.map(|x| x / length).iter().chain(&a).chain(&b).chain(&c) {
+            out.extend((*value as f32).to_le_bytes());
+        }
+        out.extend([0, 0]);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_write_keeps_existing_file_and_leaves_no_temp() {
+        let dir = tempfile::tempdir().unwrap();
+        // 대상이 비어 있지 않은 폴더면 교체 단계에서 실패한다.
+        let target = dir.path().join("a.ceramic");
+        fs::create_dir(&target).unwrap();
+        fs::write(target.join("keep"), "x").unwrap();
+        assert!(write_atomic(&target, b"new").is_err());
+        assert_eq!(fs::read(target.join("keep")).unwrap(), b"x");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn reports_newer_and_broken_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.ceramic");
+        fs::write(&path, r#"{"schemaVersion": 99, "future": true}"#).unwrap();
+        assert!(matches!(
+            load_project(&path),
+            Err(IoError::NewerVersion(99))
+        ));
+        fs::write(&path, "{").unwrap();
+        assert!(matches!(load_project(&path), Err(IoError::Format(_))));
+    }
+
+    #[test]
+    fn clay_presets_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sub/clays.json");
+        assert!(load_clays(&path).unwrap().is_empty());
+        save_clays(&path, &[Clay::example()]).unwrap();
+        assert_eq!(load_clays(&path).unwrap(), [Clay::example()]);
+    }
+
+    #[test]
+    fn stl_has_expected_layout() {
+        let mesh = ceramic_geometry::block(10.0, 10.0, 10.0).unwrap();
+        let bytes = encode_stl(&mesh, "mm finished");
+        assert_eq!(bytes.len(), 84 + 50 * 12);
+        assert!(bytes.starts_with(b"Ceramic Studio STL mm finished"));
+        assert_eq!(u32::from_le_bytes(bytes[80..84].try_into().unwrap()), 12);
+    }
+}

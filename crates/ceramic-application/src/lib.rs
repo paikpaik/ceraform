@@ -1,0 +1,41 @@
+//! 편집 문서, 실행 취소, 형상 계산.
+
+mod document;
+mod model;
+
+pub use document::{Document, DocumentView, Edit};
+pub use model::{build_mesh, export_mesh, inspect, Basis, Inspection, Size};
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum AppError {
+    Invalid(String),
+    ObjectNotFound,
+    /// 화면이 알고 있는 문서가 최신이 아님.
+    RevisionConflict,
+}
+
+impl std::fmt::Display for AppError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Invalid(message) => f.write_str(message),
+            Self::ObjectNotFound => f.write_str("객체를 찾을 수 없습니다"),
+            Self::RevisionConflict => {
+                f.write_str("문서가 이미 바뀌어 편집을 적용하지 못했습니다. 다시 시도해 주세요")
+            }
+        }
+    }
+}
+
+impl std::error::Error for AppError {}
+
+impl From<ceramic_domain::Invalid> for AppError {
+    fn from(e: ceramic_domain::Invalid) -> Self {
+        Self::Invalid(e.0)
+    }
+}
+
+impl From<ceramic_geometry::GeometryError> for AppError {
+    fn from(e: ceramic_geometry::GeometryError) -> Self {
+        Self::Invalid(e.to_string())
+    }
+}

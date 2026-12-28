@@ -1,0 +1,31 @@
+use crate::TriangleMesh;
+
+/// 점 개수가 같은 고리들을 차례로 이어 양 끝이 막힌 솔리드를 만든다.
+///
+/// 고리는 진행 방향에서 반시계로 돌아야 하고, `cap`은 고리 안의 인덱스로 같은 방향을 따른다.
+pub(crate) fn loft(rings: &[Vec<[f64; 3]>], cap: &[[u32; 3]]) -> TriangleMesh {
+    let n = rings[0].len() as u32;
+    let last = (rings.len() as u32 - 1) * n;
+    let mut mesh = TriangleMesh {
+        positions: rings.concat(),
+        indices: Vec::with_capacity(2 * (last as usize + cap.len())),
+    };
+    for a in (0..last).step_by(n as usize) {
+        let b = a + n;
+        for j in 0..n {
+            let k = (j + 1) % n;
+            mesh.indices.push([a + j, a + k, b + j]);
+            mesh.indices.push([a + k, b + k, b + j]);
+        }
+    }
+    for &[i, j, k] in cap {
+        mesh.indices.push([i, k, j]);
+        mesh.indices.push([last + i, last + j, last + k]);
+    }
+    mesh
+}
+
+/// 볼록한 고리를 막는 부채꼴 삼각형.
+pub(crate) fn fan(n: u32) -> Vec<[u32; 3]> {
+    (1..n - 1).map(|j| [0, j, j + 1]).collect()
+}
