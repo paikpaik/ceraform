@@ -30,6 +30,17 @@ impl TriangleMesh {
             .sum()
     }
 
+    /// 축에 나란한 경계의 최소점과 최대점. 빈 메시면 `None`.
+    pub fn bounds(&self) -> Option<([f64; 3], [f64; 3])> {
+        let first = *self.positions.first()?;
+        Some(self.positions.iter().fold((first, first), |(lo, hi), p| {
+            (
+                [0, 1, 2].map(|i| lo[i].min(p[i])),
+                [0, 1, 2].map(|i| hi[i].max(p[i])),
+            )
+        }))
+    }
+
     /// 닫힌 다양체 솔리드인지 검사한다. 자기교차는 검사하지 않는다.
     pub fn validate(&self) -> Result<(), MeshDefect> {
         if self.indices.is_empty() {

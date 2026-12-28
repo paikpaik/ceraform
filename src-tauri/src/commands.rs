@@ -1,23 +1,263 @@
+use crate::dialogs;
+use crate::state::AppState;
 use crate::transfer::encode_mesh;
-use ceramic_geometry::cylinder;
+use ceramic_application::{
+    build_mesh, export_mesh, inspect, Basis, Document, DocumentView, Edit, Inspection,
+};
+use ceramic_domain::{Clay, Generator};
+use serde::Serialize;
+use std::path::{Path, PathBuf};
 use tauri::ipc::Response;
+use tauri::{AppHandle, Manager, State};
 
-/// 원통 메시를 만들어 바이너리로 돌려준다. 형식은 `transfer::encode_mesh` 참고.
-#[tauri::command(async)]
-pub fn generate_cylinder(
-    radius: f64,
-    height: f64,
-    radial_segments: u32,
-    vertical_segments: u32,
-) -> Result<Response, String> {
-    let mesh =
-        cylinder(radius, height, radial_segments, vertical_segments).map_err(|e| e.to_string())?;
-    Ok(Response::new(encode_mesh(&mesh)))
+type Result<T> = std::result::Result<T, String>;
+
+fn text(e: impl std::fmt::Display) -> String {
+    e.to_string()
 }
 
-#[cfg(feature = "ipc-bench")]
 #[tauri::command]
-pub fn finish_bench(app: tauri::AppHandle, report: String) {
-    println!("{report}");
-    app.exit(0);
+pub fn get_document(state: State<AppState>) -> DocumentView {
+    state.document().view()
+}
+
+/// 취소하면 `None`.
+#[tauri::command(async)]
+pub fn new_project(app: AppHandle, state: State<AppState>) -> Option<DocumentView> {
+    if !may_discard(&app, &state) {
+        return None;
+    }
+    let mut document = state.document();
+    *document = Document::new();
+    Some(document.view())
+}
+
+/// 취소하면 `None`.
+#[tauri::command(async)]
+pub fn open_project(app: AppHandle, state: State<AppState>) -> Result<Option<DocumentView>> {
+    if !may_discard(&app, &state) {
+        return Ok(None);
+    }
+    let Some(path) = dialogs::pick_project(&app) else {
+        return Ok(None);
+    };
+    let project = ceramic_io::load_project(&path).map_err(text)?;
+    let opened = Document::open(project, path).map_err(text)?;
+    let mut document = state.document();
+    *document = opened;
+    Ok(Some(document.view()))
+}
+
+fn may_discard(app: &AppHandle, state: &AppState) -> bool {
+    let dirty = state.document().is_dirty();
+    !dirty || dialogs::confirm_discard(app)
+}
+
+/// 취소하면 `None`.
+#[tauri::command(async)]
+pub fn save_project(
+    app: AppHandle,
+    state: State<AppState>,
+    choose_path: bool,
+) -> Result<Option<DocumentView>> {
+    let (snapshot, current) = {
+        let document = state.document();
+        (document.project().clone(), document.path().cloned())
+    };
+    let path = match current.filter(|_| !choose_path) {
+        Some(path) => path,
+        None => match dialogs::pick_save_path(&app, &file_name(&snapshot.name)) {
+            Some(path) => path,
+            None => return Ok(None),
+        },
+    };
+    ceramic_io::save_project(&path, &snapshot).map_err(text)?;
+    let mut document = state.document();
+    document.mark_saved(snapshot, path);
+    Ok(Some(document.view()))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Applied {
+    document: DocumentView,
+    created_id: Option<String>,
+}
+
+#[tauri::command(async)]
+pub fn apply_command(
+    state: State<AppState>,
+    expected_revision: u64,
+    edit: Edit,
+) -> Result<Applied> {
+    let mut document = state.document();
+    let created_id = document.apply(expected_revision, edit).map_err(text)?;
+    Ok(Applied {
+        document: document.view(),
+        created_id,
+    })
+}
+
+#[tauri::command]
+pub fn undo(state: State<AppState>, expected_revision: u64) -> Result<DocumentView> {
+    let mut document = state.document();
+    document.undo(expected_revision).map_err(text)?;
+    Ok(document.view())
+}
+
+#[tauri::command]
+pub fn redo(state: State<AppState>, expected_revision: u64) -> Result<DocumentView> {
+    let mut document = state.document();
+    document.redo(expected_revision).map_err(text)?;
+    Ok(document.view())
+}
+
+/// 문서를 바꾸지 않고 파라미터만으로 메시를 만든다. 편집 중 미리보기에도 쓴다.
+/// 형식은 `transfer::encode_mesh` 참고.
+#[tauri::command(async)]
+pub fn generate_mesh(generator: Generator) -> Result<Response> {
+    build_mesh(&generator)
+        .map(|mesh| Response::new(encode_mesh(&mesh)))
+        .map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn inspect_object(state: State<AppState>, id: String) -> Result<Inspection> {
+    let (generator, clay) = {
+        let document = state.document();
+        let object = document.object(&id).map_err(text)?;
+        (object.generator.clone(), document.project().clay.clone())
+    };
+    inspect(&generator, &clay).map_err(text)
+}
+
+/// 객체마다 파일 하나씩 저장하고 경로를 돌려준다. 취소하면 빈 목록.
+#[tauri::command(async)]
+pub fn export_stl(
+    app: AppHandle,
+    state: State<AppState>,
+    ids: Vec<String>,
+    basis: Basis,
+) -> Result<Vec<PathBuf>> {
+    let (objects, clay) = {
+        let document = state.document();
+        let objects = ids
+            .iter()
+            .map(|id| document.object(id).cloned())
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(text)?;
+        (objects, document.project().clay.clone())
+    };
+    // 하나라도 검증에 실패하면 아무 파일도 쓰지 않는다.
+    let meshes = objects
+        .iter()
+        .map(|object| {
+            export_mesh(object, basis, &clay).map_err(|e| format!("'{}': {e}", object.name))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let Some(folder) = dialogs::pick_export_folder(&app) else {
+        return Ok(Vec::new());
+    };
+    let (label, note) = match basis {
+        Basis::Finished => ("완성", "mm finished"),
+        Basis::Forming => ("성형", "mm forming"),
+    };
+    let mut written = Vec::with_capacity(objects.len());
+    for (object, mesh) in objects.iter().zip(&meshes) {
+        let path = free_path(&folder, &format!("{}-{label}-mm", file_name(&object.name)));
+        ceramic_io::save_stl(&path, mesh, note).map_err(text)?;
+        written.push(path);
+    }
+    Ok(written)
+}
+
+/// 파일 이름에 쓸 수 없는 문자를 바꾼다.
+fn file_name(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            c if c.is_control() => '_',
+            c => c,
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_matches('.');
+    if trimmed.is_empty() {
+        "이름 없음"
+    } else {
+        trimmed
+    }
+    .into()
+}
+
+/// 기존 파일을 덮어쓰지 않는 경로.
+fn free_path(folder: &Path, stem: &str) -> PathBuf {
+    let first = folder.join(format!("{stem}.stl"));
+    if !first.exists() {
+        return first;
+    }
+    (2..)
+        .map(|n| folder.join(format!("{stem} ({n}).stl")))
+        .find(|path| !path.exists())
+        .expect("빈 번호는 항상 있다")
+}
+
+fn clays_path(app: &AppHandle) -> Result<PathBuf> {
+    Ok(app
+        .path()
+        .app_data_dir()
+        .map_err(text)?
+        .join("clay-presets.json"))
+}
+
+#[tauri::command(async)]
+pub fn list_clays(app: AppHandle) -> Result<Vec<Clay>> {
+    ceramic_io::load_clays(&clays_path(&app)?).map_err(text)
+}
+
+/// 프리셋을 추가하거나 같은 ID를 갱신하고, ID가 채워진 값을 돌려준다.
+#[tauri::command(async)]
+pub fn save_clay(app: AppHandle, mut clay: Clay) -> Result<Clay> {
+    clay.validate().map_err(text)?;
+    let path = clays_path(&app)?;
+    let mut clays = ceramic_io::load_clays(&path).map_err(text)?;
+    let id = clay
+        .preset_id
+        .get_or_insert_with(|| uuid::Uuid::new_v4().to_string())
+        .clone();
+    match clays.iter_mut().find(|c| c.preset_id.as_ref() == Some(&id)) {
+        Some(existing) => *existing = clay.clone(),
+        None => clays.push(clay.clone()),
+    }
+    ceramic_io::save_clays(&path, &clays).map_err(text)?;
+    Ok(clay)
+}
+
+#[tauri::command(async)]
+pub fn delete_clay(app: AppHandle, preset_id: String) -> Result<()> {
+    let path = clays_path(&app)?;
+    let mut clays = ceramic_io::load_clays(&path).map_err(text)?;
+    clays.retain(|c| c.preset_id.as_ref() != Some(&preset_id));
+    ceramic_io::save_clays(&path, &clays).map_err(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_names_are_safe() {
+        assert_eq!(file_name("../머그/컵: 1"), "_머그_컵_ 1");
+        assert_eq!(file_name(" .. "), "이름 없음");
+    }
+
+    #[test]
+    fn export_never_reuses_an_existing_path() {
+        let dir = std::env::temp_dir().join(format!("ceramic-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let first = free_path(&dir, "컵");
+        std::fs::write(&first, "").unwrap();
+        assert_eq!(free_path(&dir, "컵"), dir.join("컵 (2).stl"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

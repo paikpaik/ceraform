@@ -1,0 +1,59 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import * as api from "../bridge/commands";
+import type { DocumentView, Edit } from "../bridge/model";
+
+/**
+ * Rust가 가진 문서의 사본. 모든 요청을 한 줄로 세워, 앞선 편집이 끝난 뒤의 revision으로 보낸다.
+ */
+export function useDocument() {
+  const [document, setDocument] = useState<DocumentView | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const latest = useRef<DocumentView | null>(null);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+
+  const run = useCallback(<T>(task: (revision: number) => Promise<T>): Promise<T | undefined> => {
+    const result = queue.current.then(async () => {
+      try {
+        const value = await task(latest.current?.revision ?? 0);
+        setError(null);
+        return value;
+      } catch (reason) {
+        setError(String(reason));
+        return undefined;
+      }
+    });
+    queue.current = result;
+    return result;
+  }, []);
+
+  const accept = useCallback((next: DocumentView | null) => {
+    if (!next) return false;
+    latest.current = next;
+    setDocument(next);
+    return true;
+  }, []);
+
+  /** 새로 만든 객체의 ID를 돌려준다. 거부되면 undefined. */
+  const edit = useCallback(
+    (command: Edit) =>
+      run(async (revision) => {
+        const { document: next, createdId } = await api.applyCommand(revision, command);
+        accept(next);
+        return createdId;
+      }),
+    [run, accept],
+  );
+
+  /** 문서를 통째로 돌려주는 요청. 취소하거나 실패하면 false나 undefined. */
+  const load = useCallback(
+    (request: (revision: number) => Promise<DocumentView | null>) =>
+      run(async (revision) => accept(await request(revision))),
+    [run, accept],
+  );
+
+  useEffect(() => {
+    void load(api.getDocument);
+  }, [load]);
+
+  return { document, error, setError, run, edit, load };
+}

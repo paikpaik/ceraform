@@ -1,6 +1,17 @@
 import { invoke } from "@tauri-apps/api/core";
-import { generateCylinder } from "../bridge/mesh";
+import { decodeMesh } from "../bridge/mesh";
+import type { Generator, Quaternion, Vec3 } from "../bridge/model";
 import { createScene } from "../features/viewport/scene";
+
+interface CylinderParams {
+  radius: number;
+  height: number;
+  radialSegments: number;
+  verticalSegments: number;
+}
+
+const generateCylinder = async (params: CylinderParams) =>
+  decodeMesh(await invoke<ArrayBuffer>("generate_cylinder", { ...params }));
 
 const WARMUP = 5;
 const RUNS = 50;
@@ -13,7 +24,10 @@ export async function runIpcBench(root: HTMLElement) {
   let report: string;
   try {
     root.style.height = "100vh";
-    const scene = createScene(root);
+    const scene = createScene(root, { onSelect() {}, onTransform() {} });
+    const transform = { position: [0, 0, 0] as Vec3, rotationQuaternion: [0, 0, 0, 1] as Quaternion };
+    const generator: Generator = { type: "cylinder", diameterMm: 80, heightMm: 90, wallMm: null };
+    scene.sync([{ id: "bench", name: "bench", transform, generator }], null);
     const lines = [
       "| 삼각형 | 전송 크기 | 생성+전송 중앙값 | 생성+전송 p95 | 화면까지 중앙값 | 화면까지 p95 |",
       "|---:|---:|---:|---:|---:|---:|",
@@ -27,7 +41,7 @@ export async function runIpcBench(root: HTMLElement) {
         const start = performance.now();
         const mesh = await generateCylinder({ radius: 40 + i / 10, height: 90, radialSegments, verticalSegments });
         const received = performance.now();
-        scene.setMesh(mesh);
+        scene.setGeometry("bench", mesh);
         scene.renderAndFinish();
         const drawn = performance.now();
         triangles = mesh.indices.length / 3;

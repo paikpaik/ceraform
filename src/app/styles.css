@@ -1,12 +1,58 @@
-:root { font-family: system-ui, sans-serif; font-size: 14px; color: #2e2a26; }
+:root { font-family: system-ui, sans-serif; font-size: 13px; color: #2e2a26; --line: #d9d4cc; --paper: #faf8f5; --accent: #a65f3f; }
 * { box-sizing: border-box; }
 body { margin: 0; }
-.layout { display: grid; grid-template: 1fr auto / 1fr 240px; height: 100vh; }
-.viewport { min-width: 0; min-height: 0; overflow: hidden; }
-.viewport canvas { display: block; }
-.panel { padding: 16px; background: #faf8f5; border-left: 1px solid #d9d4cc; }
-.panel h1 { margin: 0 0 16px; font-size: 16px; }
-.panel label { display: grid; gap: 4px; margin-bottom: 12px; }
-.panel input { padding: 6px 8px; border: 1px solid #b8b1a6; border-radius: 4px; font: inherit; }
-.panel [role="alert"] { color: #a32a1c; }
-.status { grid-column: 1 / -1; padding: 6px 16px; background: #faf8f5; border-top: 1px solid #d9d4cc; }
+h2 { margin: 0 0 8px; font-size: 13px; }
+button, input, select { font: inherit; color: inherit; border: 1px solid #b8b1a6; border-radius: 4px; background: #fff; }
+button { padding: 5px 10px; }
+button:hover:enabled { background: #f1ece4; }
+button:disabled { opacity: 0.45; }
+button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+input, select { width: 100%; min-width: 0; padding: 4px 6px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.layout { display: grid; grid-template: auto minmax(0, 1fr) auto / 180px minmax(0, 1fr) 270px; height: 100vh; }
+.toolbar { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; padding: 8px 12px; background: var(--paper); border-bottom: 1px solid var(--line); white-space: nowrap; overflow-x: auto; }
+.toolbar .field { display: flex; align-items: center; margin: 0; }
+.toolbar .field input { width: 150px; }
+.toolbar .field select { width: auto; }
+.saved { min-width: 76px; color: #7a7167; }
+.gap { width: 10px; }
+
+.panel { padding: 12px; background: var(--paper); overflow-y: auto; }
+.objects { border-right: 1px solid var(--line); }
+.inspector { border-left: 1px solid var(--line); }
+.panel section + section, .panel .hint + section { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.objects ul { list-style: none; margin: 0 0 8px; padding: 0; }
+.objects li button { width: 100%; margin-bottom: 4px; text-align: left; overflow: hidden; text-overflow: ellipsis; }
+.grid-2, .grid-3 { display: grid; gap: 6px; margin-bottom: 12px; }
+.grid-2 { grid-template-columns: 1fr 1fr; }
+.grid-3 { grid-template-columns: repeat(3, 1fr); }
+.field { display: grid; gap: 3px; margin-bottom: 8px; }
+.field small, .hint { color: #7a7167; }
+.grid-3 .field, .grid-2 .field { margin: 0; }
+.check { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.check input { width: auto; }
+.measurements { margin: 0; }
+.measurements dt { color: #7a7167; }
+.measurements dd { margin: 0 0 8px; font-variant-numeric: tabular-nums; }
+.measurements .strong { font-weight: 600; }
+
+main { display: flex; flex-direction: column; min-width: 0; }
+.viewport { position: relative; flex: 1; min-height: 0; }
+.canvas { position: absolute; inset: 0; overflow: hidden; }
+.canvas canvas { display: block; }
+.viewport-tools { position: absolute; top: 10px; left: 10px; display: flex; gap: 4px; }
+
+.profile { display: flex; height: 210px; border-top: 1px solid var(--line); background: #fff; }
+.profile svg { flex: 1; min-width: 0; touch-action: none; }
+.profile svg:focus-visible { outline-offset: -2px; }
+.axis { stroke: #e3ddd3; }
+.shape { fill: none; stroke: var(--accent); }
+.shape.closed { fill: #b9785a22; }
+.point { fill: #fff; stroke: var(--accent); cursor: grab; }
+.point.selected { fill: var(--accent); }
+.add { fill: #fff; stroke: #b8b1a6; cursor: copy; }
+.point-fields { width: 200px; padding: 12px; border-left: 1px solid var(--line); }
+
+.status { grid-column: 1 / -1; display: flex; gap: 16px; padding: 6px 12px; background: var(--paper); border-top: 1px solid var(--line); }
+[role="alert"] { color: #a32a1c; }
