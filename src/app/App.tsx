@@ -1,11 +1,12 @@
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../bridge/commands";
-import type { Basis, Brush, Generator, Part, Point, SceneObject, TemplateFormat, TemplateOptions, Vec3 } from "../bridge/model";
+import type { Basis, Brush, Coat, Generator, Part, Point, SceneObject, TemplateFormat, TemplateOptions, Vec3 } from "../bridge/model";
 import { Icon } from "../components/Icon";
 import { Section } from "../components/Section";
 import { TextField } from "../components/TextField";
 import { useChat } from "../features/chat/useChat";
+import { GlazePanel } from "../features/glaze/GlazePanel";
 import { ClayPanel } from "../features/inspector/ClayPanel";
 import { JoinPanel } from "../features/inspector/JoinPanel";
 import { Measurements } from "../features/inspector/Measurements";
@@ -48,7 +49,8 @@ export function App() {
   const [sculptOn, setSculptOn] = useState(false);
   const [drill, setDrill] = useState<Drill>(DEFAULT_DRILL);
   const [drillOn, setDrillOn] = useState(false);
-  const [preview, setPreview] = useState<{ id: string; generator: Generator } | null>(null);
+  const [preview, setPreview] = useState<({ id: string } & Partial<Pick<SceneObject, "generator" | "coats">>) | null>(null);
+  const [colorPreview, setColorPreview] = useState<string | null>(null);
   const [shapeError, setShapeError] = useState<string | null>(null);
   const [template, setTemplate] = useState<TemplateOptions>({
     basis: "forming",
@@ -77,9 +79,7 @@ export function App() {
   const target: Part | null = part ?? selected;
   const shown = useMemo(
     () =>
-      preview
-        ? objects.map((o) => (o.id === preview.id ? { ...o, generator: preview.generator } : o))
-        : objects,
+      preview ? objects.map((o) => (o.id === preview.id ? { ...o, ...preview } : o)) : objects,
     [objects, preview],
   );
 
@@ -208,6 +208,12 @@ export function App() {
     }
   };
 
+  const savePicture = async (background: string | null) => {
+    setNotice(null);
+    const saved = await run(async () => api.savePicture(await viewport.current!.picture(background)));
+    if (saved) setNotice("그림을 저장했습니다");
+  };
+
   const exportTemplate = async (id: string, format: TemplateFormat) => {
     setNotice(null);
     if (await run(() => api.exportTemplate(id, format, template))) {
@@ -234,7 +240,7 @@ export function App() {
     const shape = next && shapeWith({ generator: next });
     setPreview(shape && selected ? { id: selected.id, generator: shape } : null);
   };
-  const previewing = preview && preview.id === selected?.id ? preview.generator : null;
+  const previewing = preview && preview.id === selected?.id ? (preview.generator ?? null) : null;
   const previewed = previewing && part ? partAt(previewing, partPath)?.generator : previewing;
   const message = error ?? shapeError;
 
@@ -246,6 +252,7 @@ export function App() {
         onAction={(action) => void act(action)}
         onRename={(name) => void edit({ type: "renameProject", name })}
         onExport={(scope, basis) => void exportStl(scope, basis)}
+        onPicture={(background) => void savePicture(background)}
       />
       <ObjectPanel
         objects={objects}
@@ -261,6 +268,7 @@ export function App() {
           ref={viewport}
           objects={shown}
           selectedIds={selectedIds}
+          firedColor={colorPreview ?? doc.project.clay.firedColor}
           onSelect={choose}
           onTransform={(id, transform) => {
             const object = objects.find((o) => o.id === id);
@@ -393,6 +401,14 @@ export function App() {
               <PiercePanel active={drillOn} drill={drill} onToggle={setDrillOn} onDrill={setDrill} />
               {!sculpted && <SculptStart onStart={(detailMm) => void prepareSculpt(selected.id, detailMm)} />}
             </Section>
+            <GlazePanel
+              key={selected.id}
+              object={selected}
+              firedColor={colorPreview ?? doc.project.clay.firedColor}
+              onPreview={(coats) => setPreview(coats && { id: selected.id, coats })}
+              onCommit={(coats: Coat[]) => void replace({ ...selected, coats })}
+              onError={setError}
+            />
             {/* 기준 파트는 합친 객체의 원점이므로 따로 옮기지 않는다. */}
             {!(part && partPath[partPath.length - 1] === 0) && (
               <Section title="배치">
@@ -425,7 +441,8 @@ export function App() {
         )}
         <ClayPanel
           clay={doc.project.clay}
-          onChange={(clay) => void edit({ type: "setClay", clay })}
+          onChange={(clay) => void edit({ type: "setClay", clay }).then(() => setColorPreview(null))}
+          onPreviewColor={setColorPreview}
           onError={setError}
         />
       </aside>

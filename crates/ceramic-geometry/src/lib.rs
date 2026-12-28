@@ -2,6 +2,7 @@
 //!
 //! 단위는 mm, 좌표계는 오른손 Y-up이며 삼각형은 바깥에서 볼 때 반시계 방향이다.
 
+mod areas;
 mod boolean;
 mod bowl;
 mod bvh;
@@ -23,6 +24,7 @@ mod trace;
 mod unfold;
 mod wheel;
 
+pub use areas::{areas, Area};
 pub use boolean::{boolean, refine, self_intersects, tidy, BooleanOp, MAX_SCULPT_TRIANGLES};
 pub use bowl::{bowl, Bowl};
 pub use coil::{coil_vessel, CoilVessel};

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import * as api from "../../bridge/commands";
 import type { Clay } from "../../bridge/model";
+import { ColorField } from "../../components/ColorField";
 import { NumberField } from "../../components/NumberField";
 import { Section } from "../../components/Section";
 import { TextField } from "../../components/TextField";
@@ -8,6 +9,8 @@ import { TextField } from "../../components/TextField";
 interface ClayPanelProps {
   clay: Clay;
   onChange(clay: Clay): void;
+  /** 소성 색을 고르는 동안의 색. null이면 미리보기를 끝낸다. */
+  onPreviewColor(color: string | null): void;
   onError(message: string): void;
 }
 
@@ -16,9 +19,10 @@ const sameValues = (a: Clay, b: Clay) =>
   a.dryingRate === b.dryingRate &&
   a.firingRate === b.firingRate &&
   a.densityGPerCm3 === b.densityGPerCm3 &&
+  a.firedColor === b.firedColor &&
   a.source === b.source;
 
-export function ClayPanel({ clay, onChange, onError }: ClayPanelProps) {
+export function ClayPanel({ clay, onChange, onPreviewColor, onError }: ClayPanelProps) {
   const [presets, setPresets] = useState<Clay[]>([]);
   const fail = useCallback((reason: unknown) => onError(String(reason)), [onError]);
   const reload = useCallback(() => api.listClays().then(setPresets, fail), [fail]);
@@ -76,6 +80,12 @@ export function ClayPanel({ clay, onChange, onError }: ClayPanelProps) {
           value={clay.densityGPerCm3}
           onCommit={(densityGPerCm3) => onChange({ ...clay, densityGPerCm3 })}
         />
+      <ColorField
+        label="소성 색"
+        value={clay.firedColor}
+        onPreview={onPreviewColor}
+        onCommit={(firedColor) => onChange({ ...clay, firedColor })}
+      />
       <label className="check">
         <input
           type="checkbox"

@@ -203,7 +203,7 @@ fn crossing(base: &TriangleMesh, part: &Part, spout: &Spout) -> Crossing {
     }
 }
 
-fn placed(mut mesh: TriangleMesh, transform: &Transform) -> TriangleMesh {
+pub(crate) fn placed(mut mesh: TriangleMesh, transform: &Transform) -> TriangleMesh {
     if *transform != Transform::IDENTITY {
         for p in &mut mesh.positions {
             *p = transform.apply(*p);

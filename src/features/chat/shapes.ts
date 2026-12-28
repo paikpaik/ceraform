@@ -6,7 +6,7 @@ import { partAt, withPart, type PartPath } from "../inspector/parts";
 /** 대화로 온 값은 형식을 믿을 수 없다. */
 export type Args = Record<string, unknown>;
 
-const isRecord = (value: unknown): value is Args =>
+export const isRecord = (value: unknown): value is Args =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 export function textArg(args: Args, key: string): string | undefined {

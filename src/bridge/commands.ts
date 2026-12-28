@@ -7,6 +7,7 @@ import type {
   DocumentView,
   Edit,
   Generator,
+  Glaze,
   Inspection,
   PhotoDraft,
   PhotoOptions,
@@ -64,8 +65,9 @@ export const applyCommand = (expectedRevision: number, edit: Edit) =>
 export const undo = (expectedRevision: number) => invoke<DocumentView>("undo", { expectedRevision });
 export const redo = (expectedRevision: number) => invoke<DocumentView>("redo", { expectedRevision });
 
-export const generateMesh = async (generator: Generator): Promise<MeshData> =>
-  decodeMesh(await invoke<ArrayBuffer>("generate_mesh", { generator }));
+/** areas면 유약을 입힐 자리의 구분도 함께 받는다. */
+export const generateMesh = async (generator: Generator, areas = false): Promise<MeshData> =>
+  decodeMesh(await invoke<ArrayBuffer>("generate_mesh", { generator, areas }));
 export const wheelSection = (generator: Wheel) => invoke<WheelSection>("wheel_section", { generator });
 /** 잰 치수가 value가 되도록 고친 기물. */
 export const fitWheel = (generator: Wheel, measure: WheelMeasure, value: number) =>
@@ -115,3 +117,12 @@ export const exportSection = (id: string, format: TemplateFormat, { basis, paper
 export const listClays = () => invoke<Clay[]>("list_clays");
 export const saveClay = (clay: Clay) => invoke<Clay>("save_clay", { clay });
 export const deleteClay = (presetId: string) => invoke<void>("delete_clay", { presetId });
+
+export const listGlazes = () => invoke<Glaze[]>("list_glazes");
+/** 이름이 같으면 바꾼다. 바뀐 목록을 돌려준다. */
+export const saveGlaze = (glaze: Glaze) => invoke<Glaze[]>("save_glaze", { glaze });
+export const deleteGlaze = (name: string) => invoke<Glaze[]>("delete_glaze", { name });
+
+/** 취소하면 null. */
+export const savePicture = async (png: Blob) =>
+  invoke<string | null>("save_picture", new Uint8Array(await png.arrayBuffer()));

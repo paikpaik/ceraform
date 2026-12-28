@@ -1,5 +1,6 @@
 import * as api from "../../bridge/commands";
-import type { DocumentView, Edit, Generator, Point, SceneObject, Wheel, WheelMeasure } from "../../bridge/model";
+import type { Coat, DocumentView, Edit, Generator, Point, SceneObject, Wheel, WheelMeasure } from "../../bridge/model";
+import { coatsFrom } from "./coats";
 import { withPart } from "../inspector/parts";
 import { besideAll, createShape, hasUnevenWall, isVessel } from "../objects/presets";
 import type { ViewAngle } from "../viewport/scene";
@@ -90,6 +91,7 @@ const summary = async (object: SceneObject) =>
     position: object.transform.position,
     rotationDeg: degreesOf(object.transform),
     shape: await describe(object.generator),
+    ...(object.coats.length && { glaze: object.coats }),
   });
 
 /** 크게 바뀌는 치수를 하나씩 맞추면 옆선이 불룩해지므로, 먼저 전체를 비율대로 늘이거나 줄인다. */
@@ -138,6 +140,7 @@ const TOOLS: Record<string, Tool> = {
           dryingPercent: project.clay.dryingRate * 100,
           firingPercent: project.clay.firingRate * 100,
           densityGPerCm3: project.clay.densityGPerCm3,
+          firedColor: project.clay.firedColor,
           note: project.clay.source === "example" ? "예시 값" : "직접 잰 값",
         }),
         selected: project.objects.filter((o) => studio.selectedIds.includes(o.id)).map((o) => o.name),
@@ -363,11 +366,27 @@ const TOOLS: Record<string, Tool> = {
         dryingRate: percent("dryingPercent") ?? old.dryingRate,
         firingRate: percent("firingPercent") ?? old.firingRate,
         densityGPerCm3: numberArg(args, "densityGPerCm3") ?? old.densityGPerCm3,
+        firedColor: textArg(args, "firedColor") ?? old.firedColor,
       };
       return { clay, edit: { type: "setClay", clay } };
     });
     const total = 1 - (1 - clay.dryingRate) * (1 - clay.firingRate);
     return { report: tidy({ name: clay.name, totalShrinkagePercent: total * 100 }), notice: `점토 ${clay.name} 값 변경` };
+  },
+
+  async set_glaze(args, studio) {
+    const { coats } = args;
+    if (!Array.isArray(coats)) throw new Error("coats에 입힐 유약을 순서대로 주세요. 모두 벗기려면 []");
+    const { object, next } = await change(studio, async (doc) => {
+      const object = findObject(doc, textArg(args, "object"), studio.selectedIds);
+      const next: Coat[] = coatsFrom(coats, object, await api.listGlazes());
+      return { object, next, edit: { type: "replaceObject", object: { ...object, coats: next } } };
+    });
+    const names = next.map(({ glaze }) => glaze.name).join(", ");
+    return {
+      report: tidy({ name: object.name, glaze: next }),
+      notice: names ? `${object.name}에 ${names} 입히기` : `${object.name}의 유약 벗기기`,
+    };
   },
 
   undo: (args, studio) => step(args, studio, "undo"),

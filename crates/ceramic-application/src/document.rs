@@ -260,6 +260,7 @@ fn edit_project(project: &mut Project, edit: Edit) -> Result<Option<String>, App
                 name: unique_name(project, &name),
                 transform,
                 generator,
+                coats: Vec::new(),
             };
             return insert(project, project.objects.len(), object).map(Some);
         }
@@ -294,6 +295,7 @@ fn edit_project(project: &mut Project, edit: Edit) -> Result<Option<String>, App
                     name: unique_name(project, &part.name),
                     transform: object.transform.compose(&part.transform),
                     generator: part.generator,
+                    coats: object.coats.clone(),
                 };
                 let id = insert(project, index + i, restored)?;
                 first.get_or_insert(id);
@@ -329,6 +331,7 @@ fn edit_project(project: &mut Project, edit: Edit) -> Result<Option<String>, App
                     name: unique_name(project, "뚜껑"),
                     transform: vessel.transform.compose(&seat),
                     generator,
+                    coats: Vec::new(),
                 };
                 return insert(project, index + 1, object).map(Some);
             };
@@ -413,6 +416,7 @@ fn join(
             trim_inside,
             parts,
         },
+        coats: base.coats,
     };
     insert(project, index, joined)
 }
@@ -446,8 +450,7 @@ fn unique_name(project: &Project, name: &str) -> String {
 }
 
 fn validate_object(object: &SceneObject) -> Result<(), AppError> {
-    validate_name(&object.name)?;
-    object.transform.validate()?;
+    object.validate()?;
     build_mesh(&object.generator)?;
     Ok(())
 }
