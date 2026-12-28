@@ -1,5 +1,5 @@
 import { NumberField } from "../../components/NumberField";
-import type { Generator } from "../../bridge/model";
+import type { Generator, Opening } from "../../bridge/model";
 
 interface ShapeFieldsProps {
   generator: Generator;
@@ -8,15 +8,21 @@ interface ShapeFieldsProps {
 }
 
 export function ShapeFields({ generator, onCommit, onPreview }: ShapeFieldsProps) {
-  const field = (label: string, value: number, update: (value: number) => Generator) => (
+  const field = (label: string, value: number, update: (value: number) => Generator, min = 0.1) => (
     <NumberField
       key={label}
       label={label}
-      min={0.1}
+      min={min}
       value={value}
       onCommit={(next) => onCommit(update(next))}
       onPreview={(next) => onPreview(next === null ? null : update(next))}
     />
+  );
+  const toggle = (label: string, checked: boolean, update: (checked: boolean) => Generator) => (
+    <label className="check">
+      <input type="checkbox" checked={checked} onChange={(event) => onCommit(update(event.target.checked))} />
+      {label}
+    </label>
   );
   const g = generator;
   switch (g.type) {
@@ -32,19 +38,57 @@ export function ShapeFields({ generator, onCommit, onPreview }: ShapeFieldsProps
           {field("단면 두께", g.thicknessMm, (thicknessMm) => ({ ...g, thicknessMm }))}
         </>
       );
+    case "bowl":
+      return (
+        <>
+          {field("입구 지름", g.diameterMm, (diameterMm) => ({ ...g, diameterMm }))}
+          {field("높이", g.heightMm, (heightMm) => ({ ...g, heightMm }))}
+          {field("평평한 바닥 지름", g.footMm, (footMm) => ({ ...g, footMm }), 0)}
+          {field("벽 두께", g.wallMm, (wallMm) => ({ ...g, wallMm }))}
+        </>
+      );
+    case "spout":
+      return (
+        <>
+          {field("뿌리 지름", g.baseMm, (baseMm) => ({ ...g, baseMm }))}
+          {field("끝 지름", g.tipMm, (tipMm) => ({ ...g, tipMm }))}
+          {field("벽 두께", g.wallMm, (wallMm) => ({ ...g, wallMm }))}
+          {toggle("거름망", g.strainerMm !== null, (on) => ({ ...g, strainerMm: on ? 3 : null }))}
+          {g.strainerMm !== null &&
+            field("거름망 구멍 지름", g.strainerMm, (strainerMm) => ({ ...g, strainerMm }))}
+          <p className="hint">기물에 붙이면 벽까지 물길이 뚫립니다.</p>
+        </>
+      );
+    case "lid": {
+      const { opening } = g;
+      const open = (label: string, value: number, update: (value: number) => Opening) =>
+        field(label, value, (next) => ({ ...g, opening: update(next) }));
+      const narrow = opening.type === "round" ? opening.diameterMm : Math.min(opening.widthMm, opening.depthMm);
+      return (
+        <>
+          {opening.type === "round" ? (
+            open("입구 안지름", opening.diameterMm, (diameterMm) => ({ ...opening, diameterMm }))
+          ) : (
+            <>
+              {open("입구 안 너비", opening.widthMm, (widthMm) => ({ ...opening, widthMm }))}
+              {open("입구 안 깊이", opening.depthMm, (depthMm) => ({ ...opening, depthMm }))}
+            </>
+          )}
+          {field("턱과 입구 사이 틈", g.clearanceMm, (clearanceMm) => ({ ...g, clearanceMm }), 0)}
+          {field("턱 깊이", g.flangeMm, (flangeMm) => ({ ...g, flangeMm }))}
+          {field("입구를 덮는 폭", g.overhangMm, (overhangMm) => ({ ...g, overhangMm }))}
+          {field("두께", g.thicknessMm, (thicknessMm) => ({ ...g, thicknessMm }))}
+          {toggle("꼭지", g.knobMm !== null, (on) => ({ ...g, knobMm: on ? Math.round(narrow * 3) / 10 : null }))}
+          {g.knobMm !== null && field("꼭지 지름", g.knobMm, (knobMm) => ({ ...g, knobMm }))}
+        </>
+      );
+    }
     case "coil":
       return (
         <>
           {field("코일 지름", g.coilMm, (coilMm) => ({ ...g, coilMm }))}
           {field("바닥 두께", g.baseMm, (baseMm) => ({ ...g, baseMm }))}
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={g.smoothed}
-              onChange={(event) => onCommit({ ...g, smoothed: event.target.checked })}
-            />
-            코일 자국 다듬기
-          </label>
+          {toggle("코일 자국 다듬기", g.smoothed, (smoothed) => ({ ...g, smoothed }))}
         </>
       );
     case "box":
@@ -64,14 +108,7 @@ export function ShapeFields({ generator, onCommit, onPreview }: ShapeFieldsProps
             field("지름", g.diameterMm, (diameterMm) => ({ ...g, diameterMm }))
           )}
           {field("높이", g.heightMm, (heightMm) => ({ ...g, heightMm }))}
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={g.wallMm !== null}
-              onChange={(event) => onCommit({ ...g, wallMm: event.target.checked ? defaultWall : null })}
-            />
-            속 비우기
-          </label>
+          {toggle("속 비우기", g.wallMm !== null, (on) => ({ ...g, wallMm: on ? defaultWall : null }))}
           {g.wallMm !== null && field("벽·바닥 두께", g.wallMm, (wallMm) => ({ ...g, wallMm }))}
         </>
       );

@@ -59,6 +59,19 @@ struct Grab {
     facing: V,
     /// 되풀이 순서, 정점, 가중치
     region: Vec<(u32, u32, f64)>,
+    walls: Vec<Wall>,
+}
+
+/// 정점과 그 맞은편 벽면. 늘리는 동안 벽 두께를 지키는 데 쓴다.
+struct Wall {
+    vertex: u32,
+    /// 정점이 속한 삼각형
+    own: u32,
+    opposite: u32,
+    /// `opposite` 안에서의 위치
+    at: V,
+    /// 맞은편 면과 자기 면에서 각각 잰, 이보다 얇아지면 안 되는 두께
+    least: [f64; 2],
 }
 
 struct Stroke {
@@ -197,7 +210,7 @@ impl Sculptor {
         let mut moved = Vec::new();
         if brush.tool == SculptTool::Pull {
             let normal = self.average_normal(hit, brush.radius);
-            let region = (0..brush.repeat)
+            let region: Vec<(u32, u32, f64)> = (0..brush.repeat)
                 .flat_map(|k| {
                     let at = turned(hit.point, k, brush.repeat);
                     let n = turned(normal, k, brush.repeat);
@@ -209,6 +222,7 @@ impl Sculptor {
             stroke.grab = Some(Grab {
                 start: hit.point,
                 facing: unit(ray.direction)?,
+                walls: self.walls(&region, brush.min_wall),
                 region,
             });
         } else {
@@ -450,23 +464,125 @@ impl Sculptor {
         }
         let by = sub(add(ray.origin, ray.direction, distance), grab.start);
         // 되풀이한 영역이 겹치면 나누어 받는다.
-        for &(_, v, w) in &grab.region {
+        for &(_, v, _) in &grab.region {
             stroke.weight[v as usize] = 0.0;
-            self.positions[v as usize] = self.base[v as usize];
             moved.push(v);
-            debug_assert!(w > 0.0);
         }
         for &(_, v, w) in &grab.region {
             stroke.weight[v as usize] += w;
         }
-        for &(k, v, w) in &grab.region {
-            let v = v as usize;
-            let share = w / stroke.weight[v].max(1.0);
-            let by = turned(by, k, stroke.brush.repeat);
-            self.positions[v] = add(self.positions[v], by, share);
+        let mut place = |scale: f64| {
+            for &(_, v, _) in &grab.region {
+                self.positions[v as usize] = self.base[v as usize];
+            }
+            for &(k, v, w) in &grab.region {
+                let v = v as usize;
+                let share = scale * w / stroke.weight[v].max(1.0);
+                let by = turned(by, k, stroke.brush.repeat);
+                self.positions[v] = add(self.positions[v], by, share);
+            }
+            grab.walls.iter().all(|wall| self.holds(wall))
+        };
+        // 벽이 찢어지기 전에 멈춘다. 커서가 더 멀리 가도 견디는 만큼만 따라간다.
+        if !place(1.0) {
+            let (mut good, mut bad) = (0.0, 1.0);
+            for _ in 0..8 {
+                let middle = (good + bad) / 2.0;
+                if place(middle) {
+                    good = middle;
+                } else {
+                    bad = middle;
+                }
+            }
+            place(good);
         }
         stroke.changed = true;
     }
+
+    /// 움직일 영역에서 서로 마주 보는 벽면을 찾는다.
+    fn walls(&self, region: &[(u32, u32, f64)], min_wall: f64) -> Vec<Wall> {
+        let mut inside = vec![false; self.base.len()];
+        for &(_, v, _) in region {
+            inside[v as usize] = true;
+        }
+        // 정점마다 맞은편 벽과 가장 나란한 자기 쪽 면을 고른다.
+        let mut across: Vec<Option<(u32, V)>> = vec![None; self.base.len()];
+        for &(_, v, _) in region {
+            let into = self.normals[v as usize].map(|x| -x);
+            across[v as usize] = self
+                .cast(add(self.base[v as usize], into, 1e-3), into)
+                .and_then(|(_, t)| Some((t, self.face_normal(&self.base, t)?)));
+        }
+        let mut own: Vec<(u32, f64)> = vec![(0, 0.0); self.base.len()];
+        for (i, t) in self.indices.iter().enumerate() {
+            if !t.iter().any(|&v| inside[v as usize]) {
+                continue;
+            }
+            let Some(n) = self.face_normal(&self.base, i as u32) else {
+                continue;
+            };
+            for &v in t {
+                if let Some((_, facing)) = across[v as usize] {
+                    let parallel = -dot(n, facing);
+                    if parallel > own[v as usize].1 {
+                        own[v as usize] = (i as u32, parallel);
+                    }
+                }
+            }
+        }
+        let mut walls = Vec::new();
+        for (v, (across, (own, parallel))) in across.iter().zip(own).enumerate() {
+            let Some((opposite, _)) = *across else {
+                continue;
+            };
+            // 모서리나 입술처럼 비스듬히 만나는 면은 벽 두께로 보지 않는다.
+            if parallel < 0.7 {
+                continue;
+            }
+            let corners = self.indices[opposite as usize].map(|v| self.base[v as usize]);
+            let wall = Wall {
+                vertex: v as u32,
+                own,
+                opposite,
+                at: barycentric(corners, self.base[v]),
+                least: [0.0; 2],
+            };
+            let least = self.thickness(&wall).map(|now| min_wall.min(now * 0.98));
+            walls.push(Wall { least, ..wall });
+        }
+        walls
+    }
+
+    fn face_normal(&self, positions: &[V], triangle: u32) -> Option<V> {
+        let [a, b, c] = self.indices[triangle as usize].map(|v| positions[v as usize]);
+        unit(cross(sub(b, a), sub(c, a)))
+    }
+
+    /// 지금 모양에서 맞은편 면과 자기 면을 기준으로 잰 벽 두께. 안팎이 뒤집혔으면 음수.
+    fn thickness(&self, wall: &Wall) -> [f64; 2] {
+        let corners = self.indices[wall.opposite as usize].map(|v| self.positions[v as usize]);
+        let foot = [0, 1, 2].map(|k| (0..3).map(|i| corners[i][k] * wall.at[i]).sum::<f64>());
+        let across = sub(self.positions[wall.vertex as usize], foot);
+        let along = |triangle| {
+            self.face_normal(&self.positions, triangle)
+                .map_or(0.0, |n| dot(across, n))
+        };
+        [-along(wall.opposite), along(wall.own)]
+    }
+
+    fn holds(&self, wall: &Wall) -> bool {
+        let now = self.thickness(wall);
+        now[0] >= wall.least[0] && now[1] >= wall.least[1]
+    }
+}
+
+/// 점을 삼각형 평면에 내린 자리의 무게중심 좌표.
+fn barycentric([a, b, c]: [V; 3], p: V) -> V {
+    let n = cross(sub(b, a), sub(c, a));
+    let area = dot(n, n);
+    let part = |u: V, v: V| dot(cross(sub(v, u), sub(p, u)), n) / area;
+    let (x, y) = (part(b, c), part(c, a));
+    [x, y, 1.0 - x - y]
 }
 
 /// 벽이 가장 얇은 곳의 두께와 위치. 뾰족한 모서리처럼 마주 보지 않는 면은 빼고 잰다.
@@ -614,6 +730,27 @@ mod tests {
         assert!(top(&s) > 98.0 && top(&s) < 100.1, "{}", top(&s));
         s.extend(&[from_side(88.0)]);
         assert!((top(&s) - 90.0).abs() < 1e-9);
+    }
+
+    /// 옆이나 바깥으로 아무리 멀리 끌어도 벽이 찢어지지 않는다.
+    #[test]
+    fn pulling_too_far_never_tears_the_wall() {
+        for (y, z, x) in [(45.0, 40.0, 100.0), (75.0, 0.0, 100.0), (45.0, 0.0, 160.0)] {
+            let mut s = Sculptor::new(&clay_cup());
+            // 비스듬히 겨눠서 옆과 바깥으로 함께 끌리게 한다.
+            let aim = |y: f64, z: f64, x: f64| Ray {
+                origin: [x, y, 60.0 + z],
+                direction: [-1.0, 0.0, -0.8],
+            };
+            s.begin(brush(SculptTool::Pull, 1.0), aim(45.0, 0.0, 100.0))
+                .unwrap();
+            s.extend(&[aim(y, z, x)]);
+            let pulled = shape(&s);
+            assert_ne!(pulled, clay_cup());
+            assert!(!crate::self_intersects(&pulled).unwrap(), "{y} {z}");
+            let wall = thinnest(&pulled).unwrap().0;
+            assert!(wall > 1.6, "{y} {z}: {wall}");
+        }
     }
 
     #[test]

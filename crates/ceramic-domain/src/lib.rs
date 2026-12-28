@@ -6,8 +6,8 @@ pub use sculpt::SculptMesh;
 
 use serde::{Deserialize, Serialize};
 
-/// 2: 조각 메시 추가. 1과 겹치는 부분은 같은 형식이다.
-pub const SCHEMA_VERSION: u32 = 2;
+/// 2: 조각 메시 추가. 3: 볼, 물대, 뚜껑 추가. 앞 버전과 겹치는 부분은 같은 형식이다.
+pub const SCHEMA_VERSION: u32 = 3;
 pub const MAX_DIMENSION_MM: f64 = 10_000.0;
 const MAX_POINTS: usize = 500;
 const MAX_NAME_CHARS: usize = 100;
@@ -115,6 +115,36 @@ pub enum Generator {
         /// 코일 자국을 매끈하게 다듬었는지 여부.
         smoothed: bool,
     },
+    /// 둥근 바닥에서 벽이 이어지는 볼. `foot_mm`은 바닥에 닿는 평평한 부분의 지름이며 0이면 끝까지 둥글다.
+    Bowl {
+        diameter_mm: f64,
+        height_mm: f64,
+        foot_mm: f64,
+        wall_mm: f64,
+    },
+    /// `[x, y]` 경로를 따라 굵기가 변하는 속 빈 물대. 지름은 바깥에서 잰 뿌리와 끝의 값이다.
+    ///
+    /// 기물에 합치면 벽까지 물길을 낸다. `strainer_mm`이 있으면 벽에 그 지름의 거름망 구멍만 낸다.
+    Spout {
+        path: Vec<[f64; 2]>,
+        base_mm: f64,
+        tip_mm: f64,
+        wall_mm: f64,
+        strainer_mm: Option<f64>,
+    },
+    /// 입구 위에 얹고 턱을 안쪽으로 끼우는 뚜껑. 입구 높이가 y=0이다.
+    Lid {
+        opening: Opening,
+        /// 입구 안쪽에서 바깥으로 덮는 폭
+        overhang_mm: f64,
+        thickness_mm: f64,
+        /// 안쪽으로 들어가는 턱의 깊이
+        flange_mm: f64,
+        /// 턱과 입구 사이의 한쪽 틈
+        clearance_mm: f64,
+        /// 꼭지 지름
+        knob_mm: Option<f64>,
+    },
     /// 여러 파트를 하나로 합치거나 첫 파트에서 나머지를 뺀 형상. 원본 파트를 그대로 담아 둔다.
     Boolean {
         operation: BooleanOperation,
@@ -127,6 +157,18 @@ pub enum Generator {
         source: Box<Generator>,
         mesh: SculptMesh,
     },
+}
+
+/// 뚜껑을 끼울 입구의 안쪽 크기.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum Opening {
+    Round { diameter_mm: f64 },
+    Rectangle { width_mm: f64, depth_mm: f64 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -331,6 +373,45 @@ impl Generator {
                 base_mm,
                 ..
             } => (path, vec![*coil_mm, *base_mm]),
+            Self::Bowl {
+                diameter_mm,
+                height_mm,
+                foot_mm,
+                wall_mm,
+            } => {
+                ensure(*foot_mm >= 0.0, "바닥 지름은 0 이상이어야 합니다")?;
+                (&[], vec![*diameter_mm, *height_mm, *wall_mm])
+            }
+            Self::Spout {
+                path,
+                base_mm,
+                tip_mm,
+                wall_mm,
+                strainer_mm,
+            } => (
+                path,
+                [Some(*base_mm), Some(*tip_mm), Some(*wall_mm), *strainer_mm]
+                    .into_iter()
+                    .flatten()
+                    .collect(),
+            ),
+            Self::Lid {
+                opening,
+                overhang_mm,
+                thickness_mm,
+                flange_mm,
+                clearance_mm,
+                knob_mm,
+            } => {
+                ensure(*clearance_mm >= 0.0, "뚜껑의 틈은 0 이상이어야 합니다")?;
+                let [w, d] = match *opening {
+                    Opening::Round { diameter_mm } => [diameter_mm; 2],
+                    Opening::Rectangle { width_mm, depth_mm } => [width_mm, depth_mm],
+                };
+                let mut sizes = vec![w, d, *overhang_mm, *thickness_mm, *flange_mm];
+                sizes.extend(*knob_mm);
+                (&[], sizes)
+            }
             // 메시는 만들 때 검사를 마쳤다.
             Self::Sculpted { source, .. } => {
                 ensure(

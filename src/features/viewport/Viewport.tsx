@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { generateMesh } from "../../bridge/commands";
 import type { Brush, SceneObject } from "../../bridge/model";
-import { createScene, type GizmoMode, type SceneEvents, type ViewportScene } from "./scene";
+import { createScene, type GizmoMode, type PierceTarget, type SceneEvents, type ViewportScene } from "./scene";
 
 /** 한 객체의 형상 계산. 형상은 JSON으로 비교한다. */
 interface ShapeJob {
@@ -12,12 +12,14 @@ interface ShapeJob {
   saving: boolean;
 }
 
-interface ViewportProps extends Pick<SceneEvents, "onSelect" | "onTransform"> {
+interface ViewportProps extends Pick<SceneEvents, "onSelect" | "onTransform" | "onPierce"> {
   /** 미리보기 중인 형상이 반영된 목록. */
   objects: SceneObject[];
   selectedIds: string[];
   /** 조각할 객체와 브러시. */
   sculpt: { id: string; brush: Brush } | null;
+  /** 구멍을 낼 객체와 구멍 크기. */
+  pierce: PierceTarget | null;
   /** 획을 문서에 남긴다. 거부되면 false. */
   onStrokeEnd(): Promise<boolean>;
   onError(message: string): void;
@@ -26,7 +28,7 @@ interface ViewportProps extends Pick<SceneEvents, "onSelect" | "onTransform"> {
 }
 
 export function Viewport(props: ViewportProps) {
-  const { objects, selectedIds, sculpt, onSelect, onTransform, onStrokeEnd, onError, onShapeError } = props;
+  const { objects, selectedIds, sculpt, pierce, onSelect, onTransform, onPierce, onStrokeEnd, onError, onShapeError } = props;
   const container = useRef<HTMLDivElement>(null);
   const scene = useRef<ViewportScene | null>(null);
   const shapes = useRef(new Map<string, ShapeJob>());
@@ -35,6 +37,7 @@ export function Viewport(props: ViewportProps) {
   events.current = {
     onSelect,
     onTransform,
+    onPierce,
     canSculpt: (id) => {
       const job = shapes.current.get(id);
       return job !== undefined && !job.busy && !job.saving && job.done === job.wanted;
@@ -58,6 +61,7 @@ export function Viewport(props: ViewportProps) {
     const created = createScene(container.current!, {
       onSelect: (id, additive) => events.current.onSelect(id, additive),
       onTransform: (id, transform) => events.current.onTransform(id, transform),
+      onPierce: (id, point, normal) => events.current.onPierce(id, point, normal),
       canSculpt: (id) => events.current.canSculpt(id),
       onStrokeEnd: (id) => events.current.onStrokeEnd(id),
       onSculptError: (reason) => events.current.onSculptError(reason),
@@ -72,6 +76,7 @@ export function Viewport(props: ViewportProps) {
 
   // 선택보다 먼저 알려야 조각하는 동안 이동 손잡이가 붙지 않는다.
   useEffect(() => scene.current!.setSculpt(sculpt), [sculpt]);
+  useEffect(() => scene.current!.setPierce(pierce), [pierce]);
 
   useEffect(() => {
     scene.current!.sync(objects, selectedIds);
@@ -103,7 +108,7 @@ export function Viewport(props: ViewportProps) {
       job.wanted = JSON.stringify(generator);
       if (!job.busy) void pump(id, job);
     }
-  }, [objects, selectedIds, sculpt, redraw, onShapeError]);
+  }, [objects, selectedIds, sculpt, pierce, redraw, onShapeError]);
 
   const choose = (next: GizmoMode) => {
     setMode(next);
@@ -113,7 +118,7 @@ export function Viewport(props: ViewportProps) {
     <div className="viewport">
       <div ref={container} className="canvas" />
       <div className="viewport-tools">
-        {!sculpt && (
+        {!sculpt && !pierce && (
           <>
             <button aria-pressed={mode === "translate"} onClick={() => choose("translate")}>
               이동

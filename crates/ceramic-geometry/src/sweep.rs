@@ -34,6 +34,12 @@ fn sweep(
     positive(width, "단면 폭")?;
     positive(thickness, "단면 두께")?;
     segments(radial)?;
+    let rings = along(path, |_| [thickness / 2.0, width / 2.0], radial)?;
+    Ok(loft(&rings, &fan(radial)))
+}
+
+/// 경로의 점마다 진행 방향.
+pub(crate) fn tangents(path: &[[f64; 2]]) -> Result<Vec<[f64; 2]>, GeometryError> {
     if path.len() < 2 {
         return Err(GeometryError::InvalidProfile(
             "경로 점이 2개 이상 필요합니다",
@@ -42,31 +48,39 @@ fn sweep(
     if path.iter().flatten().any(|v| !v.is_finite()) {
         return Err(GeometryError::InvalidProfile("유한하지 않은 좌표"));
     }
+    (0..path.len())
+        .map(|i| {
+            let before = path[i.saturating_sub(1)];
+            let after = path[(i + 1).min(path.len() - 1)];
+            let (dx, dy) = (after[0] - before[0], after[1] - before[1]);
+            let length = dx.hypot(dy);
+            if length == 0.0 {
+                return Err(GeometryError::InvalidProfile("경로 방향을 정할 수 없는 점"));
+            }
+            Ok([dx / length, dy / length])
+        })
+        .collect()
+}
 
+/// 경로에 수직인 타원 고리들. `half`는 점마다 경로에 수직인 방향과 Z 방향의 반지름이다.
+pub(crate) fn along(
+    path: &[[f64; 2]],
+    half: impl Fn(usize) -> [f64; 2],
+    radial: u32,
+) -> Result<Vec<Vec<[f64; 3]>>, GeometryError> {
     let mut rings = Vec::with_capacity(path.len());
     let (mut left, mut right) = (Vec::new(), Vec::new());
-    for (i, &[px, py]) in path.iter().enumerate() {
-        let before = path[i.saturating_sub(1)];
-        let after = path[(i + 1).min(path.len() - 1)];
-        let (dx, dy) = (after[0] - before[0], after[1] - before[1]);
-        let length = dx.hypot(dy);
-        if length == 0.0 {
-            return Err(GeometryError::InvalidProfile("경로 방향을 정할 수 없는 점"));
-        }
+    for (i, (&[px, py], [tx, ty])) in path.iter().zip(tangents(path)?).enumerate() {
         // 접선 T에 대해 N = Z × T, B = Z
-        let (nx, ny) = (-dy / length, dx / length);
-        let half = thickness / 2.0;
-        left.push([px + half * nx, py + half * ny]);
-        right.push([px - half * nx, py - half * ny]);
+        let (nx, ny) = (-ty, tx);
+        let [a, b] = half(i);
+        left.push([px + a * nx, py + a * ny]);
+        right.push([px - a * nx, py - a * ny]);
         rings.push(
             (0..radial)
                 .map(|j| {
                     let (sin, cos) = (TAU * j as f64 / radial as f64).sin_cos();
-                    [
-                        px + half * cos * nx,
-                        py + half * cos * ny,
-                        width / 2.0 * sin,
-                    ]
+                    [px + a * cos * nx, py + a * cos * ny, b * sin]
                 })
                 .collect::<Vec<_>>(),
         );
@@ -79,7 +93,7 @@ fn sweep(
             "경로가 두께에 비해 급하게 꺾이거나 스스로 겹칩니다",
         ));
     }
-    Ok(loft(&rings, &fan(radial)))
+    Ok(rings)
 }
 
 #[cfg(test)]

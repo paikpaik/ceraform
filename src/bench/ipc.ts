@@ -27,6 +27,7 @@ export async function runIpcBench(root: HTMLElement) {
     const scene = createScene(root, {
       onSelect() {},
       onTransform() {},
+      onPierce() {},
       canSculpt: () => false,
       onStrokeEnd() {},
       onSculptError() {},

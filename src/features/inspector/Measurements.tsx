@@ -40,6 +40,12 @@ export function Measurements({ id, revision }: { id: string; revision: number })
         <>
           <dt>완성 용량 (가득)</dt>
           <dd>{Math.round(report.capacityMl)} ml</dd>
+          {report.spillsAtMm !== null && (
+            <dd role="alert">
+              입구보다 낮은 높이 {Math.round(report.spillsAtMm)} mm에서 넘칩니다. 물대 끝이나 벽의 구멍 높이를
+              확인해 주세요.
+            </dd>
+          )}
         </>
       )}
       {report.coils && (
