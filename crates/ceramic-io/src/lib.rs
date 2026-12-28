@@ -5,7 +5,8 @@ mod template;
 
 pub use template::{piece_drawings, save_drawings_pdf, save_drawings_svg, Paper, TemplateInfo};
 
-use ceramic_domain::{Clay, Project, SCHEMA_VERSION};
+use base64::{engine::general_purpose::STANDARD, Engine};
+use ceramic_domain::{Clay, PhotoImage, Project, SCHEMA_VERSION};
 use ceramic_geometry::TriangleMesh;
 use meshes::StoredMesh;
 use serde::{Deserialize, Serialize};
@@ -26,6 +27,8 @@ pub enum IoError {
     NewerVersion(u32),
     /// 파일에 담긴 조각 메시를 읽을 수 없음.
     BrokenMesh,
+    /// 파일에 담긴 사진을 읽을 수 없음.
+    BrokenPhoto,
     /// 재단 템플릿을 그리지 못한 이유.
     Template(String),
 }
@@ -40,6 +43,7 @@ impl std::fmt::Display for IoError {
                 write!(f, "더 새로운 버전의 앱에서 저장한 파일입니다 (형식 {v})")
             }
             Self::BrokenMesh => f.write_str("파일에 담긴 조각 메시가 손상되었습니다"),
+            Self::BrokenPhoto => f.write_str("파일에 담긴 사진이 손상되었습니다"),
             Self::Template(reason) => f.write_str(reason),
         }
     }
@@ -94,6 +98,9 @@ pub fn save_project(path: &Path, project: &Project) -> Result<(), IoError> {
         project: &'a Project,
         #[serde(skip_serializing_if = "BTreeMap::is_empty")]
         meshes: BTreeMap<&'a str, StoredMesh>,
+        /// base64로 적은 JPEG
+        #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+        photos: BTreeMap<&'a str, String>,
     }
     let meshes = project
         .objects
@@ -101,7 +108,17 @@ pub fn save_project(path: &Path, project: &Project) -> Result<(), IoError> {
         .flat_map(|object| object.generator.sculpts())
         .map(|mesh| (mesh.id(), StoredMesh::from(mesh)))
         .collect();
-    let mut bytes = serde_json::to_vec_pretty(&File { project, meshes })?;
+    let photos = project
+        .objects
+        .iter()
+        .flat_map(|object| object.generator.photos())
+        .map(|image| (image.id(), STANDARD.encode(image.jpeg())))
+        .collect();
+    let mut bytes = serde_json::to_vec_pretty(&File {
+        project,
+        meshes,
+        photos,
+    })?;
     bytes.push(b'\n');
     write_atomic(path, &bytes)
 }
@@ -114,17 +131,27 @@ pub fn load_project(path: &Path) -> Result<Project, IoError> {
         schema_version: u32,
         #[serde(default)]
         meshes: BTreeMap<String, StoredMesh>,
+        #[serde(default)]
+        photos: BTreeMap<String, String>,
     }
     let bytes = read_limited(path)?;
     let header: Header = serde_json::from_slice(&bytes)?;
     if header.schema_version > SCHEMA_VERSION {
         return Err(IoError::NewerVersion(header.schema_version));
     }
-    // 객체는 메시를 ID로 가리키므로, 객체를 읽는 동안 메시가 먼저 살아 있어야 한다.
+    // 객체는 메시와 사진을 ID로 가리키므로, 객체를 읽는 동안 먼저 살아 있어야 한다.
     let _meshes = header
         .meshes
         .into_iter()
         .map(|(id, mesh)| mesh.restore(id))
+        .collect::<Result<Vec<_>, _>>()?;
+    let _photos = header
+        .photos
+        .into_iter()
+        .map(|(id, text)| {
+            let jpeg = STANDARD.decode(text).map_err(|_| IoError::BrokenPhoto)?;
+            PhotoImage::new(id, jpeg).map_err(|_| IoError::BrokenPhoto)
+        })
         .collect::<Result<Vec<_>, _>>()?;
     Ok(serde_json::from_slice(&bytes)?)
 }

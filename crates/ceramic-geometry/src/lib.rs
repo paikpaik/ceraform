@@ -19,6 +19,7 @@ mod revolve;
 mod sculpt;
 mod spout;
 mod sweep;
+mod trace;
 mod unfold;
 mod wheel;
 
@@ -35,6 +36,7 @@ pub use revolve::{cup, cylinder, revolve};
 pub use sculpt::{thinnest, Brush, Hit, Ray, SculptTool, Sculptor};
 pub use spout::{spout, Spout};
 pub use sweep::{handle, tube};
+pub use trace::{Photo, Trace};
 pub use unfold::{unfold_cup, unfold_open_box, Outline, Piece, Seam};
 pub use wheel::{wheel, Foot, Lip as WheelLip, Spec as WheelSpec, Wheel};
 
@@ -50,6 +52,8 @@ pub enum GeometryError {
     TooDetailed,
     /// Boolean 엔진이 결과를 만들지 못함.
     BooleanFailed,
+    /// 사진에서 기물의 윤곽을 찾지 못한 이유.
+    Untraceable(&'static str),
 }
 
 impl std::fmt::Display for GeometryError {
@@ -59,6 +63,7 @@ impl std::fmt::Display for GeometryError {
             Self::InvalidSegments => write!(f, "분할 수가 허용 범위를 벗어났습니다"),
             Self::InvalidProfile(reason) => write!(f, "단면이 올바르지 않습니다: {reason}"),
             Self::TooDetailed => write!(f, "메시가 너무 촘촘해집니다. 더 거친 간격을 골라 주세요"),
+            Self::Untraceable(reason) => f.write_str(reason),
             Self::BooleanFailed => write!(
                 f,
                 "파트를 합치거나 빼는 계산에 실패했습니다. 위치를 조금 옮겨 다시 시도해 주세요"

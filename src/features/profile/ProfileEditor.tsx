@@ -1,7 +1,7 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { NumberField } from "../../components/NumberField";
-import type { Point } from "../../bridge/model";
-import { smoothSpans, spanAt } from "./curve";
+import type { Photo, Point } from "../../bridge/model";
+import { smoothPath, smoothSpans, spanAt } from "./curve";
 
 interface ProfileEditorProps {
   /**
@@ -12,6 +12,8 @@ interface ProfileEditorProps {
   points: Point[];
   /** 배경에 그릴 기물의 단면. 회전축의 양쪽에 그린다. */
   section?: Point[];
+  /** 단면 뒤에 깔 사진. */
+  photo?: { url: string; matrix: Photo["matrix"] } | null;
   /** 단면 위에 겹쳐 그릴 치수. unit은 화면의 약 1픽셀이다. */
   overlay?(unit: number): ReactNode;
   /** 보기 범위에 함께 넣을 점. */
@@ -35,11 +37,6 @@ const TEXT = {
 const SNAP = 1;
 const snap = (value: number) => Math.round(value / SNAP) * SNAP;
 
-const smoothPath = (points: Point[]) =>
-  smoothSpans(points)
-    .map(({ from, c1, c2, to }, i) => `${i ? "" : `M${from.join()}`}C${c1.join()} ${c2.join()} ${to.join()}`)
-    .join("");
-
 /** side는 양옆에만 더 두는 여백의 비율. */
 function frameOf(points: Point[], margin: number, side: number) {
   const xs = points.map((p) => p[0]);
@@ -51,7 +48,7 @@ function frameOf(points: Point[], margin: number, side: number) {
 }
 
 export function ProfileEditor(props: ProfileEditorProps) {
-  const { kind, points, section, overlay, extent = [], children, onPreview, onCommit } = props;
+  const { kind, points, section, photo, overlay, extent = [], children, onPreview, onCommit } = props;
   const constrain = props.constrain ?? ((point: Point) => point);
   const svg = useRef<SVGSVGElement>(null);
   const [drag, setDrag] = useState<{ index: number; points: Point[] } | null>(null);
@@ -137,6 +134,13 @@ export function ProfileEditor(props: ProfileEditorProps) {
         onPointerCancel={() => endDrag(false)}
         onKeyDown={onKeyDown}
       >
+        {photo && (
+          <image
+            className="backdrop"
+            href={photo.url}
+            transform={`scale(1 -1) matrix(${photo.matrix.join(" ")})`}
+          />
+        )}
         <path
           className="axis"
           strokeWidth={unit}

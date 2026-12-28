@@ -40,6 +40,36 @@ export interface Wheel {
   foot: { diameterMm: number; widthMm: number; heightMm: number } | null;
   /** roundness: 0 평평함, 1 반원. tiltDeg: 양수면 안쪽이 높다. */
   lip: { roundness: number; tiltDeg: number };
+  /** 단면을 따온 사진. 형상에는 영향을 주지 않는다. */
+  photo?: Photo | null;
+}
+
+export type Matrix = [number, number, number, number, number, number];
+
+export interface Photo {
+  /** Rust가 가진 JPEG의 ID. */
+  image: string;
+  /** 사진의 픽셀을 [반지름, 높이](mm)로 옮기는 행렬. */
+  matrix: Matrix;
+}
+
+/** 자로 잰 치수의 종류. */
+export type KnownSize = "height" | "rim" | "widest";
+
+export interface PhotoOptions {
+  /** 0에서 1. 클수록 배경과 비슷한 부분도 기물로 본다. */
+  sensitivity: number;
+  /** [x, y, 너비, 높이] 픽셀 */
+  crop: [number, number, number, number] | null;
+  known: KnownSize;
+  valueMm: number;
+}
+
+export interface PhotoDraft {
+  wheel: Wheel;
+  matrix: Matrix;
+  section: WheelSection;
+  notes: string[];
 }
 
 export type WheelMeasure = "height" | "rim" | "belly" | "base";

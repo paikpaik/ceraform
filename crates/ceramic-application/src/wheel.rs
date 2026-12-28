@@ -22,6 +22,7 @@ fn spec(generator: &Generator) -> Result<WheelSpec<'_>, AppError> {
         corner_mm,
         foot,
         lip,
+        ..
     } = generator
     else {
         return not_wheel();

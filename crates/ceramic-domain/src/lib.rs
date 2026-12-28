@@ -1,13 +1,15 @@
 //! 프로젝트 파일에 저장되는 모델. 치수는 모두 소성 후 완성 크기(mm)다.
 
+mod photo;
 mod sculpt;
 
+pub use photo::{Photo, PhotoImage};
 pub use sculpt::SculptMesh;
 
 use serde::{Deserialize, Serialize};
 
-/// 2: 조각 메시 추가. 3: 볼, 물대, 뚜껑 추가. 4: 물레 추가. 앞 버전과 겹치는 부분은 같은 형식이다.
-pub const SCHEMA_VERSION: u32 = 4;
+/// 2: 조각 메시 추가. 3: 볼, 물대, 뚜껑 추가. 4: 물레 추가. 5: 물레에 사진 추가. 앞 버전과 겹치는 부분은 같은 형식이다.
+pub const SCHEMA_VERSION: u32 = 5;
 pub const MAX_DIMENSION_MM: f64 = 10_000.0;
 const MAX_POINTS: usize = 500;
 const MAX_NAME_CHARS: usize = 100;
@@ -135,6 +137,9 @@ pub enum Generator {
         corner_mm: f64,
         foot: Option<Foot>,
         lip: Lip,
+        /// 단면을 따온 사진. 형상에는 영향을 주지 않는다.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        photo: Option<Photo>,
     },
     /// `[x, y]` 경로를 따라 굵기가 변하는 속 빈 물대. 지름은 바깥에서 잰 뿌리와 끝의 값이다.
     ///
@@ -369,6 +374,18 @@ impl Generator {
         }
     }
 
+    /// 이 형상과 안에 든 형상이 쓰는 사진을 모두 모은다.
+    pub fn photos(&self) -> Vec<&PhotoImage> {
+        match self {
+            Self::Wheel { photo, .. } => photo.iter().map(|p| &p.image).collect(),
+            Self::Sculpted { source, .. } => source.photos(),
+            Self::Boolean { parts, .. } => {
+                parts.iter().flat_map(|p| p.generator.photos()).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
     /// 크기 한도를 검사한다. 형상으로 성립하는지는 기하 엔진이 판단한다.
     pub fn validate(&self) -> Result<(), Invalid> {
         self.validate_nested(0)
@@ -430,8 +447,10 @@ impl Generator {
                 floor_mm,
                 corner_mm,
                 foot,
+                photo,
                 ..
             } => {
+                photo.as_ref().map_or(Ok(()), Photo::validate)?;
                 ensure(
                     (0.0..=MAX_DIMENSION_MM).contains(corner_mm),
                     "안쪽 바닥 둥글기는 0 이상이어야 합니다",
