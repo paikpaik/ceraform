@@ -5,10 +5,10 @@ import { smoothSpans, spanMiddle } from "./curve";
 
 interface ProfileEditorProps {
   /**
-   * outline: 위에서 본 닫힌 윤곽(아래가 +Z), path: 옆에서 본 열린 경로(위가 +Y),
+   * outline: 위에서 본 닫힌 윤곽(아래가 +Z), path와 spout: 옆에서 본 열린 경로(위가 +Y),
    * wall: 회전축에서 잰 [반지름, 높이] 벽 중심선
    */
-  kind: "outline" | "path" | "wall";
+  kind: "outline" | "path" | "spout" | "wall";
   points: Point[];
   onPreview(points: Point[] | null): void;
   onCommit(points: Point[]): void;
@@ -16,6 +16,7 @@ interface ProfileEditorProps {
 
 const TEXT = {
   outline: { title: "판 윤곽 (위에서 본 모습)", label: "판 윤곽 편집기", axes: ["X", "Z"] },
+  spout: { title: "물대 경로 (왼쪽 끝이 뿌리)", label: "물대 경로 편집기", axes: ["X", "Y"] },
   path: { title: "손잡이 경로 (옆에서 본 모습)", label: "손잡이 경로 편집기", axes: ["X", "Y"] },
   wall: { title: "벽 중심선 (옆에서 본 단면)", label: "벽 중심선 편집기", axes: ["반지름", "높이"] },
 } as const;

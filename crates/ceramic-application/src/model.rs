@@ -1,9 +1,10 @@
 use crate::join::join_mesh;
+use crate::lid::body;
 use crate::sculpt::triangles;
 use crate::AppError;
-use ceramic_domain::{BooleanOperation, Clay, Generator, SceneObject};
+use ceramic_domain::{BooleanOperation, Clay, Generator, Opening, SceneObject};
 use ceramic_geometry as geo;
-use ceramic_geometry::{Outline, Piece, Seam, TriangleMesh};
+use ceramic_geometry::{Outline, Piece, Probe, Seam, TriangleMesh};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
 
@@ -61,6 +62,40 @@ pub fn build_mesh(generator: &Generator) -> Result<TriangleMesh, AppError> {
             base_mm,
             smoothed,
         } => geo::coil_vessel(path, *coil_mm, *base_mm, *smoothed)?.mesh(RADIAL_SEGMENTS),
+        &Generator::Bowl {
+            diameter_mm,
+            height_mm,
+            foot_mm,
+            wall_mm,
+        } => geo::bowl(diameter_mm, height_mm, foot_mm, wall_mm)?.mesh(RADIAL_SEGMENTS),
+        Generator::Spout {
+            path,
+            base_mm,
+            tip_mm,
+            wall_mm,
+            ..
+        } => Ok(geo::spout(path, *base_mm, *tip_mm, *wall_mm)?.mesh()),
+        &Generator::Lid {
+            opening,
+            overhang_mm,
+            thickness_mm,
+            flange_mm,
+            clearance_mm,
+            knob_mm,
+        } => geo::Lid {
+            opening: match opening {
+                Opening::Round { diameter_mm } => geo::Opening::Round(diameter_mm),
+                Opening::Rectangle { width_mm, depth_mm } => {
+                    geo::Opening::Rectangle(width_mm, depth_mm)
+                }
+            },
+            overhang: overhang_mm,
+            thickness: thickness_mm,
+            flange: flange_mm,
+            clearance: clearance_mm,
+            knob: knob_mm,
+        }
+        .mesh(RADIAL_SEGMENTS),
         Generator::Boolean { .. } | Generator::Sculpted { .. } => {
             unreachable!("위에서 처리했다")
         }
@@ -110,6 +145,8 @@ pub struct Inspection {
     pub clay_mass_g: f64,
     /// 가득 채웠을 때의 완성 용량. 담을 수 없는 형상이면 `None`.
     pub capacity_ml: Option<f64>,
+    /// 입구보다 낮은 곳에서 물이 넘치면 바닥에서 잰 그 높이. 물대 끝이 낮거나 벽에 구멍이 있는 경우다.
+    pub spills_at_mm: Option<f64>,
     pub coils: Option<CoilPlan>,
     /// 사방이 막힌 빈 공간의 수. 공기구멍이 없으면 소성할 때 터질 수 있다.
     pub trapped_voids: usize,
@@ -149,10 +186,22 @@ pub fn inspect(generator: &Generator, clay: &Clay) -> Result<Inspection, AppErro
         )),
         _ => None,
     };
-    let capacity_mm3 = if trapped_voids == 0 {
+    let (capacity_mm3, spill) = if trapped_voids == 0 {
         capacity(generator, &mesh)?
     } else {
-        None
+        (None, None)
+    };
+    let spills_at_mm = match spill {
+        Some(level) => {
+            let (body, _) = body(generator);
+            let brim = Probe::new(&build_mesh(body)?)
+                .mouth(1.0, false)
+                .map_or(hi[1], |mouth| mouth.top);
+            // 손으로 빚은 입구의 자잘한 높낮이는 알리지 않는다.
+            const UNEVEN_MM: f64 = 3.0;
+            (level < brim - UNEVEN_MM).then_some(level - lo[1])
+        }
+        None => None,
     };
     let clay_volume_cm3 = clay_volume(generator, &mesh)? / 1000.0 * k.powi(3);
     Ok(Inspection {
@@ -163,6 +212,7 @@ pub fn inspect(generator: &Generator, clay: &Clay) -> Result<Inspection, AppErro
         clay_volume_cm3,
         clay_mass_g: clay_volume_cm3 * clay.density_g_per_cm3,
         capacity_ml: capacity_mm3.map(|v| v / 1000.0),
+        spills_at_mm,
         coils: vessel.map(|(v, diameter)| CoilPlan {
             diameter_mm: diameter * k,
             lengths_mm: v.radii.iter().map(|r| 2.0 * PI * r * k).collect(),
@@ -172,7 +222,7 @@ pub fn inspect(generator: &Generator, clay: &Clay) -> Result<Inspection, AppErro
 }
 
 /// 합치거나 조각한 형상이면 바탕이 되는 처음 형상을 끝까지 따라간다.
-fn foundation(generator: &Generator) -> &Generator {
+pub(crate) fn foundation(generator: &Generator) -> &Generator {
     match generator {
         Generator::Boolean { parts, .. } => foundation(&parts[0].generator),
         Generator::Sculpted { source, .. } => foundation(source),
@@ -180,11 +230,23 @@ fn foundation(generator: &Generator) -> &Generator {
     }
 }
 
-/// 가득 채웠을 때의 안쪽 부피(mm³). `mesh`는 `generator`로 만든 형상이다.
+/// 가득 채웠을 때의 안쪽 부피(mm³)와, 실제 모양에서 쟀으면 넘치는 높이. `mesh`는 `generator`로 만든 형상이다.
 ///
 /// 물을 담는 공간이 온전하다고 말할 수 없으면 `None`.
-fn capacity(generator: &Generator, mesh: &TriangleMesh) -> Result<Option<f64>, AppError> {
-    Ok(match *generator {
+fn capacity(
+    generator: &Generator,
+    mesh: &TriangleMesh,
+) -> Result<(Option<f64>, Option<f64>), AppError> {
+    let volume = match *generator {
+        Generator::Bowl {
+            diameter_mm,
+            height_mm,
+            foot_mm,
+            wall_mm,
+        } => {
+            let bowl = geo::bowl(diameter_mm, height_mm, foot_mm, wall_mm)?;
+            Some(bowl.cavity(RADIAL_SEGMENTS)?.volume())
+        }
         Generator::Coil {
             ref path,
             coil_mm,
@@ -206,10 +268,17 @@ fn capacity(generator: &Generator, mesh: &TriangleMesh) -> Result<Option<f64>, A
         Generator::Boolean { .. } | Generator::Sculpted { .. } => {
             // 표면의 얕은 자국에 고이는 물은 용량으로 보지 않는다.
             const PUDDLE_MM3: f64 = 1000.0;
-            Some(geo::water_volume(mesh)).filter(|&v| v >= PUDDLE_MM3)
+            let water = geo::water(mesh);
+            let holds = water.volume >= PUDDLE_MM3;
+            return Ok(if holds {
+                (Some(water.volume), Some(water.level))
+            } else {
+                (None, None)
+            });
         }
         _ => None,
-    })
+    };
+    Ok((volume, None))
 }
 
 /// 준비할 점토의 완성 기준 부피(mm³). `mesh`는 `generator`로 만든 형상이다.
@@ -335,7 +404,13 @@ pub fn unfold(
         Generator::Box { .. } | Generator::Cylinder { .. } => Err(AppError::Invalid(
             "속이 찬 형상은 판으로 재단하지 않습니다. 속 비우기를 켜 주세요".into(),
         )),
-        Generator::Sweep { .. } | Generator::Coil { .. } => Err(AppError::Invalid(
+        Generator::Lid { .. } => Err(AppError::Invalid(
+            "뚜껑은 재단 템플릿을 만들지 않습니다. 치수를 보고 판과 턱을 잘라 주세요".into(),
+        )),
+        Generator::Sweep { .. }
+        | Generator::Coil { .. }
+        | Generator::Bowl { .. }
+        | Generator::Spout { .. } => Err(AppError::Invalid(
             "휘어진 형상은 평면으로 정확히 펼칠 수 없습니다".into(),
         )),
         Generator::Boolean { .. } => Err(AppError::Invalid(

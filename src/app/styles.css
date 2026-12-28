@@ -65,3 +65,4 @@ main { display: flex; flex-direction: column; min-width: 0; }
 .sculpt { margin-bottom: 12px; }
 .sculpt .grid-3 button { padding: 5px 2px; }
 .sculpt .wide { width: 100%; margin-bottom: 8px; }
+.parts > button { margin-bottom: 8px; }

@@ -1,17 +1,19 @@
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../bridge/commands";
-import type { Basis, Brush, Generator, Part, Point, SceneObject, TemplateFormat, TemplateOptions } from "../bridge/model";
+import type { Basis, Brush, Generator, Part, Point, SceneObject, TemplateFormat, TemplateOptions, Vec3 } from "../bridge/model";
 import { TextField } from "../components/TextField";
 import { ClayPanel } from "../features/inspector/ClayPanel";
 import { JoinPanel } from "../features/inspector/JoinPanel";
 import { Measurements } from "../features/inspector/Measurements";
 import { PartList } from "../features/inspector/PartList";
+import { openGroup, partAt, withPart, type PartPath } from "../features/inspector/parts";
+import { DEFAULT_DRILL, PiercePanel, type Drill } from "../features/inspector/PiercePanel";
 import { PlacementFields } from "../features/inspector/PlacementFields";
 import { TemplatePanel } from "../features/template/TemplatePanel";
 import { ShapeFields } from "../features/inspector/ShapeFields";
 import { ObjectPanel } from "../features/objects/ObjectPanel";
-import { createShape, isSculpted, type ShapeKind } from "../features/objects/presets";
+import { createShape, hostFor, isSculpted, isVessel, type ShapeKind } from "../features/objects/presets";
 import { ProfileEditor } from "../features/profile/ProfileEditor";
 import { DEFAULT_BRUSH, SculptPanel, SculptStart } from "../features/sculpt/SculptPanel";
 import { ShapeCheck } from "../features/sculpt/ShapeCheck";
@@ -23,6 +25,8 @@ export type Action = "new" | "open" | "save" | "saveAs" | "undo" | "redo";
 
 const NO_OBJECTS: SceneObject[] = [];
 
+const PATH_KINDS = { sweep: "path", spout: "spout", coil: "wall" } as const;
+
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && target.closest("input, select, textarea") !== null;
 
@@ -30,9 +34,11 @@ export function App() {
   const { document: doc, error, setError, run, edit, endStroke, load } = useDocument();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   // 합친 객체 안에서 고치고 있는 파트
-  const [partIndex, setPartIndex] = useState<number | null>(null);
+  const [partPath, setPartPath] = useState<PartPath>([]);
   const [brush, setBrush] = useState<Brush>(DEFAULT_BRUSH);
   const [sculptOn, setSculptOn] = useState(false);
+  const [drill, setDrill] = useState<Drill>(DEFAULT_DRILL);
+  const [drillOn, setDrillOn] = useState(false);
   const [preview, setPreview] = useState<{ id: string; generator: Generator } | null>(null);
   const [shapeError, setShapeError] = useState<string | null>(null);
   const [template, setTemplate] = useState<TemplateOptions>({
@@ -46,11 +52,15 @@ export function App() {
   // 고른 순서를 지킨다. 실행 취소로 사라진 객체는 빠진다.
   const chosen = selectedIds.flatMap((id) => objects.find((object) => object.id === id) ?? []);
   const selected = chosen.length === 1 ? chosen[0] : null;
-  const joined = selected?.generator.type === "boolean" ? selected.generator : null;
-  const part = joined && partIndex !== null ? (joined.parts[partIndex] ?? null) : null;
+  const part = selected && partAt(selected.generator, partPath);
+  const opened = selected && openGroup(selected.generator, partPath);
+  /** 열어 둔 묶음에서 고른 파트. 묶음 전체를 보고 있으면 null. */
+  const activePart = opened && part && partPath.length > opened.path.length ? partPath[opened.path.length] : null;
   const sculpted = selected?.generator.type === "sculpted" ? selected.generator : null;
-  const sculptId = sculpted && sculptOn ? selected!.id : null;
+  const sculptId = sculpted && sculptOn && !drillOn ? selected!.id : null;
   const sculpt = useMemo(() => (sculptId ? { id: sculptId, brush } : null), [sculptId, brush]);
+  const drillId = drillOn && selected ? selected.id : null;
+  const pierce = useMemo(() => (drillId ? { id: drillId, radiusMm: drill.diameterMm / 2 } : null), [drillId, drill]);
   /** 속성 패널과 도면 편집기가 다루는 대상. */
   const target: Part | null = part ?? selected;
   const shown = useMemo(
@@ -101,21 +111,32 @@ export function App() {
     if (id) choose(id, false);
   };
   const choose = (id: string | null, additive: boolean) => {
-    setPartIndex(null);
+    setPartPath([]);
+    if (additive || id !== selected?.id) setDrillOn(false);
     if (!additive) setSelectedIds(id ? [id] : []);
     else if (id) setSelectedIds((ids) => (ids.includes(id) ? ids.filter((old) => old !== id) : [...ids, id]));
   };
   /** 합친 객체의 파트를 고치면 그 파트만 바꾼 전체 형상을 만든다. */
   const shapeWith = (next: Partial<Part>): Generator | null =>
-    joined && part
-      ? { ...joined, parts: joined.parts.map((p) => (p === part ? { ...p, ...next } : p)) }
+    selected && part
+      ? withPart(selected.generator, partPath, { ...part, ...next })
       : (next.generator ?? null);
   const commit = (next: Partial<Part>) => {
     if (!selected) return;
     void replace(part ? { ...selected, generator: shapeWith(next)! } : { ...selected, ...next });
   };
   const prepareSculpt = async (id: string, detailMm: number) => {
-    if ((await edit({ type: "prepareSculpt", id, detailMm })) !== undefined) setSculptOn(true);
+    if ((await edit({ type: "prepareSculpt", id, detailMm })) !== undefined) {
+      setDrillOn(false);
+      setSculptOn(true);
+    }
+  };
+  const fitLid = (vessel: string, lid: string | null) => edit({ type: "fitLid", vessel, lid });
+  const attach = (host: string, id: string) =>
+    void select(edit({ type: "joinObjects", ids: [host, id], operation: "union" }));
+  const drillAt = (id: string, point: Vec3, normal: Vec3) => {
+    setPartPath([]);
+    void edit({ type: "pierceObject", id, point, normal, ...drill });
   };
   const remove = useCallback((id: string) => void edit({ type: "deleteObject", id }), [edit]);
 
@@ -155,11 +176,12 @@ export function App() {
   if (!doc) return <p role="alert">{error}</p>;
 
   const generator = target?.generator;
+  const host = selected && hostFor(selected, objects);
   const profile =
     generator?.type === "extrusion"
       ? { kind: "outline" as const, points: generator.outline, with: (outline: Point[]) => ({ ...generator, outline }) }
-      : generator?.type === "sweep" || generator?.type === "coil"
-        ? { kind: generator.type === "coil" ? ("wall" as const) : ("path" as const), points: generator.path, with: (path: Point[]) => ({ ...generator, path }) }
+      : generator?.type === "sweep" || generator?.type === "spout" || generator?.type === "coil"
+        ? { kind: PATH_KINDS[generator.type], points: generator.path, with: (path: Point[]) => ({ ...generator, path }) }
         : null;
   const previewShape = (next: Generator | null) => {
     const shape = next && shapeWith({ generator: next });
@@ -194,13 +216,15 @@ export function App() {
             if (object) void replace({ ...object, transform });
           }}
           sculpt={sculpt}
+          pierce={pierce}
+          onPierce={drillAt}
           onStrokeEnd={endStroke}
           onError={setError}
           onShapeError={setShapeError}
         />
         {selected && profile && (
           <ProfileEditor
-            key={`${selected.id}/${partIndex}`}
+            key={`${selected.id}/${partPath}`}
             kind={profile.kind}
             points={profile.points}
             onPreview={(points) => previewShape(points && profile.with(points))}
@@ -213,24 +237,54 @@ export function App() {
           <JoinPanel
             objects={chosen}
             onJoin={(ids, operation) => void select(edit({ type: "joinObjects", ids, operation }))}
+            onFitLid={(vessel, lid) => void fitLid(vessel, lid)}
           />
         ) : selected && target ? (
-          <section key={`${selected.id}/${partIndex}`}>
+          <section key={`${selected.id}/${partPath}`}>
             <h2>속성 (완성 크기)</h2>
-            {joined && (
+            {host && (
+              <div className="sculpt">
+                <button className="wide" onClick={() => attach(host.id, selected.id)}>
+                  {host.name}에 붙이기
+                </button>
+              </div>
+            )}
+            {opened && (
               <PartList
-                generator={joined}
-                active={part ? partIndex : null}
-                onSelect={setPartIndex}
-                onChange={(next) => void replace({ ...selected, generator: next })}
-                onSeparate={() => void select(edit({ type: "separateObject", id: selected.id }))}
+                generator={opened.group}
+                active={activePart}
+                onSelect={(index) => setPartPath(index === null ? opened.path : [...opened.path, index])}
+                onChange={(next) =>
+                  void replace({
+                    ...selected,
+                    generator: opened.path.length
+                      ? withPart(selected.generator, opened.path, {
+                          ...partAt(selected.generator, opened.path)!,
+                          generator: next,
+                        })
+                      : next,
+                  })
+                }
+                onRemove={() => {
+                  setPartPath(opened.path);
+                  void replace({ ...selected, generator: withPart(selected.generator, partPath, null) });
+                }}
+                onLeave={opened.path.length ? () => setPartPath(opened.path.slice(0, -1)) : undefined}
+                onSeparate={
+                  opened.path.length
+                    ? undefined
+                    : () => void select(edit({ type: "separateObject", id: selected.id }))
+                }
               />
             )}
             {sculpted && (
               <SculptPanel
-                active={sculptOn}
+                active={sculptId !== null}
                 brush={brush}
-                onToggle={setSculptOn}
+                onToggle={(on) => {
+                  setSculptOn(on);
+                  if (on) setDrillOn(false);
+                }}
                 onBrush={setBrush}
                 onRefine={(detailMm) => void prepareSculpt(selected.id, detailMm)}
                 onReset={() => void replace({ ...selected, generator: sculpted.source })}
@@ -243,7 +297,7 @@ export function App() {
               onCommit={(next) => commit({ generator: next })}
             />
             {/* 기준 파트는 합친 객체의 원점이므로 따로 옮기지 않는다. */}
-            {!(part && partIndex === 0) && (
+            {!(part && partPath[partPath.length - 1] === 0) && (
               <PlacementFields
                 transform={target.transform}
                 onCommit={(transform) => commit({ transform })}
@@ -252,8 +306,17 @@ export function App() {
             <h2>치수 확인</h2>
             <Measurements id={selected.id} revision={doc.revision} />
             {isSculpted(selected.generator) && <ShapeCheck id={selected.id} revision={doc.revision} minWallMm={brush.minWallMm} />}
+            <PiercePanel active={drillOn} drill={drill} onToggle={setDrillOn} onDrill={setDrill} />
+            {isVessel(selected.generator) && (
+              <div className="sculpt">
+                <h2>뚜껑</h2>
+                <button className="wide" onClick={() => void select(fitLid(selected.id, null))}>
+                  입구에 맞는 뚜껑 만들기
+                </button>
+              </div>
+            )}
             {!sculpted && <SculptStart onStart={(detailMm) => void prepareSculpt(selected.id, detailMm)} />}
-            {!joined && !sculpted && (
+            {!opened && !sculpted && (
               <TemplatePanel
                 id={selected.id}
                 revision={doc.revision}

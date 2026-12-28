@@ -25,6 +25,25 @@ pub(crate) fn loft(rings: &[Vec<[f64; 3]>], cap: &[[u32; 3]]) -> TriangleMesh {
     mesh
 }
 
+/// 고리들을 차례로 잇고 마지막을 처음과 이어, 가운데가 뚫린 솔리드를 만든다.
+pub(crate) fn loft_ring(rings: &[Vec<[f64; 3]>]) -> TriangleMesh {
+    let n = rings[0].len() as u32;
+    let count = rings.len() as u32;
+    let mut mesh = TriangleMesh {
+        positions: rings.concat(),
+        indices: Vec::with_capacity(2 * (n * count) as usize),
+    };
+    for i in 0..count {
+        let (a, b) = (i * n, (i + 1) % count * n);
+        for j in 0..n {
+            let k = (j + 1) % n;
+            mesh.indices.push([a + j, a + k, b + j]);
+            mesh.indices.push([a + k, b + k, b + j]);
+        }
+    }
+    mesh
+}
+
 /// 볼록한 고리를 막는 부채꼴 삼각형.
 pub(crate) fn fan(n: u32) -> Vec<[u32; 3]> {
     (1..n - 1).map(|j| [0, j, j + 1]).collect()

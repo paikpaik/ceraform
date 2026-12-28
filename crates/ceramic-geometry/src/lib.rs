@@ -3,26 +3,34 @@
 //! 단위는 mm, 좌표계는 오른손 Y-up이며 삼각형은 바깥에서 볼 때 반시계 방향이다.
 
 mod boolean;
+mod bowl;
 mod bvh;
 mod coil;
 mod curve;
 mod extrude;
 mod inside;
+mod lid;
 mod loft;
 mod mesh;
 mod polygon;
+mod probe;
 mod revolve;
 mod sculpt;
+mod spout;
 mod sweep;
 mod unfold;
 
 pub use boolean::{boolean, refine, self_intersects, tidy, BooleanOp, MAX_SCULPT_TRIANGLES};
+pub use bowl::{bowl, Bowl};
 pub use coil::{coil_vessel, CoilVessel};
 pub use extrude::{block, extrude, open_box};
-pub use inside::{enclosed, water_volume};
+pub use inside::{enclosed, water, Water};
+pub use lid::{Lid, Opening};
 pub use mesh::{MeshDefect, TriangleMesh};
+pub use probe::{Mouth, Probe};
 pub use revolve::{cup, cylinder, revolve};
 pub use sculpt::{thinnest, Brush, Hit, Ray, SculptTool, Sculptor};
+pub use spout::{spout, Spout};
 pub use sweep::{handle, tube};
 pub use unfold::{unfold_cup, unfold_open_box, Outline, Piece, Seam};
 

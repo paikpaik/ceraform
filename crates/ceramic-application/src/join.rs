@@ -3,7 +3,7 @@
 use crate::model::{build_mesh, RADIAL_SEGMENTS};
 use crate::AppError;
 use ceramic_domain::{BooleanOperation, Generator, Part, Transform};
-use ceramic_geometry::{self as geo, BooleanOp, GeometryError, TriangleMesh};
+use ceramic_geometry::{self as geo, BooleanOp, GeometryError, Probe, Spout, TriangleMesh};
 use std::collections::VecDeque;
 use std::sync::{Mutex, PoisonError};
 
@@ -38,19 +38,40 @@ fn compute(
     parts: &[Part],
 ) -> Result<TriangleMesh, AppError> {
     let invalid = |message: &str| Err(AppError::Invalid(message.into()));
-    let mut meshes = parts.iter().map(|part| {
+    let named = |part: &Part, e: AppError| AppError::Invalid(format!("'{}': {e}", part.name));
+    // 조각한 표면은 스스로 겹친 곳이 있을 수 있어 느리지만 튼튼한 방식으로 계산한다.
+    let sculpted = |parts: &[Part]| parts.iter().any(|p| !p.generator.sculpts().is_empty());
+    let (robust, rough_others) = (sculpted(parts), sculpted(&parts[1..]));
+    let boolean = |a: &TriangleMesh, b: &TriangleMesh, op| geo::boolean(a, b, op, robust);
+    let build = |part: &Part| {
         build_mesh(&part.generator)
             .map(|mesh| placed(mesh, &part.transform))
-            .map_err(|e| AppError::Invalid(format!("'{}': {e}", part.name)))
-    });
-    // 조각한 표면은 스스로 겹친 곳이 있을 수 있어 느리지만 튼튼한 방식으로 계산한다.
-    let robust = parts.iter().any(|p| !p.generator.sculpts().is_empty());
-    let boolean = |a: &TriangleMesh, b: &TriangleMesh, op| geo::boolean(a, b, op, robust);
-    let base = meshes.next().expect("파트 수는 검사를 마쳤다")?;
-    let mut others = meshes.next().expect("파트 수는 검사를 마쳤다")?;
-    for mesh in meshes {
-        others = boolean(&others, &mesh?, BooleanOp::Union)?;
+            .map_err(|e| named(part, e))
+    };
+    let mut base = build(&parts[0])?;
+    let mut spouts = Vec::new();
+    let mut others: Option<TriangleMesh> = None;
+    for part in &parts[1..] {
+        let spout = match operation {
+            BooleanOperation::Union => spout(part).map_err(|e| named(part, e.into()))?,
+            BooleanOperation::Difference => None,
+        };
+        // 물대는 속을 채운 채로 붙인 뒤, 몸통 벽까지 한꺼번에 물길을 낸다.
+        let mesh = match &spout {
+            Some((spout, strainer)) => {
+                let crossing = crossing(&base, part, spout);
+                let solid = placed(spout.solid(crossing.back), &part.transform);
+                spouts.push((part, spout.clone(), *strainer, crossing));
+                solid
+            }
+            None => build(part)?,
+        };
+        others = Some(match others {
+            Some(all) => geo::boolean(&all, &mesh, BooleanOp::Union, rough_others)?,
+            None => mesh,
+        });
     }
+    let mut others = others.expect("파트 수는 검사를 마쳤다");
 
     let mesh = match operation {
         BooleanOperation::Union => {
@@ -66,6 +87,22 @@ fn compute(
                         "붙일 파트가 모두 기물 안쪽에 있어 잘려 나갑니다. 바깥으로 옮겨 주세요",
                     );
                 }
+            }
+            for (part, spout, strainer, crossing) in &spouts {
+                let Crossing { back, front } = *crossing;
+                let channel = placed(spout.channel(back + 1.0), &part.transform);
+                others = boolean(&others, &channel, BooleanOp::Difference)?;
+                // 거름망이 있으면 몸통 벽은 남기고 작은 구멍만 낸다.
+                let cut = match strainer {
+                    Some(hole) => {
+                        let holes = spout
+                            .strainer(*hole, back + 1.0, front)
+                            .map_err(|e| named(part, e.into()))?;
+                        placed(holes, &part.transform)
+                    }
+                    None => channel,
+                };
+                base = boolean(&base, &cut, BooleanOp::Difference)?;
             }
             boolean(&base, &others, BooleanOp::Union)?
         }
@@ -114,6 +151,57 @@ fn outside(
     Ok(kept)
 }
 
+fn spout(part: &Part) -> Result<Option<(Spout, Option<f64>)>, GeometryError> {
+    let Generator::Spout {
+        path,
+        base_mm,
+        tip_mm,
+        wall_mm,
+        strainer_mm,
+    } = &part.generator
+    else {
+        return Ok(None);
+    };
+    Ok(Some((
+        geo::spout(path, *base_mm, *tip_mm, *wall_mm)?,
+        *strainer_mm,
+    )))
+}
+
+/// 물대가 몸통 벽을 지나는 구간. 뿌리에서 안쪽과 바깥쪽으로 잰 거리다.
+struct Crossing {
+    back: f64,
+    front: f64,
+}
+
+/// 휜 벽을 비스듬히 만나므로 뿌리 둘레를 모두 재서 벽을 완전히 지나는 거리를 구한다.
+fn crossing(base: &TriangleMesh, part: &Part, spout: &Spout) -> Crossing {
+    const MARGIN_MM: f64 = 0.5;
+    let probe = Probe::new(base);
+    let (points, inward) = spout.root();
+    let origin = part.transform.apply([0.0; 3]);
+    let tip = part.transform.apply(inward);
+    let inward = [0, 1, 2].map(|k| tip[k] - origin[k]);
+    // 뿌리가 이미 기물 안으로 들어와 있어도 되도록 바깥으로 물러난 곳에서 잰다.
+    let outside = spout.root_diameter();
+    let (mut back, mut front) = (0.0_f64, 0.0_f64);
+    for p in points {
+        let p = part.transform.apply(p);
+        let from = [0, 1, 2].map(|k| p[k] - inward[k] * outside);
+        // 벽을 비껴 건너편에 닿는 광선은 뺀다.
+        if let Some(exit) = probe.exit(from, inward, 3.0 * outside) {
+            back = back.max(exit - outside);
+            if let Some((enter, _)) = probe.first(from, inward) {
+                front = front.max(outside - enter);
+            }
+        }
+    }
+    Crossing {
+        back: back + MARGIN_MM,
+        front: front + MARGIN_MM,
+    }
+}
+
 fn placed(mut mesh: TriangleMesh, transform: &Transform) -> TriangleMesh {
     if *transform != Transform::IDENTITY {
         for p in &mut mesh.positions {
@@ -157,6 +245,15 @@ fn cavity(generator: &Generator) -> Result<Option<TriangleMesh>, AppError> {
             base_mm,
             smoothed,
         } => Some(geo::coil_vessel(path, coil_mm, base_mm, smoothed)?.cavity(RADIAL_SEGMENTS)?),
+        Generator::Bowl {
+            diameter_mm,
+            height_mm,
+            foot_mm,
+            wall_mm,
+        } => {
+            let bowl = geo::bowl(diameter_mm, height_mm, foot_mm, wall_mm)?;
+            Some(bowl.cavity(RADIAL_SEGMENTS)?)
+        }
         Generator::Boolean { ref parts, .. } => {
             cavity(&parts[0].generator)?.map(|space| placed(space, &parts[0].transform))
         }

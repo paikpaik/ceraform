@@ -10,9 +10,26 @@ export type Generator =
   | { type: "cylinder"; diameterMm: number; heightMm: number; wallMm: number | null }
   | { type: "sweep"; path: Point[]; widthMm: number; thicknessMm: number }
   | { type: "coil"; path: Point[]; coilMm: number; baseMm: number; smoothed: boolean }
+  | { type: "bowl"; diameterMm: number; heightMm: number; footMm: number; wallMm: number }
+  /** 지름은 바깥에서 잰 값. strainerMm은 거름망 구멍 지름이며 없으면 통째로 뚫는다. */
+  | { type: "spout"; path: Point[]; baseMm: number; tipMm: number; wallMm: number; strainerMm: number | null }
+  | {
+      type: "lid";
+      opening: Opening;
+      overhangMm: number;
+      thicknessMm: number;
+      flangeMm: number;
+      clearanceMm: number;
+      knobMm: number | null;
+    }
   | { type: "boolean"; operation: BooleanOperation; trimInside: boolean; parts: Part[] }
   /** mesh는 Rust가 가진 메시의 ID. source는 조각 전의 형상이다. */
   | { type: "sculpted"; source: Generator; mesh: string };
+
+/** 뚜껑을 끼울 입구의 안쪽 크기. */
+export type Opening =
+  | { type: "round"; diameterMm: number }
+  | { type: "rectangle"; widthMm: number; depthMm: number };
 
 export type BooleanOperation = "union" | "difference";
 
@@ -63,6 +80,10 @@ export type Edit =
   | { type: "joinObjects"; ids: string[]; operation: BooleanOperation }
   | { type: "separateObject"; id: string }
   | { type: "prepareSculpt"; id: string; detailMm: number }
+  /** 자리는 객체 자신의 축 기준이다. */
+  | { type: "pierceObject"; id: string; point: Vec3; normal: Vec3; diameterMm: number; repeat: number }
+  /** lid가 null이면 새 뚜껑을 만든다. */
+  | { type: "fitLid"; vessel: string; lid: string | null }
   | { type: "setClay"; clay: Clay }
   | { type: "renameProject"; name: string };
 
@@ -83,6 +104,8 @@ export interface Inspection {
   clayVolumeCm3: number;
   clayMassG: number;
   capacityMl: number | null;
+  /** 입구보다 낮은 곳에서 넘치면 바닥에서 잰 그 높이. */
+  spillsAtMm: number | null;
   coils: { diameterMm: number; lengthsMm: number[] } | null;
   /** 사방이 막힌 빈 공간의 수. */
   trappedVoids: number;

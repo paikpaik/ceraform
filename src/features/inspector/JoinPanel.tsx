@@ -1,15 +1,16 @@
 import { useState } from "react";
 import type { BooleanOperation, SceneObject } from "../../bridge/model";
-import { isVessel } from "../objects/presets";
+import { isLid, isVessel } from "../objects/presets";
 
 interface JoinPanelProps {
   objects: SceneObject[];
   /** 첫 ID가 기준 파트다. */
   onJoin(ids: string[], operation: BooleanOperation): void;
+  onFitLid(vessel: string, lid: string): void;
 }
 
 /** 여러 파트를 골랐을 때의 합치기와 빼기. */
-export function JoinPanel({ objects, onJoin }: JoinPanelProps) {
+export function JoinPanel({ objects, onJoin, onFitLid }: JoinPanelProps) {
   const [chosen, setChosen] = useState<string | null>(null);
   // 손잡이나 뚜껑은 기물에 붙이는 쪽이므로 속이 빈 기물을 먼저 기준으로 삼는다.
   const base =
@@ -21,9 +22,19 @@ export function JoinPanel({ objects, onJoin }: JoinPanelProps) {
   const join = (operation: BooleanOperation) =>
     onJoin([base.id, ...others.map((object) => object.id)], operation);
 
+  const lid = objects.length === 2 && objects.find((object) => isLid(object.generator));
+  const vessel = lid && objects.find((object) => object !== lid && isVessel(object.generator));
+
   return (
     <section>
       <h2>파트 {objects.length}개 선택</h2>
+      {lid && vessel && (
+        <div className="sculpt">
+          <button className="wide" onClick={() => onFitLid(vessel.id, lid.id)}>
+            뚜껑 크기를 입구에 다시 맞추기
+          </button>
+        </div>
+      )}
       <label className="field">
         <span>기준 파트</span>
         <select value={base.id} onChange={(event) => setChosen(event.target.value)}>

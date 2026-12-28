@@ -1,3 +1,5 @@
+use crate::lid::fit_lid;
+use crate::pierce::{pierce, Spot};
 use crate::sculpt::{check, new_id, to_sculpted};
 use crate::{build_mesh, AppError};
 use ceramic_domain::{
@@ -48,6 +50,20 @@ pub enum Edit {
         id: String,
         detail_mm: f64,
     },
+    /// 표면의 한 점에서 벽 한 겹을 뚫는다. 자리는 객체 자신의 축 기준이다.
+    PierceObject {
+        id: String,
+        point: [f64; 3],
+        normal: [f64; 3],
+        diameter_mm: f64,
+        /// Y축 둘레로 되풀이할 횟수
+        repeat: u32,
+    },
+    /// 기물의 입구에 맞는 뚜껑을 만든다. `lid`를 주면 새로 만드는 대신 그 뚜껑을 다시 맞춘다.
+    FitLid {
+        vessel: String,
+        lid: Option<String>,
+    },
     SetClay {
         clay: Clay,
     },
@@ -94,7 +110,7 @@ impl Document {
 
     /// 파일에서 읽은 프로젝트를 검사한 뒤 연다.
     pub fn open(mut project: Project, path: PathBuf) -> Result<Self, AppError> {
-        if project.schema_version == 1 {
+        if (1..SCHEMA_VERSION).contains(&project.schema_version) {
             project.schema_version = SCHEMA_VERSION;
         }
         validate_project(&project)?;
@@ -288,6 +304,44 @@ fn edit_project(project: &mut Project, edit: Edit) -> Result<Option<String>, App
             let index = index_of(project, &id)?;
             let generator = project.objects[index].generator.clone();
             project.objects[index].generator = to_sculpted(generator, detail_mm)?;
+        }
+        Edit::PierceObject {
+            id,
+            point,
+            normal,
+            diameter_mm,
+            repeat,
+        } => {
+            let index = index_of(project, &id)?;
+            let mut object = project.objects[index].clone();
+            let spot = Spot { point, normal };
+            object.generator = pierce(&object.name, object.generator, spot, diameter_mm, repeat)?;
+            validate_object(&object)?;
+            project.objects[index] = object;
+        }
+        Edit::FitLid { vessel, lid } => {
+            let index = index_of(project, &vessel)?;
+            let vessel = &project.objects[index];
+            let Some(lid) = lid else {
+                let (generator, seat) = fit_lid(&vessel.generator, None)?;
+                let object = SceneObject {
+                    id: Uuid::new_v4().to_string(),
+                    name: unique_name(project, "뚜껑"),
+                    transform: vessel.transform.compose(&seat),
+                    generator,
+                };
+                return insert(project, index + 1, object).map(Some);
+            };
+            let old = &project.objects[index_of(project, &lid)?];
+            let (generator, seat) = fit_lid(&vessel.generator, Some(&old.generator))?;
+            let object = SceneObject {
+                transform: vessel.transform.compose(&seat),
+                generator,
+                ..old.clone()
+            };
+            validate_object(&object)?;
+            let at = index_of(project, &lid)?;
+            project.objects[at] = object;
         }
         Edit::SetClay { clay } => {
             clay.validate()?;

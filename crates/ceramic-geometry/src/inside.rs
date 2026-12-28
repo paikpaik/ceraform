@@ -17,13 +17,22 @@ struct Gap {
     level: f64,
 }
 
-/// 똑바로 세워 가득 채웠을 때 담기는 물의 부피(mm³).
+/// 가득 채운 물.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Water {
+    /// mm³
+    pub volume: f64,
+    /// 가장 깊은 곳의 수면 높이. 여기서부터 넘친다.
+    pub level: f64,
+}
+
+/// 똑바로 세워 가득 채웠을 때 담기는 물.
 ///
 /// 위에서 본 격자마다 흙이 없는 구간을 정확히 구하고, 밖에서부터 가장 낮은 길을 찾아 들어온다.
 /// 그래서 입구가 고르지 않거나 벽에 구멍이나 물대가 있으면 그 높이까지만 센다.
-pub fn water_volume(mesh: &TriangleMesh) -> f64 {
+pub fn water(mesh: &TriangleMesh) -> Water {
     let Some((lo, hi)) = mesh.bounds() else {
-        return 0.0;
+        return Water::default();
     };
     let widest = (hi[0] - lo[0]).max(hi[2] - lo[2]);
     let cell = (widest / 320.0).max(0.25);
@@ -76,13 +85,20 @@ pub fn water_volume(mesh: &TriangleMesh) -> f64 {
             }
         }
     }
-    let depth: f64 = all
+    let mut water = Water::default();
+    let mut deepest = 0.0;
+    let filled = all
         .iter()
         // 밖에서 닿지 못한 구간은 갇힌 빈 공간이라 물을 부을 수 없다.
         .filter(|gap| gap.level.is_finite() && gap.lo.is_finite())
-        .map(|gap| gap.level.min(gap.hi) - gap.lo)
-        .sum();
-    depth * cell * cell
+        .map(|gap| (gap.level, gap.level.min(gap.hi) - gap.lo));
+    for (level, depth) in filled {
+        water.volume += depth * cell * cell;
+        if depth > deepest {
+            (deepest, water.level) = (depth, level);
+        }
+    }
+    water
 }
 
 /// 낮은 높이부터 꺼내는 순서.
@@ -209,25 +225,29 @@ mod tests {
     fn water_fills_to_the_lowest_opening() {
         let vessel = cup(40.0, 90.0, 4.0, 256).unwrap();
         let full = PI * 36.0 * 36.0 * 86.0;
-        assert!((water_volume(&vessel) / full - 1.0).abs() < 0.003);
+        assert!((water(&vessel).volume / full - 1.0).abs() < 0.003);
 
         // 높이 50mm 벽에 지름 10mm 구멍을 뚫으면 구멍 아래쪽(45mm)까지만 찬다.
         let mut drill = tube(&[[20.0, 50.0], [60.0, 50.0]], 5.0, 64).unwrap();
         let side = boolean(&vessel, &drill, BooleanOp::Difference, false).unwrap();
-        let ratio = water_volume(&side) / (PI * 36.0 * 36.0 * 41.0);
+        let ratio = water(&side).volume / (PI * 36.0 * 36.0 * 41.0);
         assert!((ratio - 1.0).abs() < 0.005, "{ratio}");
+        assert!((water(&side).level - 45.0).abs() < 0.1);
 
         drill = cylinder(3.0, 20.0, 32, 1).unwrap();
         drill.positions.iter_mut().for_each(|p| p[1] -= 5.0);
         let drained = boolean(&vessel, &drill, BooleanOp::Difference, false).unwrap();
-        assert!(water_volume(&drained) < 1.0);
+        assert!(water(&drained).volume < 1.0);
     }
 
     #[test]
     fn water_is_exact_for_boxes_and_zero_for_solids() {
         let vessel = open_box(120.0, 80.0, 60.0, 5.0).unwrap();
-        let ratio = water_volume(&vessel) / (110.0 * 70.0 * 55.0);
+        let ratio = water(&vessel).volume / (110.0 * 70.0 * 55.0);
         assert!((ratio - 1.0).abs() < 0.01, "{ratio}");
-        assert_eq!(water_volume(&cylinder(30.0, 20.0, 64, 1).unwrap()), 0.0);
+        assert_eq!(
+            water(&cylinder(30.0, 20.0, 64, 1).unwrap()),
+            Water::default()
+        );
     }
 }

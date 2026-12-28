@@ -3,14 +3,21 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
 import * as api from "../../bridge/commands";
 import type { MeshData, MovedVertices } from "../../bridge/mesh";
-import type { Brush, Ray, SceneObject, Transform } from "../../bridge/model";
+import type { Brush, Ray, SceneObject, Transform, Vec3 } from "../../bridge/model";
 
 export type GizmoMode = "translate" | "rotate";
+
+export interface PierceTarget {
+  id: string;
+  radiusMm: number;
+}
 
 export interface SceneEvents {
   /** additive면 기존 선택에 더하거나 뺀다. */
   onSelect(id: string | null, additive: boolean): void;
   onTransform(id: string, transform: Transform): void;
+  /** 구멍 도구로 표면을 눌렀다. 자리는 객체 자신의 축 기준이다. */
+  onPierce(id: string, point: Vec3, normal: Vec3): void;
   /** 형상이 문서와 맞아 새 획을 시작해도 되는지. */
   canSculpt(id: string): boolean;
   /** 손을 뗐을 때 한 번 호출한다. */
@@ -25,6 +32,8 @@ export interface ViewportScene {
   setGizmo(mode: GizmoMode): void;
   /** 조각할 객체와 브러시. 조각하지 않으면 null. */
   setSculpt(target: { id: string; brush: Brush } | null): void;
+  /** 누르면 구멍을 낼 객체. 구멍 도구를 쓰지 않으면 null. */
+  setPierce(target: PierceTarget | null): void;
   fit(): void;
   /** 현재 장면을 즉시 그리고 GPU 작업이 끝날 때까지 기다린다. */
   renderAndFinish(): void;
@@ -237,6 +246,26 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
   container.addEventListener("pointerup", onSculptUp);
   container.addEventListener("pointercancel", onSculptUp);
 
+  let pierce: PierceTarget | null = null;
+  const surfaceAt = (id: string, event: PointerEvent) => {
+    const mesh = meshes.get(id);
+    const hit = mesh && aim(event).intersectObject(mesh, false)[0];
+    return mesh && hit?.face ? { mesh, point: hit.point, normal: hit.face.normal } : null;
+  };
+  const onPierceMove = (event: PointerEvent) => {
+    if (!pierce || event.buttons !== 0) return;
+    const at = surfaceAt(pierce.id, event);
+    ring.visible = at !== null;
+    if (at) {
+      ring.position.copy(at.point);
+      const normal = at.normal.clone().transformDirection(at.mesh.matrixWorld);
+      ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+      ring.scale.setScalar(pierce.radiusMm);
+    }
+    requestRender();
+  };
+  container.addEventListener("pointermove", onPierceMove);
+
   // 클릭으로 선택. 카메라를 돌리거나 기즈모를 잡은 경우는 제외한다.
   let pressed: { x: number; y: number } | null = null;
   const onPointerDown = (event: PointerEvent) => {
@@ -247,6 +276,11 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
     const moved = Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y);
     pressed = null;
     if (moved > CLICK_TOLERANCE_PX) return;
+    if (pierce) {
+      const at = surfaceAt(pierce.id, event);
+      if (at) events.onPierce(pierce.id, at.mesh.worldToLocal(at.point.clone()).toArray(), at.normal.toArray());
+      return;
+    }
     events.onSelect(
       aim(event).intersectObjects(parts.children, false)[0]?.object.name ?? null,
       event.shiftKey || event.metaKey || event.ctrlKey,
@@ -292,7 +326,7 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
       }
       // 여러 개를 고른 동안에는 옮기지 않는다.
       const selected = selectedIds.length === 1 ? meshes.get(selectedIds[0]) : undefined;
-      if (!selected || sculpt) gizmo.detach();
+      if (!selected || sculpt || pierce) gizmo.detach();
       else if (gizmo.object !== selected) gizmo.attach(selected);
       requestRender();
     },
@@ -317,6 +351,12 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
       } else ring.visible = false;
       requestRender();
     },
+    setPierce(target) {
+      pierce = target;
+      if (target) gizmo.detach();
+      else if (!sculpt) ring.visible = false;
+      requestRender();
+    },
     setGizmo(mode) {
       gizmo.setMode(mode);
     },
@@ -333,6 +373,7 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
       renderer.domElement.removeEventListener("pointerup", onPointerUp);
       container.removeEventListener("pointerdown", onSculptDown, { capture: true });
       container.removeEventListener("pointermove", onSculptMove);
+      container.removeEventListener("pointermove", onPierceMove);
       container.removeEventListener("pointerup", onSculptUp);
       container.removeEventListener("pointercancel", onSculptUp);
       sculpt = null;

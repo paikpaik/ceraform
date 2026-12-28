@@ -2,7 +2,9 @@
 
 mod document;
 mod join;
+mod lid;
 mod model;
+mod pierce;
 mod sculpt;
 
 pub use document::{Document, DocumentView, Edit};
