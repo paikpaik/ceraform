@@ -1,7 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../bridge/commands";
-import type { Basis, Generator, Part, Point, SceneObject, TemplateFormat, TemplateOptions } from "../bridge/model";
+import type { Basis, Brush, Generator, Part, Point, SceneObject, TemplateFormat, TemplateOptions } from "../bridge/model";
 import { TextField } from "../components/TextField";
 import { ClayPanel } from "../features/inspector/ClayPanel";
 import { JoinPanel } from "../features/inspector/JoinPanel";
@@ -11,8 +11,10 @@ import { PlacementFields } from "../features/inspector/PlacementFields";
 import { TemplatePanel } from "../features/template/TemplatePanel";
 import { ShapeFields } from "../features/inspector/ShapeFields";
 import { ObjectPanel } from "../features/objects/ObjectPanel";
-import { createShape, type ShapeKind } from "../features/objects/presets";
+import { createShape, isSculpted, type ShapeKind } from "../features/objects/presets";
 import { ProfileEditor } from "../features/profile/ProfileEditor";
+import { DEFAULT_BRUSH, SculptPanel, SculptStart } from "../features/sculpt/SculptPanel";
+import { ShapeCheck } from "../features/sculpt/ShapeCheck";
 import { Viewport } from "../features/viewport/Viewport";
 import { Toolbar } from "./Toolbar";
 import { useDocument } from "./useDocument";
@@ -25,10 +27,12 @@ const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && target.closest("input, select, textarea") !== null;
 
 export function App() {
-  const { document: doc, error, setError, run, edit, load } = useDocument();
+  const { document: doc, error, setError, run, edit, endStroke, load } = useDocument();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   // 합친 객체 안에서 고치고 있는 파트
   const [partIndex, setPartIndex] = useState<number | null>(null);
+  const [brush, setBrush] = useState<Brush>(DEFAULT_BRUSH);
+  const [sculptOn, setSculptOn] = useState(false);
   const [preview, setPreview] = useState<{ id: string; generator: Generator } | null>(null);
   const [shapeError, setShapeError] = useState<string | null>(null);
   const [template, setTemplate] = useState<TemplateOptions>({
@@ -44,6 +48,9 @@ export function App() {
   const selected = chosen.length === 1 ? chosen[0] : null;
   const joined = selected?.generator.type === "boolean" ? selected.generator : null;
   const part = joined && partIndex !== null ? (joined.parts[partIndex] ?? null) : null;
+  const sculpted = selected?.generator.type === "sculpted" ? selected.generator : null;
+  const sculptId = sculpted && sculptOn ? selected!.id : null;
+  const sculpt = useMemo(() => (sculptId ? { id: sculptId, brush } : null), [sculptId, brush]);
   /** 속성 패널과 도면 편집기가 다루는 대상. */
   const target: Part | null = part ?? selected;
   const shown = useMemo(
@@ -107,6 +114,9 @@ export function App() {
     if (!selected) return;
     void replace(part ? { ...selected, generator: shapeWith(next)! } : { ...selected, ...next });
   };
+  const prepareSculpt = async (id: string, detailMm: number) => {
+    if ((await edit({ type: "prepareSculpt", id, detailMm })) !== undefined) setSculptOn(true);
+  };
   const remove = useCallback((id: string) => void edit({ type: "deleteObject", id }), [edit]);
 
   const removeSelected = useRef<() => void>(() => {});
@@ -115,6 +125,10 @@ export function App() {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.key === "Delete" || event.key === "Backspace") && !isTyping(event.target)) {
         removeSelected.current();
+      }
+      if ((event.key === "[" || event.key === "]") && !isTyping(event.target)) {
+        const k = event.key === "]" ? 1.15 : 1 / 1.15;
+        setBrush((b) => ({ ...b, radiusMm: Math.round(Math.min(500, Math.max(0.5, b.radiusMm * k)) * 10) / 10 }));
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -179,6 +193,9 @@ export function App() {
             const object = objects.find((o) => o.id === id);
             if (object) void replace({ ...object, transform });
           }}
+          sculpt={sculpt}
+          onStrokeEnd={endStroke}
+          onError={setError}
           onShapeError={setShapeError}
         />
         {selected && profile && (
@@ -209,6 +226,16 @@ export function App() {
                 onSeparate={() => void select(edit({ type: "separateObject", id: selected.id }))}
               />
             )}
+            {sculpted && (
+              <SculptPanel
+                active={sculptOn}
+                brush={brush}
+                onToggle={setSculptOn}
+                onBrush={setBrush}
+                onRefine={(detailMm) => void prepareSculpt(selected.id, detailMm)}
+                onReset={() => void replace({ ...selected, generator: sculpted.source })}
+              />
+            )}
             <TextField label="이름" value={target.name} onCommit={(name) => commit({ name })} />
             <ShapeFields
               generator={target.generator}
@@ -224,7 +251,9 @@ export function App() {
             )}
             <h2>치수 확인</h2>
             <Measurements id={selected.id} revision={doc.revision} />
-            {!joined && (
+            {isSculpted(selected.generator) && <ShapeCheck id={selected.id} revision={doc.revision} minWallMm={brush.minWallMm} />}
+            {!sculpted && <SculptStart onStart={(detailMm) => void prepareSculpt(selected.id, detailMm)} />}
+            {!joined && !sculpted && (
               <TemplatePanel
                 id={selected.id}
                 revision={doc.revision}

@@ -3,11 +3,14 @@
 mod document;
 mod join;
 mod model;
+mod sculpt;
 
 pub use document::{Document, DocumentView, Edit};
 pub use model::{
     build_mesh, export_mesh, inspect, unfold, Basis, CoilPlan, Inspection, SeamChoice, Size,
 };
+
+pub use sculpt::{check_shape, sculptor, ShapeCheck};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum AppError {

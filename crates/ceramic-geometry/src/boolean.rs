@@ -1,3 +1,4 @@
+use crate::mesh::{cross, dot, sub};
 use crate::{GeometryError, TriangleMesh};
 use manifold_rust::manifold::Manifold;
 use manifold_rust::types::{BooleanEngine, Error, MeshGL64, OpType};
@@ -10,10 +11,13 @@ pub enum BooleanOp {
 }
 
 /// 닫힌 두 솔리드를 합치거나 뺀다. 남는 부분이 없으면 빈 메시를 돌려준다.
+///
+/// `robust`이면 스스로 겹친 표면이 있는지 살펴 알맞은 방식을 고른다. 몇 배 느리다.
 pub fn boolean(
     a: &TriangleMesh,
     b: &TriangleMesh,
     op: BooleanOp,
+    robust: bool,
 ) -> Result<TriangleMesh, GeometryError> {
     // 외부 라이브러리의 예외적인 중단이 편집 중인 문서까지 멈추지 않게 한다.
     catch_unwind(AssertUnwindSafe(|| {
@@ -21,7 +25,12 @@ pub fn boolean(
             BooleanOp::Union => OpType::Add,
             BooleanOp::Difference => OpType::Subtract,
         };
-        let out = to_manifold(a)?.boolean_with_engine(&to_manifold(b)?, op, BooleanEngine::Exact);
+        let engine = if robust {
+            BooleanEngine::Auto
+        } else {
+            BooleanEngine::Exact
+        };
+        let out = to_manifold(a)?.boolean_with_engine(&to_manifold(b)?, op, engine);
         checked(&out)?;
         Ok(from_manifold(&out))
     }))
@@ -37,6 +46,49 @@ pub fn tidy(mesh: &TriangleMesh) -> Result<TriangleMesh, GeometryError> {
         let out = to_manifold(mesh)?.simplify(TOLERANCE_MM);
         checked(&out)?;
         Ok(from_manifold(&out))
+    }))
+    .unwrap_or(Err(GeometryError::BooleanFailed))
+}
+
+/// 조각 메시가 가질 수 있는 최대 삼각형 수.
+pub const MAX_SCULPT_TRIANGLES: usize = 400_000;
+
+/// 모양은 그대로 두고 모든 변이 `length`보다 길지 않게 나눈다.
+pub fn refine(mesh: &TriangleMesh, length: f64) -> Result<TriangleMesh, GeometryError> {
+    crate::positive(length, "세분화 간격")?;
+    // 만들기 전에 넓이로 어림해 메모리를 다 써 버리지 않게 한다.
+    let area: f64 = mesh
+        .indices
+        .iter()
+        .map(|t| {
+            let [a, b, c] = t.map(|i| mesh.positions[i as usize]);
+            let n = cross(sub(b, a), sub(c, a));
+            dot(n, n).sqrt() / 2.0
+        })
+        .sum();
+    let fits = |count: usize| {
+        if count <= MAX_SCULPT_TRIANGLES {
+            Ok(())
+        } else {
+            Err(GeometryError::TooDetailed)
+        }
+    };
+    fits((area / (length * length)) as usize)?;
+    let out = catch_unwind(AssertUnwindSafe(|| {
+        // 합치면서 생긴 아주 짧은 변은 조각할 때 뾰족하게 튀므로 먼저 없앤다.
+        let out = to_manifold(mesh)?.simplify(0.005).refine_to_length(length);
+        checked(&out)?;
+        Ok(from_manifold(&out))
+    }))
+    .unwrap_or(Err(GeometryError::BooleanFailed))?;
+    fits(out.indices.len())?;
+    Ok(out)
+}
+
+/// 표면이 스스로를 뚫고 지나가는 곳이 있는지 검사한다. 5만 삼각형에 약 0.3초 걸린다.
+pub fn self_intersects(mesh: &TriangleMesh) -> Result<bool, GeometryError> {
+    catch_unwind(AssertUnwindSafe(|| {
+        Ok(to_manifold(mesh)?.has_self_intersections())
     }))
     .unwrap_or(Err(GeometryError::BooleanFailed))
 }
@@ -126,10 +178,10 @@ mod tests {
     #[test]
     fn results_are_closed_and_volumes_add_up() {
         for (name, a, b, bodies) in cases() {
-            let union = boolean(&a, &b, BooleanOp::Union).unwrap();
+            let union = boolean(&a, &b, BooleanOp::Union, false).unwrap();
             assert_eq!(union.validate(), Ok(()), "{name}");
             assert_eq!(union.shell_volumes().len(), bodies, "{name}");
-            let rest = boolean(&a, &b, BooleanOp::Difference).unwrap();
+            let rest = boolean(&a, &b, BooleanOp::Difference, false).unwrap();
             if !rest.indices.is_empty() {
                 assert_eq!(rest.validate(), Ok(()), "{name}");
             }
@@ -143,7 +195,7 @@ mod tests {
     fn enclosed_space_is_a_negative_shell() {
         let hole = moved(cylinder(5.0, 5.0, 16, 1).unwrap(), [0.0, 5.0, 0.0]);
         let block = cylinder(20.0, 20.0, 32, 1).unwrap();
-        let hollow = boolean(&block, &hole, BooleanOp::Difference).unwrap();
+        let hollow = boolean(&block, &hole, BooleanOp::Difference, false).unwrap();
         let mut shells = hollow.shell_volumes();
         shells.sort_by(f64::total_cmp);
         assert_eq!(shells.len(), 2);

@@ -32,6 +32,11 @@ impl TriangleMesh {
 
     /// 이어진 표면마다의 부호 있는 체적. 양수는 떨어진 덩어리, 음수는 안에 갇힌 빈 공간이다.
     pub fn shell_volumes(&self) -> Vec<f64> {
+        self.shells().iter().map(Self::volume).collect()
+    }
+
+    /// 이어진 표면마다 따로 떼어 낸 메시.
+    pub fn shells(&self) -> Vec<Self> {
         fn root(parent: &mut [u32], mut v: u32) -> u32 {
             while parent[v as usize] != v {
                 parent[v as usize] = parent[parent[v as usize] as usize];
@@ -46,12 +51,55 @@ impl TriangleMesh {
                 parent[a as usize] = b;
             }
         }
-        let mut volumes: HashMap<u32, f64> = HashMap::new();
+        let mut number: HashMap<u32, usize> = HashMap::new();
+        let mut index = vec![u32::MAX; self.positions.len()];
+        let mut shells: Vec<Self> = Vec::new();
+        for t in &self.indices {
+            let next = shells.len();
+            let n = *number.entry(root(&mut parent, t[0])).or_insert(next);
+            if n == next {
+                shells.push(Self::default());
+            }
+            let shell = &mut shells[n];
+            shell.indices.push(t.map(|v| {
+                let v = v as usize;
+                if index[v] == u32::MAX {
+                    index[v] = shell.positions.len() as u32;
+                    shell.positions.push(self.positions[v]);
+                }
+                index[v]
+            }));
+        }
+        shells
+    }
+
+    /// 겹치지 않는 다른 메시를 이어 담는다.
+    pub fn append(&mut self, other: &Self) {
+        let first = self.positions.len() as u32;
+        self.positions.extend(&other.positions);
+        self.indices
+            .extend(other.indices.iter().map(|t| t.map(|v| v + first)));
+    }
+
+    /// 모든 정점을 바깥 방향으로 옮긴 메시. 음수면 얇아진다. 벽 두께보다 충분히 작은 거리에만 쓴다.
+    pub fn offset(&self, distance: f64) -> Self {
+        let mut normals = vec![[0.0; 3]; self.positions.len()];
         for t in &self.indices {
             let [a, b, c] = t.map(|i| self.positions[i as usize]);
-            *volumes.entry(root(&mut parent, t[0])).or_default() += dot(a, cross(b, c)) / 6.0;
+            let n = cross(sub(b, a), sub(c, a));
+            for &v in t {
+                let sum = &mut normals[v as usize];
+                *sum = [0, 1, 2].map(|k| sum[k] + n[k]);
+            }
         }
-        volumes.into_values().collect()
+        let mut out = self.clone();
+        for (p, n) in out.positions.iter_mut().zip(normals) {
+            let length = dot(n, n).sqrt();
+            if length > 0.0 {
+                *p = [0, 1, 2].map(|k| p[k] + n[k] / length * distance);
+            }
+        }
+        out
     }
 
     /// 축에 나란한 경계의 최소점과 최대점. 빈 메시면 `None`.

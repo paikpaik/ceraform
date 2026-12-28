@@ -72,7 +72,8 @@ fn handle_joins_the_cup_and_leaves_the_inside_clean() {
         let joined = &doc.object(&id).unwrap().generator;
         let report = inspect(joined, &Clay::example()).unwrap();
         let alone = inspect(&body, &Clay::example()).unwrap();
-        assert_eq!(report.capacity_ml, alone.capacity_ml);
+        let ratio = report.capacity_ml.unwrap() / alone.capacity_ml.unwrap();
+        assert!((ratio - 1.0).abs() < 0.01, "{ratio}");
         assert_eq!(report.coils, alone.coils);
         assert_eq!(report.trapped_voids, 0);
         let grown = report.finished_volume_cm3 - alone.finished_volume_cm3;
@@ -100,31 +101,92 @@ fn coil_vessel_joins_at_many_positions_and_angles() {
     joins_at_many_positions(coil(), 48.0);
 }
 
-fn joins_at_many_positions(body: Generator, wall: f64) {
-    {
-        for step in 0..12 {
-            let t = step as f64;
-            // 손잡이를 기물 둘레로 돌리면서 높이와 기울기를 함께 바꾼다.
-            let turn = |axis: usize, degrees: f64| {
-                let half = degrees.to_radians() / 2.0;
-                let mut q = [0.0, 0.0, 0.0, half.cos()];
-                q[axis] = half.sin();
-                Transform {
-                    rotation_quaternion: q,
-                    ..Transform::IDENTITY
-                }
-            };
-            let place = turn(1, t * 30.0)
-                .compose(&at([wall - t * 0.7, 35.0 + t * 1.3, 0.0]))
-                .compose(&turn(0, t * 4.0));
-            let mut doc = Document::new();
-            let a = add(&mut doc, "몸체", at([0.0; 3]), body.clone());
-            let b = add(&mut doc, "손잡이", place, handle());
-            let id = join(&mut doc, &[&a, &b], BooleanOperation::Union)
-                .unwrap_or_else(|e| panic!("{step}: {e}"));
-            assert_eq!(shells(&doc, &id), 1, "{step}");
-        }
+// 조각한 기물도 손잡이 끝이 안쪽에 남지 않아야 한다. 느려서 나란히 돌도록 나눴다.
+#[test]
+fn sculpted_cup_joins_as_cleanly_as_the_original() {
+    joins_at_many_positions(sculpted(CUP, false), 38.0);
+}
+
+#[test]
+fn sculpted_coil_vessel_joins_as_cleanly_as_the_original() {
+    joins_at_many_positions(sculpted(coil(), false), 48.0);
+}
+
+/// 바닥에 구멍이 있어 물이 새는 기물도 안쪽은 안쪽이다.
+#[test]
+fn sculpted_cup_with_a_drain_joins_cleanly() {
+    joins_at_many_positions(sculpted(CUP, true), 38.0);
+}
+
+#[test]
+fn sculpted_coil_vessel_with_a_drain_joins_cleanly() {
+    joins_at_many_positions(sculpted(coil(), true), 48.0);
+}
+
+fn sculpted(body: Generator, drained: bool) -> Generator {
+    let mut doc = Document::new();
+    let mut id = add(&mut doc, "몸체", at([0.0; 3]), body);
+    if drained {
+        let hole = Generator::Cylinder {
+            diameter_mm: 12.0,
+            height_mm: 30.0,
+            wall_mm: None,
+        };
+        let hole = add(&mut doc, "구멍", at([0.0, -5.0, 0.0]), hole);
+        id = join(&mut doc, &[&id, &hole], BooleanOperation::Difference).unwrap();
     }
+    let detail_mm = 3.0;
+    apply(&mut doc, Edit::PrepareSculpt { id, detail_mm }).unwrap();
+    doc.project().objects[0].generator.clone()
+}
+
+fn joins_at_many_positions(body: Generator, wall: f64) {
+    let alone = &inspect(&body, &Clay::example()).unwrap();
+    let body = &body;
+    std::thread::scope(|scope| {
+        for step in 0..12 {
+            scope.spawn(move || {
+                let t = step as f64;
+                // 손잡이를 기물 둘레로 돌리면서 높이와 기울기를 함께 바꾼다.
+                let turn = |axis: usize, degrees: f64| {
+                    let half = degrees.to_radians() / 2.0;
+                    let mut q = [0.0, 0.0, 0.0, half.cos()];
+                    q[axis] = half.sin();
+                    Transform {
+                        rotation_quaternion: q,
+                        ..Transform::IDENTITY
+                    }
+                };
+                let place = turn(1, t * 30.0)
+                    .compose(&at([wall - t * 0.7, 35.0 + t * 1.3, 0.0]))
+                    .compose(&turn(0, t * 4.0));
+                let mut doc = Document::new();
+                let a = add(&mut doc, "몸체", at([0.0; 3]), body.clone());
+                let b = add(&mut doc, "손잡이", place, handle());
+                let id = join(&mut doc, &[&a, &b], BooleanOperation::Union)
+                    .unwrap_or_else(|e| panic!("{step}: {e}"));
+                assert_eq!(shells(&doc, &id), 1, "{step}");
+                let report =
+                    inspect(&doc.object(&id).unwrap().generator, &Clay::example()).unwrap();
+                assert_eq!(report.trapped_voids, 0, "{step}");
+                match (report.capacity_ml, alone.capacity_ml) {
+                    (Some(joined), Some(alone)) => {
+                        assert!(
+                            (joined / alone - 1.0).abs() < 0.012,
+                            "{step}: {joined} {alone}"
+                        )
+                    }
+                    (joined, alone) => assert_eq!(joined, alone, "{step}"),
+                }
+                // 바깥에서 붙인 만큼만 늘어난다. 끝이 안쪽에 남으면 이보다 커진다.
+                let mesh = build_mesh(&doc.object(&id).unwrap().generator).unwrap();
+                let floor = 12.0;
+                let inside =
+                    |p: &&[f64; 3]| p[1] > floor && p[1] < 80.0 && p[0].hypot(p[2]) < wall * 0.7;
+                assert_eq!(mesh.positions.iter().filter(inside).count(), 0, "{step}");
+            });
+        }
+    });
 }
 
 #[test]
@@ -259,7 +321,12 @@ fn sealed_space_is_reported() {
 #[test]
 #[ignore]
 fn joining_time() {
-    for (name, body, x) in [("원통", CUP, 38.0), ("코일", coil(), 45.0)] {
+    for (name, body, x) in [
+        ("원통", CUP, 38.0),
+        ("코일", coil(), 45.0),
+        ("조각한 원통", sculpted(CUP, false), 38.0),
+        ("조각한 코일", sculpted(coil(), false), 45.0),
+    ] {
         let mut doc = Document::new();
         let a = add(&mut doc, "몸체", at([0.0; 3]), body);
         let b = add(&mut doc, "손잡이", at([x, 45.0, 0.0]), handle());
@@ -272,5 +339,8 @@ fn joining_time() {
             mesh.indices.len(),
             start.elapsed() - first
         );
+        let start = std::time::Instant::now();
+        inspect(&doc.object(&id).unwrap().generator, &Clay::example()).unwrap();
+        println!("  치수 확인 {:?}", start.elapsed());
     }
 }

@@ -1,8 +1,13 @@
 //! 프로젝트 파일에 저장되는 모델. 치수는 모두 소성 후 완성 크기(mm)다.
 
+mod sculpt;
+
+pub use sculpt::SculptMesh;
+
 use serde::{Deserialize, Serialize};
 
-pub const SCHEMA_VERSION: u32 = 1;
+/// 2: 조각 메시 추가. 1과 겹치는 부분은 같은 형식이다.
+pub const SCHEMA_VERSION: u32 = 2;
 pub const MAX_DIMENSION_MM: f64 = 10_000.0;
 const MAX_POINTS: usize = 500;
 const MAX_NAME_CHARS: usize = 100;
@@ -116,6 +121,11 @@ pub enum Generator {
         /// 합칠 때 첫 파트의 안쪽 공간으로 튀어나온 다른 파트를 잘라낸다.
         trim_inside: bool,
         parts: Vec<Part>,
+    },
+    /// 손으로 빚은 메시. 조각 전의 형상을 함께 보관해 처음으로 되돌릴 수 있게 한다.
+    Sculpted {
+        source: Box<Generator>,
+        mesh: SculptMesh,
     },
 }
 
@@ -261,6 +271,21 @@ impl Transform {
 }
 
 impl Generator {
+    /// 이 형상과 안에 든 형상이 쓰는 조각 메시를 모두 모은다.
+    pub fn sculpts(&self) -> Vec<&SculptMesh> {
+        match self {
+            Self::Sculpted { source, mesh } => {
+                let mut all = source.sculpts();
+                all.push(mesh);
+                all
+            }
+            Self::Boolean { parts, .. } => {
+                parts.iter().flat_map(|p| p.generator.sculpts()).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
     /// 크기 한도를 검사한다. 형상으로 성립하는지는 기하 엔진이 판단한다.
     pub fn validate(&self) -> Result<(), Invalid> {
         self.validate_nested(0)
@@ -306,6 +331,14 @@ impl Generator {
                 base_mm,
                 ..
             } => (path, vec![*coil_mm, *base_mm]),
+            // 메시는 만들 때 검사를 마쳤다.
+            Self::Sculpted { source, .. } => {
+                ensure(
+                    depth < MAX_NESTING,
+                    "조각과 합치기를 너무 여러 번 겹쳤습니다",
+                )?;
+                return source.validate_nested(depth + 1);
+            }
             Self::Boolean { parts, .. } => {
                 ensure(
                     (2..=MAX_PARTS).contains(&parts.len()),

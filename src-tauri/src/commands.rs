@@ -3,7 +3,7 @@ use crate::state::AppState;
 use crate::transfer::encode_mesh;
 use ceramic_application::{
     build_mesh, export_mesh, inspect, unfold, Basis, Document, DocumentView, Edit, Inspection,
-    SeamChoice,
+    SeamChoice, ShapeCheck,
 };
 use ceramic_domain::{Clay, Generator};
 use ceramic_geometry::{Outline, Piece};
@@ -13,9 +13,9 @@ use std::path::{Path, PathBuf};
 use tauri::ipc::Response;
 use tauri::{AppHandle, Manager, State};
 
-type Result<T> = std::result::Result<T, String>;
+pub type Result<T> = std::result::Result<T, String>;
 
-fn text(e: impl std::fmt::Display) -> String {
+pub fn text(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
@@ -83,8 +83,8 @@ pub fn save_project(
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Applied {
-    document: DocumentView,
-    created_id: Option<String>,
+    pub document: DocumentView,
+    pub created_id: Option<String>,
 }
 
 #[tauri::command(async)]
@@ -132,6 +132,18 @@ pub fn inspect_object(state: State<AppState>, id: String) -> Result<Inspection> 
         (object.generator.clone(), document.project().clay.clone())
     };
     inspect(&generator, &clay).map_err(text)
+}
+
+/// 벽 두께와 자기교차 점검. 큰 메시는 1초 넘게 걸릴 수 있다.
+#[tauri::command(async)]
+pub fn check_shape(state: State<AppState>, id: String) -> Result<ShapeCheck> {
+    let generator = state
+        .document()
+        .object(&id)
+        .map_err(text)?
+        .generator
+        .clone();
+    ceramic_application::check_shape(&generator).map_err(text)
 }
 
 /// 객체마다 파일 하나씩 저장하고 경로를 돌려준다. 취소하면 빈 목록.

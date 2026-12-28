@@ -44,6 +44,17 @@ export function useDocument() {
     [run, accept],
   );
 
+  /** 조각 획을 문서에 남긴다. 거부되면 false. */
+  const endStroke = useCallback(
+    async () =>
+      (await run(async (revision) => {
+        const applied = await api.sculptEnd(revision);
+        if (applied) accept(applied.document);
+        return true;
+      })) ?? false,
+    [run, accept],
+  );
+
   /** 문서를 통째로 돌려주는 요청. 취소하거나 실패하면 false나 undefined. */
   const load = useCallback(
     (request: (revision: number) => Promise<DocumentView | null>) =>
@@ -55,5 +66,5 @@ export function useDocument() {
     void load(api.getDocument);
   }, [load]);
 
-  return { document, error, setError, run, edit, load };
+  return { document, error, setError, run, edit, endStroke, load };
 }

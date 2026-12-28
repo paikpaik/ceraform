@@ -1,13 +1,17 @@
 import { invoke } from "@tauri-apps/api/core";
-import { decodeMesh, type MeshData } from "./mesh";
+import { decodeMesh, decodeMoved, type MeshData, type MovedVertices } from "./mesh";
 import type {
   Basis,
+  Brush,
   Clay,
   DocumentView,
   Edit,
   Generator,
   Inspection,
   PieceSummary,
+  Ray,
+  ShapeCheck,
+  SurfaceHit,
   TemplateFormat,
   TemplateOptions,
 } from "./model";
@@ -20,8 +24,13 @@ export const openProject = () => invoke<DocumentView | null>("open_project");
 export const saveProject = (choosePath: boolean) =>
   invoke<DocumentView | null>("save_project", { choosePath });
 
+export interface Applied {
+  document: DocumentView;
+  createdId: string | null;
+}
+
 export const applyCommand = (expectedRevision: number, edit: Edit) =>
-  invoke<{ document: DocumentView; createdId: string | null }>("apply_command", {
+  invoke<Applied>("apply_command", {
     expectedRevision,
     edit,
   });
@@ -33,6 +42,21 @@ export const generateMesh = async (generator: Generator): Promise<MeshData> =>
 export const inspectObject = (id: string) => invoke<Inspection>("inspect_object", { id });
 export const exportStl = (ids: string[], basis: Basis) =>
   invoke<string[]>("export_stl", { ids, basis });
+
+export const checkShape = (id: string) => invoke<ShapeCheck>("check_shape", { id });
+
+export const sculptPick = (id: string, ray: Ray) =>
+  invoke<SurfaceHit | null>("sculpt_pick", { id, ray });
+/** 표면에 닿지 않으면 null. */
+export const sculptBegin = async (id: string, brush: Brush, ray: Ray): Promise<MovedVertices | null> => {
+  const buffer = await invoke<ArrayBuffer>("sculpt_begin", { id, brush, ray });
+  return buffer.byteLength ? decodeMoved(buffer) : null;
+};
+export const sculptExtend = async (rays: Ray[]): Promise<MovedVertices> =>
+  decodeMoved(await invoke<ArrayBuffer>("sculpt_extend", { rays }));
+/** 바뀐 것이 없으면 null. */
+export const sculptEnd = (expectedRevision: number) =>
+  invoke<Applied | null>("sculpt_end", { expectedRevision });
 
 export const listPieces = (id: string, { basis, seam }: TemplateOptions) =>
   invoke<PieceSummary[]>("list_pieces", { id, basis, seam });

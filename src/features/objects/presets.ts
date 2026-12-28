@@ -1,6 +1,6 @@
 import type { Generator, Point, SceneObject, Transform, Vec3 } from "../../bridge/model";
 
-export type ShapeKind = Exclude<Generator["type"], "boolean">;
+export type ShapeKind = Exclude<Generator["type"], "boolean" | "sculpted">;
 
 export const SHAPE_LABELS: Record<ShapeKind, string> = {
   extrusion: "평판",
@@ -21,9 +21,17 @@ function coilRadiusAt(path: Point[], coilMm: number, y: number): number {
   return a[0] + t * (b[0] - a[0]);
 }
 
-/** 합친 형상이면 기준이 되는 첫 파트의 형상. 기준 파트의 배치는 합친 객체와 같다. */
-const foundation = (generator: Generator): Generator =>
-  generator.type === "boolean" ? foundation(generator.parts[0].generator) : generator;
+/** 합치거나 조각한 형상이면 기준이 되는 처음 형상. 기준 파트의 배치는 합친 객체와 같다. */
+const foundation = (generator: Generator): Generator => {
+  if (generator.type === "boolean") return foundation(generator.parts[0].generator);
+  return generator.type === "sculpted" ? foundation(generator.source) : generator;
+};
+
+/** 손으로 조각한 부분이 들어 있는 형상인지. */
+export function isSculpted(generator: Generator): boolean {
+  if (generator.type === "boolean") return generator.parts.some((part) => isSculpted(part.generator));
+  return generator.type === "sculpted";
+}
 
 /** 속이 비어 무언가를 담을 수 있는 형상인지. */
 export function isVessel(generator: Generator): boolean {
@@ -81,6 +89,8 @@ function spanX(generator: Generator): [number, number] {
       const outer = Math.max(...generator.path.map((p) => p[0])) + generator.coilMm / 2;
       return [-outer, outer];
     }
+    case "sculpted":
+      return spanX(generator.source);
     case "boolean": {
       const spans = generator.parts.map((part) =>
         spanX(part.generator).map((x) => x + part.transform.position[0]),

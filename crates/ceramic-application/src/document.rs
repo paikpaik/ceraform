@@ -1,7 +1,8 @@
+use crate::sculpt::{check, new_id, to_sculpted};
 use crate::{build_mesh, AppError};
 use ceramic_domain::{
     validate_name, BooleanOperation, Clay, DimensionBasis, Generator, Invalid, Part, Project,
-    SceneObject, Transform, Units, SCHEMA_VERSION,
+    SceneObject, SculptMesh, Transform, Units, SCHEMA_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -13,7 +14,11 @@ const MAX_OBJECTS: usize = 1000;
 
 /// 사용자 편집 하나. 실행 취소도 이 단위로 이루어진다.
 #[derive(Debug, Clone, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum Edit {
     AddObject {
         name: String,
@@ -37,6 +42,11 @@ pub enum Edit {
     /// 합친 객체를 원본 파트로 되돌린다.
     SeparateObject {
         id: String,
+    },
+    /// 조각용 메시로 바꾼다. 이미 조각한 객체는 늘어난 곳을 더 잘게 나눈다.
+    PrepareSculpt {
+        id: String,
+        detail_mm: f64,
     },
     SetClay {
         clay: Clay,
@@ -83,7 +93,10 @@ impl Document {
     }
 
     /// 파일에서 읽은 프로젝트를 검사한 뒤 연다.
-    pub fn open(project: Project, path: PathBuf) -> Result<Self, AppError> {
+    pub fn open(mut project: Project, path: PathBuf) -> Result<Self, AppError> {
+        if project.schema_version == 1 {
+            project.schema_version = SCHEMA_VERSION;
+        }
         validate_project(&project)?;
         Ok(Self::with(project, Some(path)))
     }
@@ -154,6 +167,28 @@ impl Document {
             self.revision += 1;
         }
         Ok(created)
+    }
+
+    /// 획 하나로 옮긴 정점을 문서에 남긴다. 그 사이 객체가 바뀌었으면 거부한다.
+    pub fn commit_stroke(
+        &mut self,
+        expected_revision: u64,
+        id: &str,
+        before: &SculptMesh,
+        positions: &[[f32; 3]],
+    ) -> Result<SculptMesh, AppError> {
+        let mut object = self.object(id)?.clone();
+        let Generator::Sculpted { mesh, .. } = &mut object.generator else {
+            return Err(AppError::RevisionConflict);
+        };
+        if mesh != before {
+            return Err(AppError::RevisionConflict);
+        }
+        let next = before.moved(new_id(), positions);
+        check(&next)?;
+        *mesh = next.clone();
+        self.apply(expected_revision, Edit::ReplaceObject { object })?;
+        Ok(next)
     }
 
     pub fn undo(&mut self, expected_revision: u64) -> Result<(), AppError> {
@@ -248,6 +283,11 @@ fn edit_project(project: &mut Project, edit: Edit) -> Result<Option<String>, App
                 first.get_or_insert(id);
             }
             return Ok(first);
+        }
+        Edit::PrepareSculpt { id, detail_mm } => {
+            let index = index_of(project, &id)?;
+            let generator = project.objects[index].generator.clone();
+            project.objects[index].generator = to_sculpted(generator, detail_mm)?;
         }
         Edit::SetClay { clay } => {
             clay.validate()?;
@@ -375,7 +415,9 @@ fn validate_project(project: &Project) -> Result<(), AppError> {
         if object.id.is_empty() || !ids.insert(&object.id) {
             return Err(AppError::Invalid("객체 ID가 비었거나 중복됩니다".into()));
         }
-        validate_object(object)
+        let checked = object.generator.sculpts().into_iter().try_for_each(check);
+        checked
+            .and_then(|()| validate_object(object))
             .map_err(|e| AppError::Invalid(format!("'{}' 객체: {e}", object.name)))?;
     }
     Ok(())

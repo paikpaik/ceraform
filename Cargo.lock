@@ -343,6 +343,7 @@ dependencies = [
 name = "ceramic-io"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "ceramic-domain",
  "ceramic-geometry",
  "fontdb",

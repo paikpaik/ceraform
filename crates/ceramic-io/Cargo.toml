@@ -6,6 +6,7 @@ edition.workspace = true
 [dependencies]
 ceramic-domain = { path = "../ceramic-domain" }
 ceramic-geometry = { path = "../ceramic-geometry" }
+base64 = "0.22"
 fontdb = "0.24.0"
 krilla = { version = "0.8", default-features = false, features = ["simple-text"] }
 serde = "1"

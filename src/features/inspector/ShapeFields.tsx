@@ -20,8 +20,9 @@ export function ShapeFields({ generator, onCommit, onPreview }: ShapeFieldsProps
   );
   const g = generator;
   switch (g.type) {
-    case "boolean":
-      return null; // PartList에서 다룬다.
+    case "boolean": // PartList에서 다룬다.
+    case "sculpted": // SculptPanel에서 다룬다.
+      return null;
     case "extrusion":
       return field("두께", g.thicknessMm, (thicknessMm) => ({ ...g, thicknessMm }));
     case "sweep":

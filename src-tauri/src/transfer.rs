@@ -16,6 +16,19 @@ pub fn encode_mesh(mesh: &TriangleMesh) -> Vec<u8> {
     out
 }
 
+/// 움직인 정점만 담는다. `[개수 u32][정점 번호 u32...][위치 f32 x3...]`
+pub fn encode_moved(positions: &[[f64; 3]], moved: &[u32]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(4 + 16 * moved.len());
+    out.extend((moved.len() as u32).to_le_bytes());
+    for v in moved {
+        out.extend(v.to_le_bytes());
+    }
+    for v in moved.iter().flat_map(|&v| positions[v as usize]) {
+        out.extend((v as f32).to_le_bytes());
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
