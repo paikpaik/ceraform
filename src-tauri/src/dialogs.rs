@@ -1,9 +1,10 @@
 //! 파일 경로는 항상 여기서 사용자가 고른다. 웹 화면에는 파일 접근 권한이 없다.
 //! 창을 막지 않도록 `blocking_*`은 비동기 명령에서만 호출한다.
 
+use crate::autosave::Keeper;
 use ceramic_io::PROJECT_EXTENSION;
 use std::path::PathBuf;
-use tauri::{AppHandle, Window};
+use tauri::{AppHandle, Manager, Window};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 const UNSAVED: &str = "저장하지 않은 변경 사항이 있습니다. 계속하면 사라집니다.";
@@ -28,9 +29,17 @@ pub fn confirm_close(window: Window) {
         .buttons(discard_buttons())
         .show(move |discard| {
             if discard {
+                window.state::<Keeper>().discard();
                 let _ = window.destroy();
             }
         });
+}
+
+pub fn tell_error(app: &AppHandle, message: &str) {
+    app.dialog()
+        .message(message)
+        .kind(MessageDialogKind::Error)
+        .show(|_| {});
 }
 
 pub fn pick_project(app: &AppHandle) -> Option<PathBuf> {

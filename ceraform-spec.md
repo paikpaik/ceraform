@@ -2,7 +2,7 @@
 
 - 문서 버전: 0.2
 - 작성일: 2026-12-28
-- 상태: M2 물레 구현 완료, 다음은 M3 MVP 출시 준비 (M0 [검증 결과](docs/m0-report.md))
+- 상태: M3 MVP 마무리 중. 남은 P0는 CORE-04 직교 보기, CORE-06 측정 도구, CORE-08 OBJ 내보내기. 다음은 M4 석고 (M0 [검증 결과](docs/m0-report.md))
 - 제품명: Ceraform
 - 대상: 도예가, 공방 운영자, 도자기 디자이너
 - 플랫폼: 로컬 데스크톱 앱 (macOS 우선, Windows 확장)
@@ -523,6 +523,8 @@ pub trait GeometryGenerator {
 | save_picture | PNG 바이너리 | 저장한 파일 경로 (취소하면 없음) |
 | load_photo | 사진 픽셀 바이너리 | - |
 | trace_photo | 민감도, 찾을 영역, 잰 치수 | 물레 기물 초안, 사진 행렬, 치수, 안내 |
+| list_leftovers | - | 갑자기 꺼져서 남은 작업(이름, 객체 수, 원본, 시각) |
+| recover_leftover / delete_leftover | 남은 작업 ID | 복구한 문서 / - |
 | keep_photo / photo_image | JPEG 바이너리 / 사진 ID | 사진 ID / JPEG 바이너리 |
 | chat_ready / chat_reply | - / 요청 ID, 도구 결과 | - |
 | chat_setup / connect_claude_desktop | - | Claude Code 등록 명령, Claude Desktop 연결 여부 |
@@ -533,6 +535,10 @@ pub trait GeometryGenerator {
 - 명령과 파라미터는 JSON으로, 메시는 바이너리 버퍼로 전달한다.
 - 실패한 편집은 원본과 마지막 유효 메시를 보존한다.
 - 자동 저장은 별도 복구 파일을 사용한다. 정상 저장은 임시 파일 작성 후 교체하는 방식으로 파일 손상을 줄인다.
+- 저장하지 않은 변경이 있으면 3초마다 앱 데이터 폴더의 `recovery/<ID>.ceramic`에 남긴다. 쓰는 데 오래 걸리는 큰 파일은 그 시간의 10배를 쉰다. 저장하거나 사용자가 버리면 지운다. 실행 중인 앱은 `<ID>.lock`을 잠그고 있으므로, 잠기지 않은 복구 파일이 갑자기 꺼져서 남은 작업이다.
+- 복구한 작업은 저장하지 않은 상태로 열고 원본 경로를 이어받는다. 자동 저장한 뒤에 원본이 바뀌었으면 덮어쓰지 않도록 경로를 비운다. 실행 취소 기록은 복구하지 않는다.
+- 문서는 Rust가 가지므로 화면이 오류로 멈추면 화면만 다시 연다.
+- macOS에서 `.ceramic` 파일을 열면 앱이 그 파일을 연다. Apple Silicon과 macOS 13.3 이상을 지원한다. Intel 맥은 지원하지 않는다. Apple 서명과 공증을 받지 않으므로 내려받은 사람은 시스템 설정에서 실행을 허용해야 한다.
 - 파일 시스템 권한은 사용자 선택 경로 및 필요한 앱 데이터 영역으로 제한한다. 불러온 데이터의 크기·형식·인덱스·수치 유효성을 검사한다.
 
 ## 9. 렌더링 및 파일 출력

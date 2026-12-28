@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./app/App";
+import { Crash } from "./app/Crash";
 import "./app/styles.css";
 
 const root = document.getElementById("root")!;
@@ -12,7 +13,9 @@ if (import.meta.env.VITE_IPC_BENCH) {
 } else {
   createRoot(root).render(
     <StrictMode>
-      <App />
+      <Crash>
+        <App />
+      </Crash>
     </StrictMode>,
   );
 }

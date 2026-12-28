@@ -113,12 +113,22 @@ impl Document {
     }
 
     /// 파일에서 읽은 프로젝트를 검사한 뒤 연다.
-    pub fn open(mut project: Project, path: PathBuf) -> Result<Self, AppError> {
-        if (1..SCHEMA_VERSION).contains(&project.schema_version) {
-            project.schema_version = SCHEMA_VERSION;
-        }
-        validate_project(&project)?;
-        Ok(Self::with(project, Some(path)))
+    pub fn open(project: Project, path: PathBuf) -> Result<Self, AppError> {
+        Ok(Self::with(accept(project)?, Some(path)))
+    }
+
+    /// 자동 저장한 프로젝트를 저장하지 않은 상태로 연다. `original`은 마지막으로 저장한 내용과 그 위치.
+    pub fn recover(
+        project: Project,
+        original: Option<(Project, PathBuf)>,
+    ) -> Result<Self, AppError> {
+        let project = accept(project)?;
+        let mut document = match original {
+            Some((saved, path)) => Self::open(saved, path)?,
+            None => Self::new(),
+        };
+        document.project = project;
+        Ok(document)
     }
 
     fn with(project: Project, path: Option<PathBuf>) -> Self {
@@ -243,6 +253,15 @@ impl Default for Document {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// 앞 버전을 지금 버전으로 올리고 내용을 검사한다.
+fn accept(mut project: Project) -> Result<Project, AppError> {
+    if (1..SCHEMA_VERSION).contains(&project.schema_version) {
+        project.schema_version = SCHEMA_VERSION;
+    }
+    validate_project(&project)?;
+    Ok(project)
 }
 
 fn edit_project(project: &mut Project, edit: Edit) -> Result<Option<String>, AppError> {
