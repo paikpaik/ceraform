@@ -3,7 +3,7 @@
 use crate::model::{build_mesh, RADIAL_SEGMENTS};
 use crate::AppError;
 use ceramic_domain::{BooleanOperation, Generator, Part, Transform};
-use ceramic_geometry::{self as geo, boolean, BooleanOp, TriangleMesh};
+use ceramic_geometry::{self as geo, BooleanOp, GeometryError, TriangleMesh};
 use std::collections::VecDeque;
 use std::sync::{Mutex, PoisonError};
 
@@ -43,6 +43,9 @@ fn compute(
             .map(|mesh| placed(mesh, &part.transform))
             .map_err(|e| AppError::Invalid(format!("'{}': {e}", part.name)))
     });
+    // 조각한 표면은 스스로 겹친 곳이 있을 수 있어 느리지만 튼튼한 방식으로 계산한다.
+    let robust = parts.iter().any(|p| !p.generator.sculpts().is_empty());
+    let boolean = |a: &TriangleMesh, b: &TriangleMesh, op| geo::boolean(a, b, op, robust);
     let base = meshes.next().expect("파트 수는 검사를 마쳤다")?;
     let mut others = meshes.next().expect("파트 수는 검사를 마쳤다")?;
     for mesh in meshes {
@@ -55,11 +58,13 @@ fn compute(
                 if let Some(space) = cavity(&parts[0].generator)? {
                     let space = placed(space, &parts[0].transform);
                     others = boolean(&others, &space, BooleanOp::Difference)?;
-                    if others.indices.is_empty() {
-                        return invalid(
-                            "붙일 파트가 모두 기물 안쪽에 있어 잘려 나갑니다. 바깥으로 옮겨 주세요",
-                        );
-                    }
+                } else {
+                    others = outside(&others, &base, boolean)?;
+                }
+                if others.indices.is_empty() {
+                    return invalid(
+                        "붙일 파트가 모두 기물 안쪽에 있어 잘려 나갑니다. 바깥으로 옮겨 주세요",
+                    );
                 }
             }
             boolean(&base, &others, BooleanOp::Union)?
@@ -91,6 +96,24 @@ fn compute(
     }
 }
 
+/// 조각한 기물의 벽에 잘린 조각 가운데 벽에 둘러싸이지 않은 것만 남긴다.
+///
+/// 자른 면이 벽의 표면과 겹치면 계산이 불안정하므로, 살짝 얇은 기물로 잘라 이음 면을 벽 속에 묻는다.
+fn outside(
+    others: &TriangleMesh,
+    base: &TriangleMesh,
+    boolean: impl Fn(&TriangleMesh, &TriangleMesh, BooleanOp) -> Result<TriangleMesh, GeometryError>,
+) -> Result<TriangleMesh, AppError> {
+    const EMBED_MM: f64 = 0.2;
+    let pieces = boolean(others, &base.offset(-EMBED_MM), BooleanOp::Difference)?.shells();
+    let inside = geo::enclosed(base, &pieces);
+    let mut kept = TriangleMesh::default();
+    for (piece, _) in pieces.iter().zip(inside).filter(|(_, inside)| !inside) {
+        kept.append(piece);
+    }
+    Ok(kept)
+}
+
 fn placed(mut mesh: TriangleMesh, transform: &Transform) -> TriangleMesh {
     if *transform != Transform::IDENTITY {
         for p in &mut mesh.positions {
@@ -100,7 +123,7 @@ fn placed(mut mesh: TriangleMesh, transform: &Transform) -> TriangleMesh {
     mesh
 }
 
-/// 기물의 안쪽 공간. 벽과 닿는 면은 기물과 같은 정점을 써서 자른 자리가 안쪽 면에 정확히 맞는다.
+/// 치수로 만든 기물의 안쪽 공간. 벽과 닿는 면은 기물과 같은 정점을 써서 자른 자리가 안쪽 면에 정확히 맞는다.
 fn cavity(generator: &Generator) -> Result<Option<TriangleMesh>, AppError> {
     let raised = |mesh: TriangleMesh, y: f64| {
         let up = Transform {

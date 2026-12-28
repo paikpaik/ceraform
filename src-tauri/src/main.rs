@@ -5,6 +5,7 @@ mod bench;
 mod commands;
 mod dialogs;
 mod menu;
+mod sculpt;
 mod state;
 mod transfer;
 
@@ -38,6 +39,11 @@ fn main() {
             commands::generate_mesh,
             commands::inspect_object,
             commands::export_stl,
+            commands::check_shape,
+            sculpt::sculpt_pick,
+            sculpt::sculpt_begin,
+            sculpt::sculpt_extend,
+            sculpt::sculpt_end,
             commands::list_pieces,
             commands::export_template,
             commands::list_clays,

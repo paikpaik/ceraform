@@ -61,3 +61,7 @@ main { display: flex; flex-direction: column; min-width: 0; }
 .template li { margin-bottom: 4px; }
 .measurements details { margin-top: 4px; }
 .measurements ol { margin: 4px 0 0; padding-left: 24px; }
+
+.sculpt { margin-bottom: 12px; }
+.sculpt .grid-3 button { padding: 5px 2px; }
+.sculpt .wide { width: 100%; margin-bottom: 8px; }

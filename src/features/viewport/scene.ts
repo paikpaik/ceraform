@@ -1,8 +1,9 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
-import type { MeshData } from "../../bridge/mesh";
-import type { SceneObject, Transform } from "../../bridge/model";
+import * as api from "../../bridge/commands";
+import type { MeshData, MovedVertices } from "../../bridge/mesh";
+import type { Brush, Ray, SceneObject, Transform } from "../../bridge/model";
 
 export type GizmoMode = "translate" | "rotate";
 
@@ -10,6 +11,11 @@ export interface SceneEvents {
   /** additive면 기존 선택에 더하거나 뺀다. */
   onSelect(id: string | null, additive: boolean): void;
   onTransform(id: string, transform: Transform): void;
+  /** 형상이 문서와 맞아 새 획을 시작해도 되는지. */
+  canSculpt(id: string): boolean;
+  /** 손을 뗐을 때 한 번 호출한다. */
+  onStrokeEnd(id: string): void;
+  onSculptError(reason: unknown): void;
 }
 
 export interface ViewportScene {
@@ -17,6 +23,8 @@ export interface ViewportScene {
   sync(objects: SceneObject[], selectedIds: string[]): void;
   setGeometry(id: string, data: MeshData): void;
   setGizmo(mode: GizmoMode): void;
+  /** 조각할 객체와 브러시. 조각하지 않으면 null. */
+  setSculpt(target: { id: string; brush: Brush } | null): void;
   fit(): void;
   /** 현재 장면을 즉시 그리고 GPU 작업이 끝날 때까지 기다린다. */
   renderAndFinish(): void;
@@ -106,16 +114,23 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
     requestRender();
   };
 
-  // 클릭으로 선택. 카메라를 돌리거나 기즈모를 잡은 경우는 제외한다.
-  let pressed: { x: number; y: number } | null = null;
-  const onPointerDown = (event: PointerEvent) => {
-    pressed = event.button === 0 && !gizmo.axis ? { x: event.clientX, y: event.clientY } : null;
-  };
-  const onPointerUp = (event: PointerEvent) => {
-    if (!pressed) return;
-    const moved = Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y);
-    pressed = null;
-    if (moved > CLICK_TOLERANCE_PX) return;
+  // 조각. 커서의 광선을 Rust로 보내고 움직인 정점만 받아 화면에 반영한다.
+  let sculpt: { id: string; brush: Brush } | null = null;
+  let stroke: { rays: Ray[]; down: boolean } | null = null;
+  const ring = new THREE.LineLoop(
+    new THREE.BufferGeometry().setFromPoints(
+      Array.from({ length: 64 }, (_, i) => {
+        const a = (i / 64) * 2 * Math.PI;
+        return new THREE.Vector3(Math.cos(a), Math.sin(a), 0);
+      }),
+    ),
+    new THREE.LineBasicMaterial({ color: 0x2e2a26, depthTest: false, transparent: true, opacity: 0.8 }),
+  );
+  ring.visible = false;
+  ring.renderOrder = 1;
+  scene.add(ring);
+
+  const aim = (event: PointerEvent) => {
     const rect = renderer.domElement.getBoundingClientRect();
     const pointer = new THREE.Vector2(
       ((event.clientX - rect.left) / rect.width) * 2 - 1,
@@ -123,8 +138,117 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
     );
     const ray = new THREE.Raycaster();
     ray.setFromCamera(pointer, camera);
+    return ray;
+  };
+  const localRay = (mesh: THREE.Mesh, event: PointerEvent): Ray => {
+    mesh.updateMatrixWorld();
+    const { origin, direction } = aim(event).ray.applyMatrix4(mesh.matrixWorld.clone().invert());
+    return { origin: origin.toArray(), direction: direction.toArray() };
+  };
+  const applyMoved = (mesh: THREE.Mesh, { vertices, positions }: MovedVertices) => {
+    const attribute = mesh.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const target = attribute.array;
+    vertices.forEach((v, i) => {
+      target[v * 3] = positions[i * 3];
+      target[v * 3 + 1] = positions[i * 3 + 1];
+      target[v * 3 + 2] = positions[i * 3 + 2];
+    });
+    attribute.needsUpdate = true;
+    // 다음 클릭 판정이 옛 경계로 이루어지지 않게 한다.
+    mesh.geometry.boundingSphere = null;
+    mesh.geometry.boundingBox = null;
+    requestRender();
+  };
+  /** 획 하나를 처음부터 끝까지 순서대로 처리한다. 계산하는 동안 쌓인 광선은 한꺼번에 보낸다. */
+  const runStroke = async (mesh: THREE.Mesh, brush: Brush, current: { rays: Ray[]; down: boolean }) => {
+    const id = mesh.name;
+    try {
+      const first = await api.sculptBegin(id, brush, current.rays.shift()!);
+      if (first) applyMoved(mesh, first);
+      while (current.down || current.rays.length) {
+        const rays = current.rays.splice(0);
+        if (rays.length) applyMoved(mesh, await api.sculptExtend(rays));
+        else await new Promise((resolve) => setTimeout(resolve, 4));
+      }
+    } catch (reason) {
+      events.onSculptError(reason);
+    }
+    stroke = null;
+    orbit.enabled = true;
+    events.onStrokeEnd(id);
+  };
+
+  let hovering = false;
+  let hovered: PointerEvent | null = null;
+  const hover = async (event: PointerEvent) => {
+    hovered = event;
+    if (hovering) return;
+    hovering = true;
+    while (hovered && sculpt) {
+      const at: PointerEvent = hovered;
+      hovered = null;
+      const { id, brush } = sculpt;
+      const mesh = meshes.get(id);
+      const hit = mesh && (await api.sculptPick(id, localRay(mesh, at)).catch(() => null));
+      ring.visible = Boolean(hit) && sculpt !== null;
+      if (hit && mesh) {
+        const normal = new THREE.Vector3(...hit.normal).transformDirection(mesh.matrixWorld);
+        ring.position.copy(mesh.localToWorld(new THREE.Vector3(...hit.point)));
+        ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+        ring.scale.setScalar(brush.radiusMm);
+      }
+      requestRender();
+    }
+    hovering = false;
+  };
+  // 카메라 조작보다 먼저 받아서, 기물 위에서 시작한 끌기는 조각으로 쓴다.
+  const onSculptDown = (event: PointerEvent) => {
+    if (!sculpt || stroke || event.button !== 0 || event.target !== renderer.domElement) return;
+    const mesh = meshes.get(sculpt.id);
+    if (!mesh || !aim(event).intersectObject(mesh, false).length) return;
+    orbit.enabled = false;
+    if (!events.canSculpt(sculpt.id)) {
+      // 앞선 획을 저장하는 짧은 순간. 화면이 돌아가지 않게만 한다.
+      window.addEventListener("pointerup", () => (orbit.enabled = true), { once: true });
+      return;
+    }
+    renderer.domElement.setPointerCapture(event.pointerId);
+    stroke = { rays: [localRay(mesh, event)], down: true };
+    const { brush } = sculpt;
+    void runStroke(
+      mesh,
+      event.shiftKey
+        ? { ...brush, tool: "smooth", depthMm: brush.tool === "smooth" ? brush.depthMm : 0.6, invert: false }
+        : { ...brush, invert: brush.invert !== event.altKey },
+      stroke,
+    );
+  };
+  const onSculptMove = (event: PointerEvent) => {
+    if (!sculpt) return;
+    const mesh = meshes.get(sculpt.id);
+    if (stroke?.down && mesh) stroke.rays.push(localRay(mesh, event));
+    else if (event.buttons === 0) void hover(event);
+  };
+  const onSculptUp = () => {
+    if (stroke) stroke.down = false;
+  };
+  container.addEventListener("pointerdown", onSculptDown, { capture: true });
+  container.addEventListener("pointermove", onSculptMove);
+  container.addEventListener("pointerup", onSculptUp);
+  container.addEventListener("pointercancel", onSculptUp);
+
+  // 클릭으로 선택. 카메라를 돌리거나 기즈모를 잡은 경우는 제외한다.
+  let pressed: { x: number; y: number } | null = null;
+  const onPointerDown = (event: PointerEvent) => {
+    pressed = event.button === 0 && !gizmo.axis && !sculpt ? { x: event.clientX, y: event.clientY } : null;
+  };
+  const onPointerUp = (event: PointerEvent) => {
+    if (!pressed) return;
+    const moved = Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y);
+    pressed = null;
+    if (moved > CLICK_TOLERANCE_PX) return;
     events.onSelect(
-      ray.intersectObjects(parts.children, false)[0]?.object.name ?? null,
+      aim(event).intersectObjects(parts.children, false)[0]?.object.name ?? null,
       event.shiftKey || event.metaKey || event.ctrlKey,
     );
   };
@@ -168,7 +292,7 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
       }
       // 여러 개를 고른 동안에는 옮기지 않는다.
       const selected = selectedIds.length === 1 ? meshes.get(selectedIds[0]) : undefined;
-      if (!selected) gizmo.detach();
+      if (!selected || sculpt) gizmo.detach();
       else if (gizmo.object !== selected) gizmo.attach(selected);
       requestRender();
     },
@@ -185,6 +309,14 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
       if (wasVisible && !isVisible(bounds())) fit();
       requestRender();
     },
+    setSculpt(target) {
+      sculpt = target;
+      if (target) {
+        gizmo.detach();
+        ring.scale.setScalar(target.brush.radiusMm);
+      } else ring.visible = false;
+      requestRender();
+    },
     setGizmo(mode) {
       gizmo.setMode(mode);
     },
@@ -199,6 +331,14 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
       observer.disconnect();
       renderer.domElement.removeEventListener("pointerdown", onPointerDown);
       renderer.domElement.removeEventListener("pointerup", onPointerUp);
+      container.removeEventListener("pointerdown", onSculptDown, { capture: true });
+      container.removeEventListener("pointermove", onSculptMove);
+      container.removeEventListener("pointerup", onSculptUp);
+      container.removeEventListener("pointercancel", onSculptUp);
+      sculpt = null;
+      if (stroke) stroke.down = false;
+      ring.geometry.dispose();
+      ring.material.dispose();
       gizmo.detach();
       gizmo.dispose();
       orbit.dispose();

@@ -1,18 +1,21 @@
 //! 프로젝트, 점토 프리셋, STL 파일 입출력.
 
+mod meshes;
 mod template;
 
 pub use template::{save_template_pdf, save_template_svg, Paper, TemplateInfo};
 
 use ceramic_domain::{Clay, Project, SCHEMA_VERSION};
 use ceramic_geometry::TriangleMesh;
+use meshes::StoredMesh;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::Path;
 
 pub const PROJECT_EXTENSION: &str = "ceramic";
-const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
 
 #[derive(Debug)]
 pub enum IoError {
@@ -21,6 +24,8 @@ pub enum IoError {
     Format(serde_json::Error),
     /// 이 앱보다 새로운 버전에서 저장한 파일.
     NewerVersion(u32),
+    /// 파일에 담긴 조각 메시를 읽을 수 없음.
+    BrokenMesh,
     /// 재단 템플릿을 그리지 못한 이유.
     Template(String),
 }
@@ -29,11 +34,12 @@ impl std::fmt::Display for IoError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::File(e) => write!(f, "파일을 처리하지 못했습니다: {e}"),
-            Self::TooLarge => f.write_str("파일이 너무 큽니다 (최대 64MB)"),
+            Self::TooLarge => f.write_str("파일이 너무 큽니다 (최대 256MB)"),
             Self::Format(e) => write!(f, "파일 형식이 올바르지 않습니다: {e}"),
             Self::NewerVersion(v) => {
                 write!(f, "더 새로운 버전의 앱에서 저장한 파일입니다 (형식 {v})")
             }
+            Self::BrokenMesh => f.write_str("파일에 담긴 조각 메시가 손상되었습니다"),
             Self::Template(reason) => f.write_str(reason),
         }
     }
@@ -82,7 +88,20 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), IoError> {
 }
 
 pub fn save_project(path: &Path, project: &Project) -> Result<(), IoError> {
-    let mut bytes = serde_json::to_vec_pretty(project)?;
+    #[derive(Serialize)]
+    struct File<'a> {
+        #[serde(flatten)]
+        project: &'a Project,
+        #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+        meshes: BTreeMap<&'a str, StoredMesh>,
+    }
+    let meshes = project
+        .objects
+        .iter()
+        .flat_map(|object| object.generator.sculpts())
+        .map(|mesh| (mesh.id(), StoredMesh::from(mesh)))
+        .collect();
+    let mut bytes = serde_json::to_vec_pretty(&File { project, meshes })?;
     bytes.push(b'\n');
     write_atomic(path, &bytes)
 }
@@ -93,12 +112,20 @@ pub fn load_project(path: &Path) -> Result<Project, IoError> {
     #[serde(rename_all = "camelCase")]
     struct Header {
         schema_version: u32,
+        #[serde(default)]
+        meshes: BTreeMap<String, StoredMesh>,
     }
     let bytes = read_limited(path)?;
     let header: Header = serde_json::from_slice(&bytes)?;
     if header.schema_version > SCHEMA_VERSION {
         return Err(IoError::NewerVersion(header.schema_version));
     }
+    // 객체는 메시를 ID로 가리키므로, 객체를 읽는 동안 메시가 먼저 살아 있어야 한다.
+    let _meshes = header
+        .meshes
+        .into_iter()
+        .map(|(id, mesh)| mesh.restore(id))
+        .collect::<Result<Vec<_>, _>>()?;
     Ok(serde_json::from_slice(&bytes)?)
 }
 

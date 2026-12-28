@@ -1,4 +1,5 @@
 use crate::join::join_mesh;
+use crate::sculpt::triangles;
 use crate::AppError;
 use ceramic_domain::{BooleanOperation, Clay, Generator, SceneObject};
 use ceramic_geometry as geo;
@@ -18,6 +19,9 @@ pub fn build_mesh(generator: &Generator) -> Result<TriangleMesh, AppError> {
     } = generator
     {
         return join_mesh(*operation, *trim_inside, parts);
+    }
+    if let Generator::Sculpted { mesh, .. } = generator {
+        return Ok(triangles(mesh));
     }
     let mesh = match generator {
         Generator::Extrusion {
@@ -57,7 +61,9 @@ pub fn build_mesh(generator: &Generator) -> Result<TriangleMesh, AppError> {
             base_mm,
             smoothed,
         } => geo::coil_vessel(path, *coil_mm, *base_mm, *smoothed)?.mesh(RADIAL_SEGMENTS),
-        Generator::Boolean { .. } => unreachable!("위에서 처리했다"),
+        Generator::Boolean { .. } | Generator::Sculpted { .. } => {
+            unreachable!("위에서 처리했다")
+        }
     }?;
     mesh.validate().map_err(|defect| {
         AppError::Invalid(format!("닫힌 형상을 만들 수 없습니다 ({defect:?})"))
@@ -144,7 +150,7 @@ pub fn inspect(generator: &Generator, clay: &Clay) -> Result<Inspection, AppErro
         _ => None,
     };
     let capacity_mm3 = if trapped_voids == 0 {
-        capacity(generator)?
+        capacity(generator, &mesh)?
     } else {
         None
     };
@@ -165,16 +171,19 @@ pub fn inspect(generator: &Generator, clay: &Clay) -> Result<Inspection, AppErro
     })
 }
 
-/// 합친 형상이면 바탕이 되는 첫 파트를 끝까지 따라간다.
+/// 합치거나 조각한 형상이면 바탕이 되는 처음 형상을 끝까지 따라간다.
 fn foundation(generator: &Generator) -> &Generator {
     match generator {
         Generator::Boolean { parts, .. } => foundation(&parts[0].generator),
+        Generator::Sculpted { source, .. } => foundation(source),
         other => other,
     }
 }
 
-/// 가득 채웠을 때의 안쪽 부피(mm³). 물을 담는 공간이 온전하다고 말할 수 없으면 `None`.
-fn capacity(generator: &Generator) -> Result<Option<f64>, AppError> {
+/// 가득 채웠을 때의 안쪽 부피(mm³). `mesh`는 `generator`로 만든 형상이다.
+///
+/// 물을 담는 공간이 온전하다고 말할 수 없으면 `None`.
+fn capacity(generator: &Generator, mesh: &TriangleMesh) -> Result<Option<f64>, AppError> {
     Ok(match *generator {
         Generator::Coil {
             ref path,
@@ -193,12 +202,12 @@ fn capacity(generator: &Generator) -> Result<Option<f64>, AppError> {
             height_mm,
             wall_mm: Some(wall),
         } => Some(PI * (diameter_mm / 2.0 - wall).powi(2) * (height_mm - wall)),
-        // 안쪽을 비워 두었으므로 첫 파트의 용량이 그대로다.
-        Generator::Boolean {
-            operation: BooleanOperation::Union,
-            trim_inside: true,
-            ref parts,
-        } => capacity(&parts[0].generator)?,
+        // 합치거나 깎거나 조각하면 입구와 안쪽이 달라질 수 있어 실제 모양에서 잰다.
+        Generator::Boolean { .. } | Generator::Sculpted { .. } => {
+            // 표면의 얕은 자국에 고이는 물은 용량으로 보지 않는다.
+            const PUDDLE_MM3: f64 = 1000.0;
+            Some(geo::water_volume(mesh)).filter(|&v| v >= PUDDLE_MM3)
+        }
         _ => None,
     })
 }
@@ -228,6 +237,11 @@ fn clay_volume(generator: &Generator, mesh: &TriangleMesh) -> Result<f64, AppErr
                 // 깎아 내기 전의 덩어리가 필요하다.
                 BooleanOperation::Difference => clay[0].0,
             }
+        }
+        // 손으로 붙이거나 깎아 달라진 만큼을 처음 필요한 양에 더한다.
+        Generator::Sculpted { source, .. } => {
+            let before = build_mesh(source)?;
+            clay_volume(source, &before)? + mesh.volume() - before.volume()
         }
         _ => mesh.volume(),
     })
@@ -326,6 +340,9 @@ pub fn unfold(
         )),
         Generator::Boolean { .. } => Err(AppError::Invalid(
             "합친 형상은 분리한 뒤 파트별로 재단해 주세요".into(),
+        )),
+        Generator::Sculpted { .. } => Err(AppError::Invalid(
+            "조각한 형상은 평면으로 정확히 펼칠 수 없습니다".into(),
         )),
     }
 }

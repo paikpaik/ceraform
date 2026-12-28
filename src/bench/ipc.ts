@@ -24,7 +24,13 @@ export async function runIpcBench(root: HTMLElement) {
   let report: string;
   try {
     root.style.height = "100vh";
-    const scene = createScene(root, { onSelect() {}, onTransform() {} });
+    const scene = createScene(root, {
+      onSelect() {},
+      onTransform() {},
+      canSculpt: () => false,
+      onStrokeEnd() {},
+      onSculptError() {},
+    });
     const transform = { position: [0, 0, 0] as Vec3, rotationQuaternion: [0, 0, 0, 1] as Quaternion };
     const generator: Generator = { type: "cylinder", diameterMm: 80, heightMm: 90, wallMm: null };
     scene.sync([{ id: "bench", name: "bench", transform, generator }], []);

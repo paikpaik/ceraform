@@ -3,21 +3,26 @@
 //! 단위는 mm, 좌표계는 오른손 Y-up이며 삼각형은 바깥에서 볼 때 반시계 방향이다.
 
 mod boolean;
+mod bvh;
 mod coil;
 mod curve;
 mod extrude;
+mod inside;
 mod loft;
 mod mesh;
 mod polygon;
 mod revolve;
+mod sculpt;
 mod sweep;
 mod unfold;
 
-pub use boolean::{boolean, tidy, BooleanOp};
+pub use boolean::{boolean, refine, self_intersects, tidy, BooleanOp, MAX_SCULPT_TRIANGLES};
 pub use coil::{coil_vessel, CoilVessel};
 pub use extrude::{block, extrude, open_box};
+pub use inside::{enclosed, water_volume};
 pub use mesh::{MeshDefect, TriangleMesh};
 pub use revolve::{cup, cylinder, revolve};
+pub use sculpt::{thinnest, Brush, Hit, Ray, SculptTool, Sculptor};
 pub use sweep::{handle, tube};
 pub use unfold::{unfold_cup, unfold_open_box, Outline, Piece, Seam};
 
@@ -29,6 +34,8 @@ pub enum GeometryError {
     InvalidSegments,
     /// 닫힌 솔리드를 만들 수 없는 단면이나 경로.
     InvalidProfile(&'static str),
+    /// 세분화하면 삼각형이 한도를 넘음.
+    TooDetailed,
     /// Boolean 엔진이 결과를 만들지 못함.
     BooleanFailed,
 }
@@ -39,6 +46,7 @@ impl std::fmt::Display for GeometryError {
             Self::InvalidDimension(name) => write!(f, "치수가 올바르지 않습니다: {name}"),
             Self::InvalidSegments => write!(f, "분할 수가 허용 범위를 벗어났습니다"),
             Self::InvalidProfile(reason) => write!(f, "단면이 올바르지 않습니다: {reason}"),
+            Self::TooDetailed => write!(f, "메시가 너무 촘촘해집니다. 더 거친 간격을 골라 주세요"),
             Self::BooleanFailed => write!(
                 f,
                 "파트를 합치거나 빼는 계산에 실패했습니다. 위치를 조금 옮겨 다시 시도해 주세요"

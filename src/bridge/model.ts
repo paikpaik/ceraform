@@ -10,7 +10,9 @@ export type Generator =
   | { type: "cylinder"; diameterMm: number; heightMm: number; wallMm: number | null }
   | { type: "sweep"; path: Point[]; widthMm: number; thicknessMm: number }
   | { type: "coil"; path: Point[]; coilMm: number; baseMm: number; smoothed: boolean }
-  | { type: "boolean"; operation: BooleanOperation; trimInside: boolean; parts: Part[] };
+  | { type: "boolean"; operation: BooleanOperation; trimInside: boolean; parts: Part[] }
+  /** mesh는 Rust가 가진 메시의 ID. source는 조각 전의 형상이다. */
+  | { type: "sculpted"; source: Generator; mesh: string };
 
 export type BooleanOperation = "union" | "difference";
 
@@ -60,6 +62,7 @@ export type Edit =
   | { type: "deleteObject"; id: string }
   | { type: "joinObjects"; ids: string[]; operation: BooleanOperation }
   | { type: "separateObject"; id: string }
+  | { type: "prepareSculpt"; id: string; detailMm: number }
   | { type: "setClay"; clay: Clay }
   | { type: "renameProject"; name: string };
 
@@ -83,6 +86,35 @@ export interface Inspection {
   coils: { diameterMm: number; lengthsMm: number[] } | null;
   /** 사방이 막힌 빈 공간의 수. */
   trappedVoids: number;
+}
+
+export type SculptTool = "pinch" | "push" | "pull" | "build" | "paddle" | "smooth";
+
+export interface Brush {
+  tool: SculptTool;
+  radiusMm: number;
+  depthMm: number;
+  minWallMm: number;
+  /** 객체의 Y축 둘레로 되풀이할 횟수. */
+  repeat: number;
+  invert: boolean;
+}
+
+/** 객체 자신의 축 기준 광선. */
+export interface Ray {
+  origin: Vec3;
+  direction: Vec3;
+}
+
+export interface SurfaceHit {
+  point: Vec3;
+  normal: Vec3;
+}
+
+export interface ShapeCheck {
+  thinnestMm: number | null;
+  thinnestHeightMm: number | null;
+  selfIntersecting: boolean;
 }
 
 export interface PieceSummary {
