@@ -1,0 +1,113 @@
+use std::collections::HashMap;
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TriangleMesh {
+    pub positions: Vec<[f64; 3]>,
+    pub indices: Vec<[u32; 3]>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MeshDefect {
+    Empty,
+    NonFiniteVertex(usize),
+    IndexOutOfRange(usize),
+    DegenerateTriangle(usize),
+    /// 이웃 삼각형이 없거나, 방향이 어긋나거나, 셋 이상이 공유하는 모서리.
+    OpenOrNonManifoldEdge(u32, u32),
+    /// 닫혀 있지만 면이 안쪽을 향함.
+    InsideOut,
+}
+
+impl TriangleMesh {
+    /// 부호 있는 체적(mm³). 닫힌 메시에서만 의미가 있다.
+    pub fn volume(&self) -> f64 {
+        self.indices
+            .iter()
+            .map(|t| {
+                let [a, b, c] = t.map(|i| self.positions[i as usize]);
+                dot(a, cross(b, c)) / 6.0
+            })
+            .sum()
+    }
+
+    /// 닫힌 다양체 솔리드인지 검사한다. 자기교차는 검사하지 않는다.
+    pub fn validate(&self) -> Result<(), MeshDefect> {
+        if self.indices.is_empty() {
+            return Err(MeshDefect::Empty);
+        }
+        if let Some(i) = self
+            .positions
+            .iter()
+            .position(|p| p.iter().any(|v| !v.is_finite()))
+        {
+            return Err(MeshDefect::NonFiniteVertex(i));
+        }
+
+        let mut edges: HashMap<(u32, u32), u32> = HashMap::with_capacity(self.indices.len() * 3);
+        for (i, t) in self.indices.iter().enumerate() {
+            if t.iter().any(|&v| v as usize >= self.positions.len()) {
+                return Err(MeshDefect::IndexOutOfRange(i));
+            }
+            let [a, b, c] = t.map(|v| self.positions[v as usize]);
+            let n = cross(sub(b, a), sub(c, a));
+            if dot(n, n) == 0.0 {
+                return Err(MeshDefect::DegenerateTriangle(i));
+            }
+            for (from, to) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+                *edges.entry((from, to)).or_default() += 1;
+            }
+        }
+        for (&(from, to), &count) in &edges {
+            if count != 1 || edges.get(&(to, from)) != Some(&1) {
+                return Err(MeshDefect::OpenOrNonManifoldEdge(from, to));
+            }
+        }
+        if self.volume() <= 0.0 {
+            return Err(MeshDefect::InsideOut);
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+pub(crate) fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+pub(crate) fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cylinder;
+
+    #[test]
+    fn detects_open_and_inverted_meshes() {
+        let good = cylinder(10.0, 20.0, 16, 1).unwrap();
+        assert_eq!(good.validate(), Ok(()));
+
+        let mut open = good.clone();
+        open.indices.pop();
+        assert!(matches!(
+            open.validate(),
+            Err(MeshDefect::OpenOrNonManifoldEdge(..))
+        ));
+
+        let mut inverted = good.clone();
+        inverted.indices.iter_mut().for_each(|t| t.swap(1, 2));
+        assert_eq!(inverted.validate(), Err(MeshDefect::InsideOut));
+
+        let mut nan = good;
+        nan.positions[3][1] = f64::NAN;
+        assert_eq!(nan.validate(), Err(MeshDefect::NonFiniteVertex(3)));
+    }
+}

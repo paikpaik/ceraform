@@ -1,0 +1,10 @@
+[package]
+name = "ceramic-geometry"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+boolmesh = "0.2.3"
+manifold-rust = "0.19.10"

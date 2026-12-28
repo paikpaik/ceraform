@@ -1,0 +1,51 @@
+//! 도자기 형상 생성과 메시 검사.
+//!
+//! 단위는 mm, 좌표계는 오른손 Y-up이며 삼각형은 바깥에서 볼 때 반시계 방향이다.
+
+mod mesh;
+mod revolve;
+mod sweep;
+
+pub use mesh::{MeshDefect, TriangleMesh};
+pub use revolve::{cup, cylinder, revolve};
+pub use sweep::tube;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GeometryError {
+    /// 0 이하이거나 유한하지 않은 치수.
+    InvalidDimension(&'static str),
+    /// 원둘레 또는 단면 분할 수가 허용 범위를 벗어남.
+    InvalidSegments,
+    /// 닫힌 솔리드를 만들 수 없는 단면이나 경로.
+    InvalidProfile(&'static str),
+}
+
+impl std::fmt::Display for GeometryError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidDimension(name) => write!(f, "치수가 올바르지 않습니다: {name}"),
+            Self::InvalidSegments => write!(f, "분할 수가 허용 범위를 벗어났습니다"),
+            Self::InvalidProfile(reason) => write!(f, "단면이 올바르지 않습니다: {reason}"),
+        }
+    }
+}
+
+impl std::error::Error for GeometryError {}
+
+pub(crate) const MAX_SEGMENTS: u32 = 4096;
+
+pub(crate) fn positive(value: f64, name: &'static str) -> Result<(), GeometryError> {
+    if value.is_finite() && value > 0.0 {
+        Ok(())
+    } else {
+        Err(GeometryError::InvalidDimension(name))
+    }
+}
+
+pub(crate) fn segments(value: u32) -> Result<(), GeometryError> {
+    if (3..=MAX_SEGMENTS).contains(&value) {
+        Ok(())
+    } else {
+        Err(GeometryError::InvalidSegments)
+    }
+}

@@ -1,0 +1,15 @@
+[package]
+name = "ceramic-studio"
+version.workspace = true
+edition.workspace = true
+
+[features]
+# IPC 측정용 명령을 포함한다. 배포 빌드에는 켜지 않는다.
+ipc-bench = []
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+ceramic-geometry = { path = "../crates/ceramic-geometry" }
+tauri = { version = "2", features = [] }

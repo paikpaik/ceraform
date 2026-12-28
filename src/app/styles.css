@@ -1,0 +1,12 @@
+:root { font-family: system-ui, sans-serif; font-size: 14px; color: #2e2a26; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+.layout { display: grid; grid-template: 1fr auto / 1fr 240px; height: 100vh; }
+.viewport { min-width: 0; min-height: 0; overflow: hidden; }
+.viewport canvas { display: block; }
+.panel { padding: 16px; background: #faf8f5; border-left: 1px solid #d9d4cc; }
+.panel h1 { margin: 0 0 16px; font-size: 16px; }
+.panel label { display: grid; gap: 4px; margin-bottom: 12px; }
+.panel input { padding: 6px 8px; border: 1px solid #b8b1a6; border-radius: 4px; font: inherit; }
+.panel [role="alert"] { color: #a32a1c; }
+.status { grid-column: 1 / -1; padding: 6px 16px; background: #faf8f5; border-top: 1px solid #d9d4cc; }
