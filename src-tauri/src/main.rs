@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod autosave;
 #[cfg(feature = "ipc-bench")]
 mod bench;
 #[cfg(unix)]
@@ -13,7 +14,7 @@ mod state;
 mod transfer;
 
 use state::AppState;
-use tauri::{Manager, WindowEvent};
+use tauri::{Manager, RunEvent, WindowEvent};
 
 fn main() {
     let context = tauri::generate_context!();
@@ -29,6 +30,7 @@ fn main() {
         .manage(AppState::default())
         .setup(|app| {
             menu::install(app.handle())?;
+            autosave::install(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -52,6 +54,9 @@ fn main() {
             commands::new_project,
             commands::open_project,
             commands::save_project,
+            autosave::list_leftovers,
+            autosave::recover_leftover,
+            autosave::delete_leftover,
             commands::apply_command,
             commands::undo,
             commands::redo,
@@ -90,6 +95,23 @@ fn main() {
             #[cfg(feature = "ipc-bench")]
             bench::finish_bench,
         ])
-        .run(context)
-        .expect("앱을 시작하지 못했습니다");
+        .build(context)
+        .expect("앱을 시작하지 못했습니다")
+        .run(|app, event| match event {
+            RunEvent::Exit => {
+                // 로그아웃처럼 묻지 않고 끝날 때도 저장하지 않은 작업을 남긴다.
+                if let Err(e) = autosave::update_now(app) {
+                    eprintln!("자동 저장 실패: {e}");
+                }
+            }
+            #[cfg(target_os = "macos")]
+            RunEvent::Opened { urls } => {
+                // 창 하나가 프로젝트 하나를 편집하므로 첫 파일만 연다.
+                if let Some(path) = urls.iter().find_map(|url| url.to_file_path().ok()) {
+                    let app = app.clone();
+                    std::thread::spawn(move || commands::open_from_system(&app, path));
+                }
+            }
+            _ => {}
+        });
 }

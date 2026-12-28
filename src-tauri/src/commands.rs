@@ -11,7 +11,7 @@ use ceramic_io::{Paper, TemplateInfo};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use tauri::ipc::{InvokeBody, Request, Response};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -44,14 +44,32 @@ pub fn open_project(app: AppHandle, state: State<AppState>) -> Result<Option<Doc
     let Some(path) = dialogs::pick_project(&app) else {
         return Ok(None);
     };
+    open_path(&state, path).map(Some)
+}
+
+fn open_path(state: &AppState, path: PathBuf) -> Result<DocumentView> {
     let project = ceramic_io::load_project(&path).map_err(text)?;
     let opened = Document::open(project, path).map_err(text)?;
     let mut document = state.document();
     *document = opened;
-    Ok(Some(document.view()))
+    Ok(document.view())
 }
 
-fn may_discard(app: &AppHandle, state: &AppState) -> bool {
+/// Finder에서 연 파일. 대화상자를 띄울 수 있으므로 화면 스레드에서 부르지 않는다.
+#[cfg(target_os = "macos")]
+pub fn open_from_system(app: &AppHandle, path: PathBuf) {
+    let state = app.state::<AppState>();
+    if state.document().path() == Some(&path) || !may_discard(app, &state) {
+        return;
+    }
+    match open_path(&state, path) {
+        // 화면이 아직 뜨지 않았으면 시작하면서 이 문서를 읽는다.
+        Ok(view) => drop(app.emit("document-opened", view)),
+        Err(e) => dialogs::tell_error(app, &e),
+    }
+}
+
+pub fn may_discard(app: &AppHandle, state: &AppState) -> bool {
     let dirty = state.document().is_dirty();
     !dirty || dialogs::confirm_discard(app)
 }

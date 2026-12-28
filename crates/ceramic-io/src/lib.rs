@@ -13,7 +13,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub const PROJECT_EXTENSION: &str = "ceramic";
 const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
@@ -92,10 +92,37 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), IoError> {
 }
 
 pub fn save_project(path: &Path, project: &Project) -> Result<(), IoError> {
+    write_atomic(path, &encode_project(project, None)?)
+}
+
+/// 자동 저장한 프로젝트. 프로젝트 파일에 원본의 위치를 더한 것이라 그대로 열 수도 있다.
+pub fn save_recovery(
+    path: &Path,
+    project: &Project,
+    original: Option<&Path>,
+) -> Result<(), IoError> {
+    write_atomic(path, &encode_project(project, original)?)
+}
+
+/// 자동 저장한 프로젝트와 원본의 위치.
+pub fn load_recovery(path: &Path) -> Result<(Project, Option<PathBuf>), IoError> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Origin {
+        recovered_from: Option<PathBuf>,
+    }
+    let project = load_project(path)?;
+    let origin: Origin = serde_json::from_slice(&read_limited(path)?)?;
+    Ok((project, origin.recovered_from))
+}
+
+fn encode_project(project: &Project, original: Option<&Path>) -> Result<Vec<u8>, IoError> {
     #[derive(Serialize)]
     struct File<'a> {
         #[serde(flatten)]
         project: &'a Project,
+        #[serde(rename = "recoveredFrom", skip_serializing_if = "Option::is_none")]
+        original: Option<&'a Path>,
         #[serde(skip_serializing_if = "BTreeMap::is_empty")]
         meshes: BTreeMap<&'a str, StoredMesh>,
         /// base64로 적은 JPEG
@@ -116,11 +143,12 @@ pub fn save_project(path: &Path, project: &Project) -> Result<(), IoError> {
         .collect();
     let mut bytes = serde_json::to_vec_pretty(&File {
         project,
+        original,
         meshes,
         photos,
     })?;
     bytes.push(b'\n');
-    write_atomic(path, &bytes)
+    Ok(bytes)
 }
 
 /// 형식과 버전만 확인한다. 내용 검증은 `Document::open`이 맡는다.

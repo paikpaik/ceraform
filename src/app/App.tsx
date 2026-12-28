@@ -1,7 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../bridge/commands";
-import type { Basis, Brush, Coat, Generator, Part, Point, SceneObject, TemplateFormat, TemplateOptions, Vec3 } from "../bridge/model";
+import type { Basis, Brush, Coat, DocumentView, Generator, Part, Point, SceneObject, TemplateFormat, TemplateOptions, Vec3 } from "../bridge/model";
 import { Icon } from "../components/Icon";
 import { Section } from "../components/Section";
 import { TextField } from "../components/TextField";
@@ -27,6 +27,7 @@ import { WheelEditor } from "../features/profile/WheelEditor";
 import { DEFAULT_BRUSH, SculptPanel, SculptStart } from "../features/sculpt/SculptPanel";
 import { ShapeCheck } from "../features/sculpt/ShapeCheck";
 import { Viewport, type ViewportHandle } from "../features/viewport/Viewport";
+import { Leftovers } from "./Leftovers";
 import { Toast } from "./Toast";
 import { Toolbar } from "./Toolbar";
 import { useDocument } from "./useDocument";
@@ -59,6 +60,7 @@ export function App() {
     paper: "a4",
   });
   const [notice, setNotice] = useState<string | null>(null);
+  const [leftovers, setLeftovers] = useState<api.Leftover[]>([]);
   const [photo, setPhoto] = useState<LoadedPhoto | null>(null);
   const photoInput = useRef<HTMLInputElement>(null);
   const viewport = useRef<ViewportHandle>(null);
@@ -113,6 +115,28 @@ export function App() {
     const unlisten = listen<Action>("menu", ({ payload }) => void act(payload));
     return () => void unlisten.then((stop) => stop());
   }, [act]);
+
+  useEffect(() => {
+    const stops = [
+      listen<DocumentView>("document-opened", ({ payload }) => {
+        void load(async () => payload);
+        setSelectedIds([]);
+      }),
+      listen<string>("autosave-failed", ({ payload }) => setError(`자동 저장을 하지 못했습니다. ${payload}`)),
+    ];
+    return () => stops.forEach((stop) => void stop.then((end) => end()));
+  }, [load, setError]);
+
+  useEffect(() => {
+    void api.listLeftovers().then(setLeftovers, (reason) => setError(String(reason)));
+  }, [setError]);
+  const dropLeftover = (id: string) => setLeftovers((old) => old.filter((one) => one.id !== id));
+  const recover = async (id: string) => {
+    if (!(await load(() => api.recoverLeftover(id)))) return;
+    setSelectedIds([]);
+    setLeftovers([]);
+    setNotice("남아 있던 작업을 되살렸습니다. 저장하면 파일에 반영됩니다");
+  };
 
   useChat(
     {
@@ -472,6 +496,14 @@ export function App() {
             const transform = besideAll(wheel, objects);
             void select(edit({ type: "addObject", name: name.slice(0, 60) || "기물", transform, generator: wheel }));
           }}
+        />
+      )}
+      {leftovers.length > 0 && (
+        <Leftovers
+          items={leftovers}
+          onRecover={(id) => void recover(id)}
+          onDelete={(id) => void run(() => api.deleteLeftover(id).then(() => dropLeftover(id)))}
+          onLater={() => setLeftovers([])}
         />
       )}
       {dropping && (

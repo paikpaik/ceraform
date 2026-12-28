@@ -54,6 +54,21 @@ export const openProject = () => invoke<DocumentView | null>("open_project");
 export const saveProject = (choosePath: boolean) =>
   invoke<DocumentView | null>("save_project", { choosePath });
 
+/** 앱이 갑자기 꺼져서 남은 작업. */
+export interface Leftover {
+  id: string;
+  name: string;
+  objects: number;
+  /** 고치고 있던 파일. 저장한 적이 없으면 null. */
+  original: string | null;
+  /** 1970년부터의 밀리초. */
+  savedAt: number;
+}
+export const listLeftovers = () => invoke<Leftover[]>("list_leftovers");
+/** 저장하지 않은 작업을 버리지 않기로 하면 null. */
+export const recoverLeftover = (id: string) => invoke<DocumentView | null>("recover_leftover", { id });
+export const deleteLeftover = (id: string) => invoke<void>("delete_leftover", { id });
+
 export interface Applied {
   document: DocumentView;
   createdId: string | null;
