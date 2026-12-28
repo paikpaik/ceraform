@@ -9,6 +9,7 @@ interface ObjectPanelProps {
   /** additive면 기존 선택에 더하거나 뺀다. */
   onSelect(id: string, additive: boolean): void;
   onAdd(kind: ShapeKind | WheelKind): void;
+  onPhoto(): void;
   onDuplicate(id: string): void;
   onDelete(id: string): void;
 }
@@ -18,7 +19,7 @@ const SHAPE_ICONS = { ...Object.fromEntries(Object.keys(SHAPE_LABELS).map((kind)
   Exclude<ShapeKind, "bowl"> | "pinch"
 >;
 
-export function ObjectPanel({ objects, selectedIds, onSelect, onAdd, onDuplicate, onDelete }: ObjectPanelProps) {
+export function ObjectPanel({ objects, selectedIds, onSelect, onAdd, onPhoto, onDuplicate, onDelete }: ObjectPanelProps) {
   return (
     <nav className="panel objects">
       <h2>물레</h2>
@@ -29,6 +30,10 @@ export function ObjectPanel({ objects, selectedIds, onSelect, onAdd, onDuplicate
             {WHEEL_TEMPLATES[kind].name}
           </button>
         ))}
+        <button title="옆모습 사진에서 단면 만들기" onClick={onPhoto}>
+          <Icon name="photo" size={24} />
+          사진에서
+        </button>
       </div>
       <h2>핸드빌딩</h2>
       <div className="shapes">

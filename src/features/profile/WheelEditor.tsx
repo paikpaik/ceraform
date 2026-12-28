@@ -1,5 +1,7 @@
 import { useState } from "react";
+import { IconButton } from "../../components/IconButton";
 import type { Point, Wheel, WheelSection } from "../../bridge/model";
+import { usePhotoUrl } from "../photo/usePhotoUrl";
 import { ProfileEditor } from "./ProfileEditor";
 import { useWheelSection } from "./useWheelSection";
 
@@ -14,6 +16,8 @@ interface WheelEditorProps {
 /** 물레 기물의 바깥 선과 안쪽 선을 실제 단면 위에서 고친다. */
 export function WheelEditor({ wheel, shown, onPreview, onCommit }: WheelEditorProps) {
   const [line, setLine] = useState<"outer" | "inner">("outer");
+  const [photoOn, setPhotoOn] = useState(true);
+  const url = usePhotoUrl(wheel.photo?.image);
   const section = useWheelSection(shown);
   const kind = line === "inner" && wheel.inner ? "inner" : "outer";
   const points = (kind === "inner" && wheel.inner) || wheel.outer;
@@ -29,6 +33,7 @@ export function WheelEditor({ wheel, shown, onPreview, onCommit }: WheelEditorPr
       kind={kind}
       points={points}
       section={section?.profile}
+      photo={photoOn && url && wheel.photo ? { url, matrix: wheel.photo.matrix } : null}
       overlay={section ? (unit) => <Dimensions section={section} footed={shown.foot !== null} unit={unit} /> : undefined}
       extent={wheel.outer}
       constrain={constrain}
@@ -55,6 +60,15 @@ export function WheelEditor({ wheel, shown, onPreview, onCommit }: WheelEditorPr
         <button className="wide" onClick={() => onCommit({ ...wheel, inner: null })}>
           고른 두께로 되돌리기
         </button>
+      )}
+      {wheel.photo && (
+        <div className="photo-row">
+          <label className="check">
+            <input type="checkbox" checked={photoOn} onChange={(event) => setPhotoOn(event.target.checked)} />
+            사진 보기
+          </label>
+          <IconButton icon="trash" label="사진 빼기" onClick={() => onCommit({ ...wheel, photo: null })} />
+        </div>
       )}
     </ProfileEditor>
   );

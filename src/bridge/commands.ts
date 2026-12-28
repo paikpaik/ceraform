@@ -8,6 +8,8 @@ import type {
   Edit,
   Generator,
   Inspection,
+  PhotoDraft,
+  PhotoOptions,
   PieceSummary,
   Ray,
   ShapeCheck,
@@ -46,6 +48,21 @@ export const wheelSection = (generator: Wheel) => invoke<WheelSection>("wheel_se
 /** 잰 치수가 value가 되도록 고친 기물. */
 export const fitWheel = (generator: Wheel, measure: WheelMeasure, value: number) =>
   invoke<Wheel>("fit_wheel", { generator, measure, value });
+
+/** 해독한 사진을 보내 둔다. 이후 tracePhoto는 이 사진에서 윤곽을 찾는다. */
+export const loadPhoto = ({ width, height, data }: ImageData) => {
+  const body = new Uint8Array(8 + data.length);
+  new Uint32Array(body.buffer, 0, 2).set([width, height]);
+  body.set(data, 8);
+  return invoke<void>("load_photo", body);
+};
+export const tracePhoto = (options: PhotoOptions) => invoke<PhotoDraft>("trace_photo", { options });
+/** 단면 뒤에 깔 JPEG를 맡기고 ID를 받는다. */
+export const keepPhoto = async (jpeg: Blob) =>
+  invoke<string>("keep_photo", new Uint8Array(await jpeg.arrayBuffer()));
+export const photoImage = async (id: string) =>
+  new Blob([await invoke<ArrayBuffer>("photo_image", { id })], { type: "image/jpeg" });
+
 export const inspectObject = (id: string) => invoke<Inspection>("inspect_object", { id });
 export const exportStl = (ids: string[], basis: Basis) =>
   invoke<string[]>("export_stl", { ids, basis });

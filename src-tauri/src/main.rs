@@ -5,6 +5,7 @@ mod bench;
 mod commands;
 mod dialogs;
 mod menu;
+mod photo;
 mod sculpt;
 mod state;
 mod transfer;
@@ -39,6 +40,10 @@ fn main() {
             commands::generate_mesh,
             commands::wheel_section,
             commands::fit_wheel,
+            photo::load_photo,
+            photo::trace_photo,
+            photo::keep_photo,
+            photo::photo_image,
             commands::inspect_object,
             commands::export_stl,
             commands::check_shape,

@@ -4,6 +4,7 @@ mod document;
 mod join;
 mod lid;
 mod model;
+mod photo;
 mod pierce;
 mod sculpt;
 mod wheel;
@@ -13,6 +14,7 @@ pub use model::{
     build_mesh, export_mesh, inspect, unfold, Basis, CoilPlan, Inspection, SeamChoice, Size,
 };
 
+pub use photo::{draft_from_photo, Known, PhotoDraft, PhotoOptions};
 pub use wheel::{fit_wheel, wheel_drawings, wheel_section, Belly, WheelMeasure, WheelSection};
 
 pub use sculpt::{check_shape, sculptor, ShapeCheck};

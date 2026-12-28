@@ -43,3 +43,9 @@ export function spanAt({ from, c1, c2, to }: Span, t: number): Point {
   const at = (k: 0 | 1) => u * u * u * from[k] + 3 * u * u * t * c1[k] + 3 * u * t * t * c2[k] + t * t * t * to[k];
   return [at(0), at(1)];
 }
+
+/** SVG 경로로 쓴 곡선. */
+export const smoothPath = (points: Point[]) =>
+  smoothSpans(points)
+    .map(({ from, c1, c2, to }, i) => `${i ? "" : `M${from.join()}`}C${c1.join()} ${c2.join()} ${to.join()}`)
+    .join("");

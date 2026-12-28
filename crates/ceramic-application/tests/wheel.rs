@@ -20,6 +20,7 @@ fn wheel(outer: &[[f64; 2]], foot: Option<f64>) -> Generator {
             roundness: 1.0,
             tilt_deg: 0.0,
         },
+        photo: None,
     }
 }
 

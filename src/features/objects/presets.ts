@@ -242,7 +242,7 @@ function spanX(generator: Generator): [number, number] {
 
 const GAP_MM = 20;
 
-/** 새 파트를 기존 파트의 오른쪽에 놓는다. 손잡이와 물대는 선택한 기물에 맞춘다. */
+/** 새 파트. 손잡이와 물대는 선택한 기물에 맞추고 나머지는 기존 객체 옆에 놓는다. */
 export function createShape(kind: ShapeKind | WheelKind, objects: SceneObject[], selected: SceneObject | null) {
   if (kind === "sweep") return { name: SHAPE_LABELS[kind], ...handleFor(selected) };
   if (kind === "spout") return { name: SHAPE_LABELS[kind], ...spoutFor(selected) };
@@ -250,9 +250,13 @@ export function createShape(kind: ShapeKind | WheelKind, objects: SceneObject[],
     kind in WHEEL_TEMPLATES
       ? WHEEL_TEMPLATES[kind as WheelKind]
       : { name: SHAPE_LABELS[kind as BasicKind], generator: DEFAULTS[kind as BasicKind] };
+  return { name, transform: besideAll(generator, objects), generator };
+}
+
+/** 기존 객체의 오른쪽 빈자리. */
+export function besideAll(generator: Generator, objects: SceneObject[]): Transform {
   const right = Math.max(...objects.map((o) => o.transform.position[0] + spanX(o.generator)[1]));
-  const x = objects.length ? Math.ceil(right + GAP_MM - spanX(generator)[0]) : 0;
-  return { name, transform: at([x, 0, 0]), generator };
+  return at([objects.length ? Math.ceil(right + GAP_MM - spanX(generator)[0]) : 0, 0, 0]);
 }
 
 type BasicKind = Exclude<ShapeKind, "sweep" | "spout">;

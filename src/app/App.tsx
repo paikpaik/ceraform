@@ -15,7 +15,10 @@ import { PlacementFields } from "../features/inspector/PlacementFields";
 import { SectionPanel, TemplatePanel } from "../features/template/TemplatePanel";
 import { ShapeFields } from "../features/inspector/ShapeFields";
 import { ObjectPanel } from "../features/objects/ObjectPanel";
-import { createShape, hasUnevenWall, hostFor, iconOf, isVessel, isWheel } from "../features/objects/presets";
+import { besideAll, createShape, hasUnevenWall, hostFor, iconOf, isVessel, isWheel } from "../features/objects/presets";
+import { readPhoto, type LoadedPhoto } from "../features/photo/image";
+import { PhotoImport } from "../features/photo/PhotoImport";
+import { usePhotoDrop } from "../features/photo/usePhotoDrop";
 import { ProfileEditor } from "../features/profile/ProfileEditor";
 import { WheelEditor } from "../features/profile/WheelEditor";
 import { DEFAULT_BRUSH, SculptPanel, SculptStart } from "../features/sculpt/SculptPanel";
@@ -52,6 +55,8 @@ export function App() {
     paper: "a4",
   });
   const [notice, setNotice] = useState<string | null>(null);
+  const [photo, setPhoto] = useState<LoadedPhoto | null>(null);
+  const photoInput = useRef<HTMLInputElement>(null);
 
   const objects = doc?.project.objects ?? NO_OBJECTS;
   // 고른 순서를 지킨다. 실행 취소로 사라진 객체는 빠진다.
@@ -145,6 +150,23 @@ export function App() {
   };
   const add = (kind: Parameters<typeof createShape>[0]) =>
     void select(edit({ type: "addObject", ...createShape(kind, objects, selected) }));
+  const importPhoto = async (file: File) => {
+    setNotice(null);
+    try {
+      const next = await readPhoto(file);
+      setError(null);
+      closePhoto();
+      setPhoto(next);
+    } catch (reason) {
+      setError((reason as Error).message);
+    }
+  };
+  const closePhoto = () =>
+    setPhoto((old) => {
+      if (old) URL.revokeObjectURL(old.url);
+      return null;
+    });
+  const dropping = usePhotoDrop((file) => void importPhoto(file));
   const remove = useCallback((id: string) => void edit({ type: "deleteObject", id }), [edit]);
 
   const removeSelected = useRef<() => void>(() => {});
@@ -217,6 +239,7 @@ export function App() {
         selectedIds={selectedIds}
         onSelect={choose}
         onAdd={add}
+        onPhoto={() => photoInput.current?.click()}
         onDuplicate={(id) => void select(edit({ type: "duplicateObject", id }))}
         onDelete={remove}
       />
@@ -236,7 +259,9 @@ export function App() {
           onError={setError}
           onShapeError={setShapeError}
         >
-          {objects.length === 0 && <Welcome onAdd={add} onOpen={() => void act("open")} />}
+          {objects.length === 0 && (
+            <Welcome onAdd={add} onOpen={() => void act("open")} onPhoto={() => photoInput.current?.click()} />
+          )}
           {message ? (
             <Toast tone="alert" text={message} onClose={error ? () => setError(null) : undefined} />
           ) : (
@@ -390,6 +415,37 @@ export function App() {
           onError={setError}
         />
       </aside>
+      <input
+        ref={photoInput}
+        type="file"
+        accept="image/*"
+        hidden
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = ""; // 같은 파일을 다시 고를 수 있게 한다.
+          if (file) void importPhoto(file);
+        }}
+      />
+      {photo && (
+        <PhotoImport
+          key={photo.url}
+          photo={photo}
+          onCancel={closePhoto}
+          onCreate={(name, wheel) => {
+            closePhoto();
+            const transform = besideAll(wheel, objects);
+            void select(edit({ type: "addObject", name: name.slice(0, 60) || "기물", transform, generator: wheel }));
+          }}
+        />
+      )}
+      {dropping && (
+        <div className="drop-hint">
+          <p>
+            <Icon name="photo" size={32} />
+            옆모습 사진을 놓으면 단면을 만듭니다
+          </p>
+        </div>
+      )}
     </div>
   );
 }
