@@ -112,6 +112,15 @@ input[type="checkbox"]:checked::after { transform: translateX(12px); }
 .menu { position: relative; margin-left: 8px; }
 .popover { position: absolute; z-index: 10; right: 0; top: calc(100% + 8px); width: 288px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--porcelain); box-shadow: var(--lift); }
 .popover h3 { margin-bottom: 8px; }
+.menu:has(> .icon-button) { margin-left: 0; }
+.chat-panel { display: grid; gap: 6px; }
+.chat-panel h3 { margin: 10px 0 0; }
+.chat-panel h3:first-child { margin-top: 0; }
+.chat-panel .hint { margin: 0; }
+.examples { display: grid; justify-items: start; gap: 4px; }
+.examples li { padding: 5px 10px; border-radius: 10px 10px 10px 3px; background: var(--cobalt-wash); color: var(--cobalt-deep); }
+.chat-panel code { padding: 8px 10px; border-radius: var(--radius); background: var(--mist); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.chat-panel .privacy { margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
 .popover .actions + .hint { margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--line); }
 
 .panel { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }

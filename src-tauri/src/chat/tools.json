@@ -1,0 +1,540 @@
+[
+  {
+    "name": "get_project",
+    "title": "프로젝트 보기",
+    "description": "열려 있는 프로젝트의 점토, 객체 목록, 모양 값, 잰 치수, 사용자가 고른 객체를 돌려줍니다.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "measure_object",
+    "title": "제작 치수 재기",
+    "description": "객체 하나의 완성·성형 크기, 가득 채운 용량, 젖은 점토 무게, 코일 길이, 가장 얇은 벽, 문제점을 계산합니다.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "object": {
+          "type": "string",
+          "description": "객체 이름이나 ID. 생략하면 사용자가 고른 객체"
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "look",
+    "title": "화면 보기",
+    "description": "지금 모습을 이미지로 봅니다. 사용자의 화면 시점은 바뀌지 않습니다.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "angle": {
+          "type": "string",
+          "enum": [
+            "studio",
+            "front",
+            "side",
+            "top",
+            "bottom"
+          ],
+          "description": "studio 비스듬히(기본), front 정면, side 오른쪽 옆, top 위, bottom 아래(굽)"
+        },
+        "object": {
+          "type": "string",
+          "description": "이 객체만 크게 봅니다. 생략하면 전체"
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "add_shape",
+    "title": "기물 더하기",
+    "description": "새 기물이나 파트를 만듭니다. 기본 모양에서 시작해 shape의 값만 덮어씁니다. 손잡이와 물대는 attachTo 기물의 크기에 맞춰 자리와 모양을 자동으로 잡고 합칩니다. 뚜껑은 fit_lid로 만드세요.\n종류별 값(mm):\n- 물레(cup, bowl, plate, vase → type wheel): outer [[반지름,높이],…] 바깥 선(첫 점은 높이 0), inner 직접 고친 안쪽 선 또는 null(null이면 두께로 만듦), wallMm, floorMm, cornerMm 안쪽 바닥 둥글기, foot {diameterMm,widthMm,heightMm} 또는 null, lip {roundness 0~1, tiltDeg}\n- slab(extrusion): outline [[x,z],…] 위에서 본 윤곽, thicknessMm\n- box: widthMm, depthMm, heightMm, wallMm(null이면 속이 참)\n- cylinder: diameterMm, heightMm, wallMm(null이면 속이 참)\n- coil: path [[반지름,높이],…] 벽 중심선, coilMm 코일 굵기, baseMm 바닥 두께, smoothed 자국을 다듬었는지\n- pinch(bowl): diameterMm, heightMm, footMm 평평한 바닥 지름(0 가능), wallMm\n- handle(sweep): path [[x,y],…] 붙는 자리를 기준으로 바깥(x+)으로 나갔다 돌아오는 중심선, widthMm, thicknessMm\n- spout: path [[x,y],…] 뿌리에서 끝까지, baseMm 뿌리 지름, tipMm 끝 지름, wallMm, strainerMm 거름망 구멍 지름 또는 null\n- lid: opening, overhangMm, thicknessMm, flangeMm 턱 깊이, clearanceMm 틈, knobMm 꼭지 지름 또는 null",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "cup",
+            "bowl",
+            "plate",
+            "vase",
+            "slab",
+            "box",
+            "cylinder",
+            "coil",
+            "pinch",
+            "handle",
+            "spout"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "size": {
+          "type": "object",
+          "description": "물레 기물의 잰 치수. shape을 적용한 뒤 맞춥니다",
+          "properties": {
+            "heightMm": {
+              "type": "number",
+              "description": "입술 끝까지 높이"
+            },
+            "rimMm": {
+              "type": "number",
+              "description": "입구 바깥지름"
+            },
+            "bellyMm": {
+              "type": "number",
+              "description": "몸통에서 가장 넓은 지름. 입구보다 넓은 몸통이 있는 모양만"
+            },
+            "baseMm": {
+              "type": "number",
+              "description": "바닥(굽이 있으면 굽) 바깥지름"
+            }
+          },
+          "additionalProperties": false
+        },
+        "shape": {
+          "type": "object",
+          "description": "기본값에서 바꿀 값만"
+        },
+        "attachTo": {
+          "type": "string",
+          "description": "손잡이나 물대를 붙일 기물의 이름이나 ID"
+        },
+        "position": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "[x,y,z] 놓을 자리. 생략하면 다른 객체 옆이나 붙일 기물에 맞춘 자리"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "set_wheel_size",
+    "title": "물레 치수 바꾸기",
+    "description": "물레 기물을 실제로 잰 치수에 맞춥니다. 말하지 않은 치수와 곡선의 느낌은 유지합니다. 손잡이를 붙이거나 구멍을 낸 기물은 part 없이도 바탕 기물을 찾아 바꿉니다.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "object": {
+          "type": "string",
+          "description": "객체 이름이나 ID. 생략하면 사용자가 고른 객체"
+        },
+        "part": {
+          "type": "string",
+          "description": "합친 객체 안의 파트. get_project가 알려 준 path(예: \"1\", \"0.2\")나 이름"
+        },
+        "heightMm": {
+          "type": "number",
+          "description": "입술 끝까지 높이"
+        },
+        "rimMm": {
+          "type": "number",
+          "description": "입구 바깥지름"
+        },
+        "bellyMm": {
+          "type": "number",
+          "description": "몸통에서 가장 넓은 지름. 입구보다 넓은 몸통이 있는 모양만"
+        },
+        "baseMm": {
+          "type": "number",
+          "description": "바닥(굽이 있으면 굽) 바깥지름"
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "change_shape",
+    "title": "모양 값 바꾸기",
+    "description": "객체의 모양 값을 일부만 바꿉니다. 준 값만 바뀌고 점 목록은 통째로 바뀝니다.\n종류별 값(mm):\n- 물레(cup, bowl, plate, vase → type wheel): outer [[반지름,높이],…] 바깥 선(첫 점은 높이 0), inner 직접 고친 안쪽 선 또는 null(null이면 두께로 만듦), wallMm, floorMm, cornerMm 안쪽 바닥 둥글기, foot {diameterMm,widthMm,heightMm} 또는 null, lip {roundness 0~1, tiltDeg}\n- slab(extrusion): outline [[x,z],…] 위에서 본 윤곽, thicknessMm\n- box: widthMm, depthMm, heightMm, wallMm(null이면 속이 참)\n- cylinder: diameterMm, heightMm, wallMm(null이면 속이 참)\n- coil: path [[반지름,높이],…] 벽 중심선, coilMm 코일 굵기, baseMm 바닥 두께, smoothed 자국을 다듬었는지\n- pinch(bowl): diameterMm, heightMm, footMm 평평한 바닥 지름(0 가능), wallMm\n- handle(sweep): path [[x,y],…] 붙는 자리를 기준으로 바깥(x+)으로 나갔다 돌아오는 중심선, widthMm, thicknessMm\n- spout: path [[x,y],…] 뿌리에서 끝까지, baseMm 뿌리 지름, tipMm 끝 지름, wallMm, strainerMm 거름망 구멍 지름 또는 null\n- lid: opening, overhangMm, thicknessMm, flangeMm 턱 깊이, clearanceMm 틈, knobMm 꼭지 지름 또는 null",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "object": {
+          "type": "string",
+          "description": "객체 이름이나 ID. 생략하면 사용자가 고른 객체"
+        },
+        "part": {
+          "type": "string",
+          "description": "합친 객체 안의 파트. get_project가 알려 준 path(예: \"1\", \"0.2\")나 이름"
+        },
+        "shape": {
+          "type": "object",
+          "description": "바꿀 값만. 예: {\"wallMm\": 3.5, \"foot\": null}"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "shape"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "place_object",
+    "title": "옮기기·돌리기·이름",
+    "description": "객체나 파트의 위치, 회전, 이름을 바꿉니다. 파트의 위치는 합친 객체 기준입니다.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "object": {
+          "type": "string",
+          "description": "객체 이름이나 ID. 생략하면 사용자가 고른 객체"
+        },
+        "part": {
+          "type": "string",
+          "description": "합친 객체 안의 파트. get_project가 알려 준 path(예: \"1\", \"0.2\")나 이름"
+        },
+        "position": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "[x,y,z] 새 위치"
+        },
+        "moveBy": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "[x,y,z] 지금 자리에서 옮길 거리"
+        },
+        "rotationDeg": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "[x,y,z] 새 회전(도)"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "duplicate_object",
+    "title": "복제",
+    "description": "객체를 복제해 옆에 놓습니다.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "object": {
+          "type": "string",
+          "description": "객체 이름이나 ID. 생략하면 사용자가 고른 객체"
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "delete_object",
+    "title": "지우기",
+    "description": "객체를 지웁니다. part를 주면 합친 객체에서 그 파트만 뺍니다. undo로 되돌릴 수 있습니다.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "object": {
+          "type": "string",
+          "description": "객체 이름이나 ID"
+        },
+        "part": {
+          "type": "string",
+          "description": "합친 객체 안의 파트. get_project가 알려 준 path(예: \"1\", \"0.2\")나 이름"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "object"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": true
+    }
+  },
+  {
+    "name": "join_objects",
+    "title": "합치기·빼기",
+    "description": "첫 객체를 바탕으로 나머지를 합치거나(union) 깎아 냅니다(difference). 겹쳐 있어야 합니다.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "objects": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 2,
+          "description": "객체 이름이나 ID. 첫 번째가 바탕"
+        },
+        "operation": {
+          "type": "string",
+          "enum": [
+            "union",
+            "difference"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "objects",
+        "operation"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "separate_object",
+    "title": "합친 것 나누기",
+    "description": "합친 객체를 원래 파트들로 되돌립니다.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "object": {
+          "type": "string",
+          "description": "객체 이름이나 ID. 생략하면 사용자가 고른 객체"
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "fit_lid",
+    "title": "뚜껑 맞추기",
+    "description": "기물 입구를 재서 맞는 뚜껑을 만들어 얹습니다. lid를 주면 새로 만들지 않고 그 뚜껑을 입구에 다시 맞춥니다.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "vessel": {
+          "type": "string",
+          "description": "기물 이름이나 ID. 생략하면 고른 객체"
+        },
+        "lid": {
+          "type": "string",
+          "description": "다시 맞출 뚜껑"
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "pierce_object",
+    "title": "구멍 뚫기",
+    "description": "벽 한 겹에 둥근 구멍을 냅니다. 배수구, 공기구멍, 투각에 씁니다.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "object": {
+          "type": "string",
+          "description": "객체 이름이나 ID. 생략하면 사용자가 고른 객체"
+        },
+        "where": {
+          "type": "string",
+          "enum": [
+            "wall",
+            "floor",
+            "top"
+          ],
+          "description": "wall 옆벽, floor 바닥을 아래에서, top 위에서(뚜껑)"
+        },
+        "diameterMm": {
+          "type": "number",
+          "description": "구멍 지름",
+          "exclusiveMinimum": 0
+        },
+        "angleDeg": {
+          "type": "number",
+          "description": "Y축 둘레 각도. 0은 +X(보통 손잡이 쪽), 90은 +Z(정면). 기본 90"
+        },
+        "heightMm": {
+          "type": "number",
+          "description": "wall에서 필수. 기물 바닥에서 잰 구멍 가운데 높이"
+        },
+        "distanceMm": {
+          "type": "number",
+          "description": "floor와 top에서 중심축부터의 거리. 기본 0"
+        },
+        "repeat": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 36,
+          "description": "둘레로 고르게 되풀이할 개수. 기본 1"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "where",
+        "diameterMm"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "set_clay",
+    "title": "점토 바꾸기",
+    "description": "프로젝트의 점토 값을 바꿉니다. 성형 크기와 점토 무게가 다시 계산됩니다.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "dryingPercent": {
+          "type": "number",
+          "description": "건조 수축률 %"
+        },
+        "firingPercent": {
+          "type": "number",
+          "description": "소성 수축률 %"
+        },
+        "densityGPerCm3": {
+          "type": "number",
+          "description": "젖은 점토 밀도"
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "undo",
+    "title": "실행 취소",
+    "description": "마지막 편집부터 되돌립니다. 사용자가 화면에서 한 편집도 함께 셉니다.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "steps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "description": "기본 1"
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "redo",
+    "title": "다시 실행",
+    "description": "되돌린 편집을 다시 적용합니다.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "steps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "description": "기본 1"
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "save_project",
+    "title": "저장",
+    "description": "프로젝트를 저장합니다. 처음 저장하는 프로젝트면 앱에 저장 위치를 고르는 창이 뜹니다. 사용자가 저장을 부탁했을 때만 쓰세요.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": false
+    }
+  }
+]

@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Basis, DocumentView } from "../bridge/model";
 import { Icon, Logo } from "../components/Icon";
 import { IconButton } from "../components/IconButton";
 import { Segmented } from "../components/Segmented";
 import { TextField } from "../components/TextField";
+import { ChatPanel } from "../features/chat/ChatPanel";
 import type { Action } from "./App";
 
 interface ToolbarProps {
@@ -33,6 +34,8 @@ export function Toolbar({ document, selectedCount, onAction, onRename, onExport 
       <IconButton icon="add" label="새로 만들기" keys="⌘N" onClick={() => onAction("new")} />
       <IconButton icon="open" label="열기" keys="⌘O" onClick={() => onAction("open")} />
       <IconButton icon="save" label="저장" keys="⌘S" onClick={() => onAction("save")} />
+      <span className="divider" />
+      <ChatMenu />
       <ExportMenu selectedCount={selectedCount} total={document.project.objects.length} onExport={onExport} />
     </header>
   );
@@ -49,35 +52,60 @@ interface ExportMenuProps {
   onExport: ToolbarProps["onExport"];
 }
 
-function ExportMenu({ selectedCount, total, onExport }: ExportMenuProps) {
-  const [open, setOpen] = useState(false);
-  const [basis, setBasis] = useState<Basis>("finished");
+/** 바깥을 누르거나 Esc를 누르면 닫히는 창. */
+function Popover({ children, onClose }: { children: ReactNode; onClose(): void }) {
   const root = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
   useEffect(() => {
-    if (!open) return;
     const onDown = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
+      // 여는 단추를 다시 누르면 단추가 닫는다.
+      if (!root.current?.parentElement?.contains(event.target as Node)) close.current();
     };
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && setOpen(false);
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && close.current();
     window.addEventListener("pointerdown", onDown);
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("pointerdown", onDown);
       window.removeEventListener("keydown", onKey);
     };
-  }, [open]);
+  }, []);
+  return (
+    <div className="popover" ref={root}>
+      {children}
+    </div>
+  );
+}
+
+function ChatMenu() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="menu">
+      <IconButton icon="chat" label="Claude 연결" expanded={open} onClick={() => setOpen(!open)} />
+      {open && (
+        <Popover onClose={() => setOpen(false)}>
+          <ChatPanel />
+        </Popover>
+      )}
+    </div>
+  );
+}
+
+function ExportMenu({ selectedCount, total, onExport }: ExportMenuProps) {
+  const [open, setOpen] = useState(false);
+  const [basis, setBasis] = useState<Basis>("finished");
   const send = (scope: "selected" | "all") => {
     setOpen(false);
     onExport(scope, basis);
   };
   return (
-    <div className="menu" ref={root}>
+    <div className="menu">
       <button className="primary" disabled={!total} aria-expanded={open} onClick={() => setOpen(!open)}>
         <Icon name="export" size={16} />
         내보내기
       </button>
       {open && (
-        <div className="popover">
+        <Popover onClose={() => setOpen(false)}>
           <h3>3D 파일 (STL)</h3>
           <Segmented<Basis> label="치수 기준" value={basis} options={BASES} onChange={setBasis} />
           <p className="hint">
@@ -90,7 +118,7 @@ function ExportMenu({ selectedCount, total, onExport }: ExportMenuProps) {
             <button onClick={() => send("all")}>전체 {total}개</button>
           </div>
           <p className="hint">1:1 도안은 객체를 고른 뒤 오른쪽 ‘도안’에서 저장합니다.</p>
-        </div>
+        </Popover>
       )}
     </div>
   );

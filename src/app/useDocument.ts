@@ -11,20 +11,27 @@ export function useDocument() {
   const latest = useRef<DocumentView | null>(null);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
 
-  const run = useCallback(<T>(task: (revision: number) => Promise<T>): Promise<T | undefined> => {
-    const result = queue.current.then(async () => {
+  /** 앞선 요청이 모두 끝난 뒤의 문서로 처리한다. 실패는 부른 쪽이 다룬다. */
+  const enqueue = useCallback(<T>(task: (current: DocumentView | null) => Promise<T>): Promise<T> => {
+    const result = queue.current.then(() => task(latest.current));
+    queue.current = result.catch(() => {});
+    return result;
+  }, []);
+
+  /** 실패하면 화면에 알리고 undefined. */
+  const run = useCallback(
+    async <T>(task: (revision: number) => Promise<T>): Promise<T | undefined> => {
       try {
-        const value = await task(latest.current?.revision ?? 0);
+        const value = await enqueue((current) => task(current?.revision ?? 0));
         setError(null);
         return value;
       } catch (reason) {
         setError(String(reason));
         return undefined;
       }
-    });
-    queue.current = result;
-    return result;
-  }, []);
+    },
+    [enqueue],
+  );
 
   const accept = useCallback((next: DocumentView | null) => {
     if (!next) return false;
@@ -66,5 +73,5 @@ export function useDocument() {
     void load(api.getDocument);
   }, [load]);
 
-  return { document, error, setError, run, edit, endStroke, load };
+  return { document, error, setError, enqueue, accept, run, edit, endStroke, load };
 }

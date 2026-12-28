@@ -5,6 +5,7 @@ import type { Basis, Brush, Generator, Part, Point, SceneObject, TemplateFormat,
 import { Icon } from "../components/Icon";
 import { Section } from "../components/Section";
 import { TextField } from "../components/TextField";
+import { useChat } from "../features/chat/useChat";
 import { ClayPanel } from "../features/inspector/ClayPanel";
 import { JoinPanel } from "../features/inspector/JoinPanel";
 import { Measurements } from "../features/inspector/Measurements";
@@ -23,7 +24,7 @@ import { ProfileEditor } from "../features/profile/ProfileEditor";
 import { WheelEditor } from "../features/profile/WheelEditor";
 import { DEFAULT_BRUSH, SculptPanel, SculptStart } from "../features/sculpt/SculptPanel";
 import { ShapeCheck } from "../features/sculpt/ShapeCheck";
-import { Viewport } from "../features/viewport/Viewport";
+import { Viewport, type ViewportHandle } from "../features/viewport/Viewport";
 import { Toast } from "./Toast";
 import { Toolbar } from "./Toolbar";
 import { useDocument } from "./useDocument";
@@ -39,7 +40,7 @@ const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && target.closest("input, select, textarea") !== null;
 
 export function App() {
-  const { document: doc, error, setError, run, edit, endStroke, load } = useDocument();
+  const { document: doc, error, setError, enqueue, accept, run, edit, endStroke, load } = useDocument();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   // 합친 객체 안에서 고치고 있는 파트
   const [partPath, setPartPath] = useState<PartPath>([]);
@@ -57,6 +58,7 @@ export function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [photo, setPhoto] = useState<LoadedPhoto | null>(null);
   const photoInput = useRef<HTMLInputElement>(null);
+  const viewport = useRef<ViewportHandle>(null);
 
   const objects = doc?.project.objects ?? NO_OBJECTS;
   // 고른 순서를 지킨다. 실행 취소로 사라진 객체는 빠진다.
@@ -110,6 +112,17 @@ export function App() {
     const unlisten = listen<Action>("menu", ({ payload }) => void act(payload));
     return () => void unlisten.then((stop) => stop());
   }, [act]);
+
+  useChat(
+    {
+      selectedIds,
+      enqueue,
+      accept,
+      select: (id) => choose(id, false),
+      capture: (wanted, angle, id) => viewport.current!.capture(wanted, angle, id),
+    },
+    (text) => setNotice(`Claude: ${text}`),
+  );
 
   const replace = async (object: SceneObject) => {
     await edit({ type: "replaceObject", object });
@@ -245,6 +258,7 @@ export function App() {
       />
       <main>
         <Viewport
+          ref={viewport}
           objects={shown}
           selectedIds={selectedIds}
           onSelect={choose}

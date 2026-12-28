@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
 import { generateMesh } from "../../bridge/commands";
 import type { Brush, SceneObject } from "../../bridge/model";
 import { IconButton } from "../../components/IconButton";
-import { createScene, type GizmoMode, type PierceTarget, type SceneEvents, type ViewportScene } from "./scene";
+import { createScene, type GizmoMode, type PierceTarget, type SceneEvents, type ViewAngle, type ViewportScene } from "./scene";
 
 /** 한 객체의 형상 계산. 형상은 JSON으로 비교한다. */
 interface ShapeJob {
@@ -12,6 +12,14 @@ interface ShapeJob {
   /** 조각한 획을 문서에 남기는 중. */
   saving: boolean;
 }
+
+export interface ViewportHandle {
+  /** objects의 형상이 모두 화면에 오른 뒤의 모습. JPEG data URL. */
+  capture(objects: SceneObject[], angle: ViewAngle, id: string | null): Promise<string>;
+}
+
+/** 형상 계산을 기다리는 시간. */
+const SETTLE_MS = 10_000;
 
 interface ViewportProps extends Pick<SceneEvents, "onSelect" | "onTransform" | "onPierce"> {
   /** 미리보기 중인 형상이 반영된 목록. */
@@ -26,6 +34,7 @@ interface ViewportProps extends Pick<SceneEvents, "onSelect" | "onTransform" | "
   onError(message: string): void;
   /** 형상을 만들지 못한 이유. 모두 성공하면 null. */
   onShapeError(message: string | null): void;
+  ref?: Ref<ViewportHandle>;
   /** 화면 위에 겹쳐 보일 안내. */
   children?: ReactNode;
 }
@@ -34,7 +43,7 @@ const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && target.closest("input, select, textarea") !== null;
 
 export function Viewport(props: ViewportProps) {
-  const { objects, selectedIds, sculpt, pierce, onSelect, onTransform, onPierce, onStrokeEnd, onError, onShapeError, children } = props;
+  const { objects, selectedIds, sculpt, pierce, onSelect, onTransform, onPierce, onStrokeEnd, onError, onShapeError, children, ref } = props;
   const container = useRef<HTMLDivElement>(null);
   const scene = useRef<ViewportScene | null>(null);
   const shapes = useRef(new Map<string, ShapeJob>());
@@ -115,6 +124,20 @@ export function Viewport(props: ViewportProps) {
       if (!job.busy) void pump(id, job);
     }
   }, [objects, selectedIds, sculpt, pierce, redraw, onShapeError]);
+
+  useImperativeHandle(ref, () => ({
+    async capture(wanted, angle, id) {
+      const settled = ({ id, generator }: SceneObject) => {
+        const job = shapes.current.get(id);
+        return job !== undefined && !job.busy && job.done === JSON.stringify(generator);
+      };
+      const deadline = Date.now() + SETTLE_MS;
+      do await new Promise((resolve) => setTimeout(resolve, 30));
+      while (!wanted.every(settled) && Date.now() < deadline);
+      if (!scene.current) throw new Error("화면이 아직 준비되지 않았습니다");
+      return scene.current.capture(angle, id);
+    },
+  }), []);
 
   const choose = (next: GizmoMode) => {
     setMode(next);

@@ -2,6 +2,8 @@
 
 #[cfg(feature = "ipc-bench")]
 mod bench;
+#[cfg(unix)]
+mod chat;
 mod commands;
 mod dialogs;
 mod menu;
@@ -14,7 +16,15 @@ use state::AppState;
 use tauri::{Manager, WindowEvent};
 
 fn main() {
-    tauri::Builder::default()
+    let context = tauri::generate_context!();
+    #[cfg(unix)]
+    if std::env::args().nth(1).as_deref() == Some("--mcp") {
+        return chat::serve(&context.config().identifier);
+    }
+    let builder = tauri::Builder::default();
+    #[cfg(unix)]
+    let builder = builder.manage(chat::Chat::default());
+    builder
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())
         .setup(|app| {
@@ -30,6 +40,14 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            #[cfg(unix)]
+            chat::chat_ready,
+            #[cfg(unix)]
+            chat::chat_reply,
+            #[cfg(unix)]
+            chat::desktop::chat_setup,
+            #[cfg(unix)]
+            chat::desktop::connect_claude_desktop,
             commands::get_document,
             commands::new_project,
             commands::open_project,
@@ -62,6 +80,6 @@ fn main() {
             #[cfg(feature = "ipc-bench")]
             bench::finish_bench,
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("앱을 시작하지 못했습니다");
 }
