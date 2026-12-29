@@ -77,6 +77,7 @@ fn main() {
             commands::generate_mesh,
             commands::wheel_section,
             commands::fit_wheel,
+            commands::keep_wheel_sizes,
             photo::load_photo,
             photo::trace_photo,
             photo::keep_photo,

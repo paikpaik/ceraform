@@ -162,7 +162,8 @@ async function shapeChanges(old: Generator, now: Generator): Promise<string[]> {
       const [x, y] = [from[key], to[key]];
       if (x !== null && y !== null && Math.abs(x - y) >= 0.05) changes.push(step(label, x, y));
     }
-    if (!changes.length && !same(old.outer, now.outer)) changes.push("옆선을 고침");
+    // 두께나 입술을 바꾸면 치수를 지키느라 옆선도 조금 움직인다.
+    if (!changes.length && !same(old.outer, now.outer) && old.wallMm === now.wallMm && same(old.lip, now.lip)) changes.push("옆선을 고침");
   }
   for (const key of Object.keys(b)) {
     if (key === "outer" || key === "photo" || same(a[key], b[key])) continue;
