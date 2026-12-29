@@ -1,6 +1,6 @@
 use crate::curve::smooth;
 use crate::polygon::is_simple;
-use crate::{positive, revolve, GeometryError, TriangleMesh};
+use crate::{positive, revolve, GeometryError, Master, TriangleMesh};
 use std::f64::consts::{PI, TAU};
 
 /// 이웃한 코일 중심의 최대 간격. 코일 지름에 대한 비율이며, 나머지가 눌려 붙는 부분이다.
@@ -163,6 +163,23 @@ fn arc(profile: &mut Vec<P>, center: P, r: f64, end: P) -> Result<(), GeometryEr
 }
 
 impl CoilVessel {
+    /// 몰드로 뜰 겉모양. 맨 위 코일의 둥근 윗부분은 곧게 세운다.
+    pub fn master(&self) -> Master {
+        let height = self.inner()[0][1];
+        let top = self.profile.len() - 1 - self.inner().len();
+        let outer = &self.profile[1..=top];
+        let near = |p: &P| p[1] >= height - self.coil / 2.0 - 1e-6;
+        let last = (0..outer.len())
+            .filter(|&i| near(&outer[i]))
+            .max_by(|&a, &b| outer[a][0].total_cmp(&outer[b][0]))
+            .unwrap_or(outer.len() - 1);
+        Master {
+            contour: outer[..=last].to_vec(),
+            height,
+            recess: None,
+        }
+    }
+
     pub fn mesh(&self, radial: u32) -> Result<TriangleMesh, GeometryError> {
         revolve(&self.profile, radial)
     }

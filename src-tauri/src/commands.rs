@@ -3,10 +3,10 @@ use crate::state::AppState;
 use crate::transfer::encode_mesh;
 use ceramic_application::{
     build_glazed, build_mesh, export_mesh, inspect, unfold, wheel_drawings, Basis, Document,
-    DocumentView, Edit, Inspection, SeamChoice, ShapeCheck, WheelMeasure, WheelSection,
+    DocumentView, Edit, Inspection, MoldReport, SeamChoice, ShapeCheck, WheelMeasure, WheelSection,
 };
-use ceramic_domain::{Clay, Firing, Generator, Glaze, Invalid, Material, SceneObject};
-use ceramic_geometry::{Drawing, Outline, Piece};
+use ceramic_domain::{Clay, Firing, Generator, Glaze, Invalid, Material, Mold, SceneObject};
+use ceramic_geometry::{Drawing, Outline, Piece, TriangleMesh};
 use ceramic_io::{Paper, TemplateInfo};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -189,6 +189,67 @@ pub enum ModelFormat {
     Obj,
 }
 
+/// 몰드 파트 하나의 메시. 형식은 `transfer::encode_mesh` 참고.
+#[tauri::command(async)]
+pub fn mold_mesh(generator: Generator, mold: Mold, clay: Clay, index: usize) -> Result<Response> {
+    let mesh = ceramic_application::mold_mesh(&generator, &mold, &clay, index).map_err(text)?;
+    Ok(Response::new(encode_mesh(&mesh)))
+}
+
+/// 몰드의 치수와 단면, 맞물림 검사. 편집 중 미리보기에도 쓴다.
+#[tauri::command(async)]
+pub fn mold_report(generator: Generator, mold: Mold, clay: Clay) -> Result<MoldReport> {
+    ceramic_application::mold_report(&generator, &mold, &clay).map_err(text)
+}
+
+/// 몰드 파트마다 파일 하나씩 저장하고 경로를 돌려준다. 취소하면 빈 목록.
+#[tauri::command(async)]
+pub fn export_mold(
+    app: AppHandle,
+    state: State<AppState>,
+    id: String,
+    format: ModelFormat,
+) -> Result<Vec<PathBuf>> {
+    let (object, clay) = {
+        let document = state.document();
+        let object = document.object(&id).map_err(text)?.clone();
+        (object, document.project().clay.clone())
+    };
+    let parts = ceramic_application::export_mold(&object, &clay).map_err(text)?;
+    let Some(folder) = dialogs::pick_export_folder(&app) else {
+        return Ok(Vec::new());
+    };
+    parts
+        .iter()
+        .map(|(part, mesh)| {
+            let name = format!("{} 몰드 {part}", object.name);
+            let stem = format!("{}-몰드-{part}-mm", file_name(&object.name));
+            save_model(&folder, &stem, format, mesh, &name, "mm plaster mold")
+        })
+        .collect()
+}
+
+fn save_model(
+    folder: &Path,
+    stem: &str,
+    format: ModelFormat,
+    mesh: &TriangleMesh,
+    name: &str,
+    note: &str,
+) -> Result<PathBuf> {
+    let path = match format {
+        ModelFormat::Stl => {
+            let path = free_path(folder, stem, "stl");
+            ceramic_io::save_stl(&path, mesh, note).map(|()| path)
+        }
+        ModelFormat::Obj => {
+            let path = free_path(folder, stem, "obj");
+            ceramic_io::save_obj(&path, mesh, name, note).map(|()| path)
+        }
+    };
+    path.map_err(text)
+}
+
 /// 객체마다 파일 하나씩 저장하고 경로를 돌려준다. 취소하면 빈 목록.
 #[tauri::command(async)]
 pub fn export_model(
@@ -224,18 +285,14 @@ pub fn export_model(
     let mut written = Vec::with_capacity(objects.len());
     for (object, mesh) in objects.iter().zip(&meshes) {
         let stem = format!("{}-{label}-mm", file_name(&object.name));
-        let path = match format {
-            ModelFormat::Stl => {
-                let path = free_path(&folder, &stem, "stl");
-                ceramic_io::save_stl(&path, mesh, note).map(|()| path)
-            }
-            ModelFormat::Obj => {
-                let path = free_path(&folder, &stem, "obj");
-                ceramic_io::save_obj(&path, mesh, &object.name, note).map(|()| path)
-            }
-        }
-        .map_err(text)?;
-        written.push(path);
+        written.push(save_model(
+            &folder,
+            &stem,
+            format,
+            mesh,
+            &object.name,
+            note,
+        )?);
     }
     Ok(written)
 }

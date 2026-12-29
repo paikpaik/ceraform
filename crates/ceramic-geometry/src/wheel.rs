@@ -3,7 +3,7 @@
 use crate::curve::smooth;
 use crate::polygon::is_simple;
 use crate::sweep::tangents;
-use crate::{positive, revolve, GeometryError, TriangleMesh};
+use crate::{positive, revolve, GeometryError, Master, Recess, TriangleMesh};
 
 type P = [f64; 2];
 
@@ -53,6 +53,8 @@ pub struct Wheel {
     pub profile: Vec<P>,
     /// 바닥에 닿는 곳에서 가장 높은 곳까지의 바깥 윤곽
     pub silhouette: Vec<P>,
+    /// 바닥에 닿는 곳에서 입구까지, 입술을 둥글리기 전의 겉면
+    pub contour: Vec<P>,
     /// 굽을 깎기 전, 물레에서 뽑은 바깥 선. 아래에서 위로.
     pub thrown: Vec<P>,
     /// 둥글리기 전의 안쪽 선. 아래에서 위로.
@@ -316,6 +318,7 @@ pub fn wheel(spec: &Spec) -> Result<Wheel, GeometryError> {
     Ok(Wheel {
         profile,
         silhouette,
+        contour,
         thrown,
         inner: guide,
         floor,
@@ -389,6 +392,20 @@ impl Wheel {
         profile.extend(self.profile[top..self.profile.len() - 1].iter().rev());
         profile.push([0.0, self.profile[top][1]]);
         revolve(&profile, radial)
+    }
+
+    /// 몰드로 뜰 겉모양
+    pub fn master(&self) -> Master {
+        let recess = (self.recess > 0.0).then(|| Recess {
+            radius: self.profile[1][0],
+            depth: self.recess,
+            edge: self.profile[2][1],
+        });
+        Master {
+            contour: self.contour.clone(),
+            height: self.height(),
+            recess,
+        }
     }
 
     pub fn height(&self) -> f64 {

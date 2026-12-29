@@ -285,6 +285,7 @@ fn edit_project(project: &mut Project, edit: Edit) -> Result<Option<String>, App
                 generator,
                 coats: Vec::new(),
                 firing: None,
+                mold: None,
             };
             return insert(project, project.objects.len(), object).map(Some);
         }
@@ -321,6 +322,8 @@ fn edit_project(project: &mut Project, edit: Edit) -> Result<Option<String>, App
                     generator: part.generator,
                     coats: object.coats.clone(),
                     firing: object.firing.clone(),
+                    // 몰드는 몸통인 첫 파트의 것이다.
+                    mold: object.mold.filter(|_| i == 0),
                 };
                 let id = insert(project, index + i, restored)?;
                 first.get_or_insert(id);
@@ -358,6 +361,7 @@ fn edit_project(project: &mut Project, edit: Edit) -> Result<Option<String>, App
                     generator,
                     coats: Vec::new(),
                     firing: None,
+                    mold: None,
                 };
                 return insert(project, index + 1, object).map(Some);
             };
@@ -448,6 +452,7 @@ fn join(
         },
         coats: base.coats,
         firing: base.firing,
+        mold: base.mold,
     };
     insert(project, index, joined)
 }

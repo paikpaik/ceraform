@@ -17,6 +17,10 @@ import { DEFAULT_DRILL, PiercePanel, type Drill } from "../features/inspector/Pi
 import { PlacementFields } from "../features/inspector/PlacementFields";
 import { SectionPanel, TemplatePanel } from "../features/template/TemplatePanel";
 import { ShapeFields } from "../features/inspector/ShapeFields";
+import { canMold, moldScene, type MoldView } from "../features/mold/mold";
+import { MoldDrawing } from "../features/mold/MoldDrawing";
+import { MoldPanel } from "../features/mold/MoldPanel";
+import { useMold } from "../features/mold/useMold";
 import { ObjectPanel } from "../features/objects/ObjectPanel";
 import { besideAll, createShape, hasUnevenWall, hostFor, iconOf, isVessel, isWheel } from "../features/objects/presets";
 import { readPhoto, type LoadedPhoto } from "../features/photo/image";
@@ -51,7 +55,8 @@ export function App() {
   const [sculptOn, setSculptOn] = useState(false);
   const [drill, setDrill] = useState<Drill>(DEFAULT_DRILL);
   const [drillOn, setDrillOn] = useState(false);
-  const [preview, setPreview] = useState<({ id: string } & Partial<Pick<SceneObject, "generator" | "coats">>) | null>(null);
+  const [preview, setPreview] = useState<({ id: string } & Partial<Pick<SceneObject, "generator" | "coats" | "mold">>) | null>(null);
+  const [moldView, setMoldView] = useState<{ id: string; view: MoldView } | null>(null);
   const [colorPreview, setColorPreview] = useState<string | null>(null);
   const [shapeError, setShapeError] = useState<string | null>(null);
   const [template, setTemplate] = useState<TemplateOptions>({
@@ -80,10 +85,19 @@ export function App() {
   const pierce = useMemo(() => (drillId ? { id: drillId, radiusMm: drill.diameterMm / 2 } : null), [drillId, drill]);
   /** 속성 패널과 도면 편집기가 다루는 대상. */
   const target: Part | null = part ?? selected;
-  const shown = useMemo(
+  const drafted = useMemo(
     () =>
       preview ? objects.map((o) => (o.id === preview.id ? { ...o, ...preview } : o)) : objects,
     [objects, preview],
+  );
+  const molded = drafted.find((o) => o.id === selected?.id) ?? null;
+  const clayNow = doc?.project.clay ?? null;
+  const moldResult = useMold(molded?.id ?? null, molded?.generator ?? null, molded?.mold ?? null, clayNow);
+  const section = moldResult.report?.section ?? null;
+  const viewing = section && molded?.mold && moldView?.id === molded.id ? moldView.view : null;
+  const shown = useMemo(
+    () => (viewing ? moldScene(molded!, molded!.mold!, section!, clayNow!, viewing) : drafted),
+    [viewing, molded, section, clayNow, drafted],
   );
 
   const act = useCallback(
@@ -144,7 +158,10 @@ export function App() {
       enqueue,
       accept,
       select: (id) => choose(id, false),
-      capture: (wanted, angle, id) => viewport.current!.capture(wanted, angle, id),
+      capture: (wanted, angle, id) => {
+        setMoldView(null);
+        return viewport.current!.capture(wanted, angle, id);
+      },
     },
     (text) => setNotice(`Claude: ${text}`),
   );
@@ -233,6 +250,12 @@ export function App() {
     }
   };
 
+  const exportMold = async (id: string, format: api.ModelFormat) => {
+    setNotice(null);
+    const files = await run(() => api.exportMold(id, format));
+    if (files?.length) setNotice(`몰드 파트 ${files.length}개를 저장했습니다 (단위 mm, 실제 크기)`);
+  };
+
   const savePicture = async (background: string | null) => {
     setNotice(null);
     const saved = await run(async () => api.savePicture(await viewport.current!.picture(background)));
@@ -294,15 +317,18 @@ export function App() {
         <Viewport
           ref={viewport}
           objects={shown}
-          selectedIds={selectedIds}
+          stage={viewing && { key: `${selected!.id}/${viewing}`, spread: viewing === "open" }}
+          selectedIds={viewing ? [] : selectedIds}
           kiln={kiln}
-          onSelect={choose}
+          onSelect={(id, additive) => {
+            if (!viewing) choose(id, additive);
+          }}
           onTransform={(id, transform) => {
             const object = objects.find((o) => o.id === id);
             if (object) void replace({ ...object, transform });
           }}
-          sculpt={sculpt}
-          pierce={pierce}
+          sculpt={viewing ? null : sculpt}
+          pierce={viewing ? null : pierce}
           onPierce={drillAt}
           onStrokeEnd={endStroke}
           onError={setError}
@@ -317,7 +343,8 @@ export function App() {
             notice && <Toast tone="status" text={notice} onClose={() => setNotice(null)} />
           )}
         </Viewport>
-        {selected && generator?.type === "wheel" && (
+        {viewing && <MoldDrawing section={section!} />}
+        {!viewing && selected && generator?.type === "wheel" && (
           <WheelEditor
             key={`${selected.id}/${partPath}`}
             wheel={generator}
@@ -326,7 +353,7 @@ export function App() {
             onCommit={(next) => commit({ generator: next })}
           />
         )}
-        {selected && profile && (
+        {!viewing && selected && profile && (
           <ProfileEditor
             key={`${selected.id}/${partPath}`}
             kind={profile.kind}
@@ -428,6 +455,20 @@ export function App() {
               <PiercePanel active={drillOn} drill={drill} onToggle={setDrillOn} onDrill={setDrill} />
               {!sculpted && <SculptStart onStart={(detailMm) => void prepareSculpt(selected.id, detailMm)} />}
             </Section>
+            {(canMold(selected.generator) || selected.mold) && (
+              <Section title="석고 몰드">
+                <MoldPanel
+                  generator={selected.generator}
+                  mold={selected.mold}
+                  {...moldResult}
+                  view={viewing}
+                  onView={(view) => setMoldView(view && { id: selected.id, view })}
+                  onChange={(mold) => void replace({ ...selected, mold })}
+                  onPreview={(mold) => setPreview(mold && { id: selected.id, mold })}
+                  onExport={(format) => void exportMold(selected.id, format)}
+                />
+              </Section>
+            )}
             <GlazePanel
               key={selected.id}
               object={selected}

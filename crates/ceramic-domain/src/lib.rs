@@ -1,6 +1,7 @@
 //! 프로젝트 파일에 저장되는 모델. 치수는 모두 소성 후 완성 크기(mm)다.
 
 mod glaze;
+mod mold;
 mod photo;
 mod sculpt;
 
@@ -8,13 +9,14 @@ pub use glaze::{
     Atmosphere, Coat, CoatArea, Cooling, Firing, Glaze, Ingredient, Layer, Look, Makeup, Material,
     Recipe, Sample, MAX_COATS,
 };
+pub use mold::{Mold, MoldOutside};
 pub use photo::{Photo, PhotoImage};
 pub use sculpt::SculptMesh;
 
 use serde::{Deserialize, Serialize};
 
-/// 2: 조각 메시 추가. 3: 볼, 물대, 뚜껑 추가. 4: 물레 추가. 5: 물레에 사진 추가. 6: 유약과 소성 색 추가. 7: 유약 배합, 소성, 점토 열팽창 추가. 앞 버전과 겹치는 부분은 같은 형식이다.
-pub const SCHEMA_VERSION: u32 = 7;
+/// 2: 조각 메시 추가. 3: 볼, 물대, 뚜껑 추가. 4: 물레 추가. 5: 물레에 사진 추가. 6: 유약과 소성 색 추가. 7: 유약 배합, 소성, 점토 열팽창 추가. 8: 석고 몰드 추가. 앞 버전과 겹치는 부분은 같은 형식이다.
+pub const SCHEMA_VERSION: u32 = 8;
 pub const MAX_DIMENSION_MM: f64 = 10_000.0;
 const MAX_POINTS: usize = 500;
 const MAX_NAME_CHARS: usize = 100;
@@ -96,6 +98,9 @@ pub struct SceneObject {
     /// 이 객체만 따로 굽는 소성. 없으면 프로젝트의 소성을 따른다.
     #[serde(default)]
     pub firing: Option<Firing>,
+    /// 이 기물을 떠내는 석고 몰드
+    #[serde(default)]
+    pub mold: Option<Mold>,
 }
 
 impl SceneObject {
@@ -104,6 +109,7 @@ impl SceneObject {
         validate_name(&self.name)?;
         self.transform.validate()?;
         self.firing.as_ref().map_or(Ok(()), Firing::validate)?;
+        self.mold.as_ref().map_or(Ok(()), Mold::validate)?;
         glaze::validate_coats(&self.coats)
     }
 }

@@ -340,6 +340,13 @@ main { display: flex; flex-direction: column; min-width: 0; }
 .profile svg:focus-visible { outline: none; }
 .section-shape { fill: #c79a7840; stroke: #8a6a52; }
 .section-shape.mirror { fill: #c79a7820; stroke: #cdbcae; }
+.plaster { fill: #f1f3f6; }
+.plaster-edge { stroke: #8b95a6; stroke-linejoin: round; }
+.hatch { stroke: #ccd3dd; }
+.parting { fill: none; stroke: #8b95a6; }
+.key { fill: var(--porcelain); stroke: #8b95a6; }
+.trim { stroke: var(--cobalt); fill: none; }
+.dimensions .trim-label { fill: var(--cobalt-deep); }
 .dimensions { pointer-events: none; font-variant-numeric: tabular-nums; }
 .dimensions path { fill: none; stroke: #7d889b; }
 .dimensions text { fill: var(--ink-soft); paint-order: stroke; stroke: #fff; stroke-width: 0.25em; }

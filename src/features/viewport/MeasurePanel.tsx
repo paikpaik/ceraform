@@ -2,8 +2,8 @@ import type { Measured } from "./measure";
 
 interface MeasurePanelProps {
   measured: Measured | null;
-  /** 완성 크기에 곱하면 성형 크기가 된다. */
-  forming: number;
+  /** 완성 크기에 곱하면 성형 크기가 된다. 실제 크기를 재고 있으면 null. */
+  forming: number | null;
 }
 
 /** 잰 값을 완성 크기와 성형 크기로 보여 준다. */
@@ -36,8 +36,8 @@ export function MeasurePanel({ measured, forming }: MeasurePanelProps) {
         <thead>
           <tr>
             <th scope="col">mm</th>
-            <th scope="col">완성</th>
-            <th scope="col">성형</th>
+            <th scope="col">{forming === null ? "실제" : "완성"}</th>
+            {forming !== null && <th scope="col">성형</th>}
           </tr>
         </thead>
         <tbody>
@@ -45,7 +45,7 @@ export function MeasurePanel({ measured, forming }: MeasurePanelProps) {
             <tr key={name} className={i === 0 ? "strong" : undefined}>
               <th scope="row">{name}</th>
               <td>{mm(value, 1)}</td>
-              <td>{mm(value, forming)}</td>
+              {forming !== null && <td>{mm(value, forming)}</td>}
             </tr>
           ))}
         </tbody>
