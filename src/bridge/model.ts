@@ -128,17 +128,27 @@ export interface Mold {
   draftDeg: number;
 }
 
-/** 석고 파트와, 그 파트를 부어 만드는 거푸집. */
-export type MoldKind = "plaster" | "form";
+/** 저장할 것. 석고 파트이거나, 그 파트를 부어 만드는 거푸집이다. */
+export type MoldOutput = { kind: "plaster" } | { kind: "form"; bedMm: number };
+export type MoldKind = MoldOutput["kind"];
+
+/** 화면에 보일 조각 하나. form은 `MoldReport.forms`의 순서와 그 안에서 나눈 조각의 순서다. */
+export type MoldShape = { kind: "plaster"; index: number } | { kind: "form"; index: number; print: number; bedMm: number };
 
 export interface MoldPiece {
   name: string;
   size: Size;
 }
 
+/** 거푸집 조각 하나와, 프린터에 맞게 나눈 조각들. 나누지 않았으면 하나다. */
+export interface MoldForm extends MoldPiece {
+  /** at은 나누기 전 자리의 [x, z]. */
+  prints: { size: Size; at: Point }[];
+}
+
 export interface MoldReport {
   parts: MoldPiece[];
-  forms: MoldPiece[];
+  forms: MoldForm[];
   slipMl: number;
   plasterCm3: number;
   /** 떠낸 기물의 목표 두께(성형 크기). */
@@ -147,6 +157,8 @@ export interface MoldReport {
   sound: boolean;
   /** 거푸집에 부으면 몰드 파트와 같은 모양이 나오는지. */
   formSound: boolean;
+  /** 프린터에 맞게 나눌 수 없는 이유. 이때 forms는 나누지 않은 조각이다. */
+  formProblem: string | null;
   section: MoldSection;
 }
 

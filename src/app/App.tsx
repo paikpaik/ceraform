@@ -17,7 +17,7 @@ import { DEFAULT_DRILL, PiercePanel, type Drill } from "../features/inspector/Pi
 import { PlacementFields } from "../features/inspector/PlacementFields";
 import { SectionPanel, TemplatePanel } from "../features/template/TemplatePanel";
 import { ShapeFields } from "../features/inspector/ShapeFields";
-import { canMold, moldScene, type MoldView } from "../features/mold/mold";
+import { canMold, moldScene, rememberBed, rememberedBed, type MoldView } from "../features/mold/mold";
 import { MoldDrawing } from "../features/mold/MoldDrawing";
 import { MoldPanel } from "../features/mold/MoldPanel";
 import { useMold } from "../features/mold/useMold";
@@ -56,6 +56,7 @@ export function App() {
   const [drill, setDrill] = useState<Drill>(DEFAULT_DRILL);
   const [drillOn, setDrillOn] = useState(false);
   const [preview, setPreview] = useState<({ id: string } & Partial<Pick<SceneObject, "generator" | "coats" | "mold">>) | null>(null);
+  const [bedMm, setBedMm] = useState(rememberedBed);
   const [moldView, setMoldView] = useState<{ id: string; view: MoldView } | null>(null);
   const [colorPreview, setColorPreview] = useState<string | null>(null);
   const [shapeError, setShapeError] = useState<string | null>(null);
@@ -92,12 +93,12 @@ export function App() {
   );
   const molded = drafted.find((o) => o.id === selected?.id) ?? null;
   const clayNow = doc?.project.clay ?? null;
-  const moldResult = useMold(molded?.id ?? null, molded?.generator ?? null, molded?.mold ?? null, clayNow);
+  const moldResult = useMold(molded?.id ?? null, molded?.generator ?? null, molded?.mold ?? null, clayNow, bedMm);
   const moldNow = moldResult.report;
   const viewing = moldNow && molded?.mold && moldView?.id === molded.id ? moldView.view : null;
   const shown = useMemo(
-    () => (viewing ? moldScene(molded!, molded!.mold!, moldNow!, clayNow!, viewing) : drafted),
-    [viewing, molded, moldNow, clayNow, drafted],
+    () => (viewing ? moldScene(molded!, molded!.mold!, moldNow!, clayNow!, viewing, bedMm) : drafted),
+    [viewing, molded, moldNow, clayNow, drafted, bedMm],
   );
 
   const act = useCallback(
@@ -252,7 +253,7 @@ export function App() {
 
   const exportMold = async (id: string, kind: MoldKind, format: api.ModelFormat) => {
     setNotice(null);
-    const files = await run(() => api.exportMold(id, kind, format));
+    const files = await run(() => api.exportMold(id, kind === "form" ? { kind, bedMm } : { kind }, format));
     if (files?.length) setNotice(`${kind === "form" ? "거푸집 조각" : "몰드 파트"} ${files.length}개를 저장했습니다 (단위 mm, 실제 크기)`);
   };
 
@@ -462,6 +463,11 @@ export function App() {
                   mold={selected.mold}
                   {...moldResult}
                   view={viewing}
+                  bedMm={bedMm}
+                  onBed={(value) => {
+                    rememberBed(value);
+                    setBedMm(value);
+                  }}
                   onView={(view) => setMoldView(view && { id: selected.id, view })}
                   onChange={(mold) => void replace({ ...selected, mold })}
                   onPreview={(mold) => setPreview(mold && { id: selected.id, mold })}

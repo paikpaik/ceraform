@@ -135,7 +135,7 @@ export function Viewport(props: ViewportProps) {
         try {
           const [generator, glazed, piece] = JSON.parse(wanted) as [Generator, boolean, Shown["piece"] | null];
           const mesh = piece
-            ? await moldMesh(generator, piece.mold, piece.clay, piece.kind, piece.index)
+            ? await moldMesh(generator, piece.mold, piece.clay, piece.shape)
             : await generateMesh(generator, glazed);
           if (jobs.get(id) !== job) return;
           scene.current?.setGeometry(id, mesh);

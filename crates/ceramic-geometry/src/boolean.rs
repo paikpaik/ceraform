@@ -8,6 +8,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 pub enum BooleanOp {
     Union,
     Difference,
+    Intersection,
 }
 
 /// 닫힌 두 솔리드를 합치거나 뺀다. 남는 부분이 없으면 빈 메시를 돌려준다.
@@ -24,6 +25,7 @@ pub fn boolean(
         let op = match op {
             BooleanOp::Union => OpType::Add,
             BooleanOp::Difference => OpType::Subtract,
+            BooleanOp::Intersection => OpType::Intersect,
         };
         let engine = if robust {
             BooleanEngine::Auto

@@ -12,8 +12,9 @@ import type {
   Inspection,
   Material,
   Mold,
-  MoldKind,
+  MoldOutput,
   MoldReport,
+  MoldShape,
   PhotoDraft,
   PhotoOptions,
   PieceSummary,
@@ -112,12 +113,12 @@ export type ModelFormat = "stl" | "obj";
 export const exportModel = (ids: string[], basis: Basis, format: ModelFormat) =>
   invoke<string[]>("export_model", { ids, basis, format });
 
-export const moldMesh = async (generator: Generator, mold: Mold, clay: Clay, kind: MoldKind, index: number): Promise<MeshData> =>
-  decodeMesh(await invoke<ArrayBuffer>("mold_mesh", { generator, mold, clay, kind, index }));
-export const moldReport = (generator: Generator, mold: Mold, clay: Clay) =>
-  invoke<MoldReport>("mold_report", { generator, mold, clay });
-export const exportMold = (id: string, kind: MoldKind, format: ModelFormat) =>
-  invoke<string[]>("export_mold", { id, kind, format });
+export const moldMesh = async (generator: Generator, mold: Mold, clay: Clay, shape: MoldShape): Promise<MeshData> =>
+  decodeMesh(await invoke<ArrayBuffer>("mold_mesh", { generator, mold, clay, shape }));
+export const moldReport = (generator: Generator, mold: Mold, clay: Clay, bedMm: number) =>
+  invoke<MoldReport>("mold_report", { generator, mold, clay, bedMm });
+export const exportMold = (id: string, output: MoldOutput, format: ModelFormat) =>
+  invoke<string[]>("export_mold", { id, output, format });
 
 export const checkShape = (id: string) => invoke<ShapeCheck>("check_shape", { id });
 

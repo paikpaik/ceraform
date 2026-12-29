@@ -5,22 +5,48 @@ use crate::model::{Size, RADIAL_SEGMENTS};
 use crate::wheel::section_of;
 use crate::{AppError, Basis};
 use ceramic_domain::{Clay, Generator, Mold, MoldOutside, SceneObject};
-use ceramic_geometry::{self as geo, FormPiece, GeometryError, MoldPart, TriangleMesh};
+use ceramic_geometry::{self as geo, FormPiece, FormPrint, GeometryError, MoldPart, TriangleMesh};
 use serde::{Deserialize, Serialize};
 
-/// 석고 파트와, 그 파트를 부어 만드는 거푸집.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum MoldKind {
+/// 저장할 것. 석고 파트이거나, 그 파트를 부어 만드는 거푸집이다.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum MoldOutput {
     Plaster,
-    Form,
+    /// 가로세로가 `bed_mm`을 넘는 조각은 나눈다.
+    Form {
+        bed_mm: f64,
+    },
+}
+
+/// 화면에 보일 조각 하나
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum MoldShape {
+    Plaster {
+        index: usize,
+    },
+    /// `MoldReport::forms`의 순서와 그 안에서 나눈 조각의 순서
+    Form {
+        index: usize,
+        print: usize,
+        bed_mm: f64,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MoldReport {
     pub parts: Vec<MoldPiece>,
-    pub forms: Vec<MoldPiece>,
+    pub forms: Vec<MoldForm>,
     /// 스페어까지 채우는 흙물
     pub slip_ml: f64,
     /// 굳은 석고의 부피
@@ -31,6 +57,8 @@ pub struct MoldReport {
     pub sound: bool,
     /// 거푸집에 석고를 부으면 몰드 파트와 같은 모양이 나오는지
     pub form_sound: bool,
+    /// 프린터에 맞게 나눌 수 없는 이유. 이때 `forms`에는 나누지 않은 조각이 들어 있다.
+    pub form_problem: Option<String>,
     pub section: MoldSection,
 }
 
@@ -39,6 +67,23 @@ pub struct MoldReport {
 pub struct MoldPiece {
     pub name: String,
     pub size: Size,
+}
+
+/// 거푸집 조각 하나와, 프린터에 맞게 나눈 조각들. 나누지 않았으면 하나다.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MoldForm {
+    pub name: String,
+    pub size: Size,
+    pub prints: Vec<MoldPrint>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MoldPrint {
+    pub size: Size,
+    /// 나누기 전 자리의 `[x, z]`
+    pub at: [f64; 2],
 }
 
 /// 회전축을 지나는 단면. 점은 `[축에서의 거리, 높이]`이며 실제 몰드 치수다.
@@ -141,15 +186,26 @@ pub fn mold_mesh(
     generator: &Generator,
     mold: &Mold,
     clay: &Clay,
-    kind: MoldKind,
-    index: usize,
+    shape: MoldShape,
 ) -> Result<TriangleMesh, AppError> {
     let made = design(generator, mold, clay)?;
-    let mesh = match kind {
-        MoldKind::Plaster => made.parts().get(index).map(|&part| made.mesh(part)),
-        MoldKind::Form => made.form_pieces().get(index).map(|&p| made.form_mesh(p)),
-    };
-    Ok(mesh.ok_or_else(|| AppError::Invalid("없는 몰드 파트입니다".into()))??)
+    let missing = || AppError::Invalid("없는 몰드 파트입니다".into());
+    match shape {
+        MoldShape::Plaster { index } => {
+            let part = made.parts().get(index).copied().ok_or_else(missing)?;
+            Ok(made.mesh(part)?)
+        }
+        MoldShape::Form {
+            index,
+            print,
+            bed_mm,
+        } => {
+            let piece = made.form_pieces().get(index).copied().ok_or_else(missing)?;
+            let prints = made.form_prints(piece, bed_mm)?;
+            let print = prints.into_iter().nth(print).ok_or_else(missing)?;
+            Ok(print.mesh)
+        }
+    }
 }
 
 /// 조각마다 따로 할 수 있는 계산을 동시에 한다. 순서는 그대로다.
@@ -174,30 +230,58 @@ fn whole(mesh: &TriangleMesh) -> bool {
     mesh.validate().is_ok() && mesh.shells().len() == 1
 }
 
+/// 거푸집 조각과, 프린터에 맞게 나눈 조각들
+type SplitForm = (FormPiece, Vec<FormPrint>);
+
 /// 거푸집을 모두 만들어, 부었을 때 몰드 파트가 되는지까지 검사한다.
-fn build_forms(made: &geo::Mold) -> Result<(Vec<(FormPiece, TriangleMesh)>, bool), AppError> {
+fn build_forms(made: &geo::Mold, bed_mm: f64) -> Result<(Vec<SplitForm>, bool), AppError> {
     let pieces = each(made.form_pieces(), |piece| {
-        let mesh = made.form_mesh(piece)?;
-        let mut sound = whole(&mesh);
+        let prints = made.form_prints(piece, bed_mm)?;
+        let mut sound = prints.iter().all(|print| whole(&print.mesh));
         if let FormPiece::Plate(part) = piece {
             sound = sound && made.plate_matches(part)?;
         }
-        Ok((piece, mesh, sound))
+        Ok((piece, prints, sound))
     })?;
     let sound = pieces.iter().all(|piece| piece.2);
-    let pieces = pieces.into_iter().map(|(piece, mesh, _)| (piece, mesh));
+    let pieces = pieces.into_iter().map(|(piece, prints, _)| (piece, prints));
     Ok((pieces.collect(), sound))
 }
 
-fn piece_of(name: &str, mesh: &TriangleMesh) -> MoldPiece {
+fn size_of(mesh: &TriangleMesh) -> Size {
     let (lo, hi) = mesh.bounds().expect("조각은 비어 있지 않다");
-    MoldPiece {
-        name: name.into(),
+    Size {
+        width: hi[0] - lo[0],
+        height: hi[1] - lo[1],
+        depth: hi[2] - lo[2],
+    }
+}
+
+fn form_of((piece, prints): &SplitForm) -> MoldForm {
+    let prints: Vec<_> = prints
+        .iter()
+        .map(|print| MoldPrint {
+            size: size_of(&print.mesh),
+            at: print.at,
+        })
+        .collect();
+    // 나눈 조각이 차지하는 전체 크기
+    let span = |axis: usize, of: fn(&Size) -> f64| {
+        let edge = |side: f64| {
+            prints
+                .iter()
+                .map(move |p| side * p.at[axis] + of(&p.size) / 2.0)
+        };
+        edge(1.0).fold(f64::MIN, f64::max) + edge(-1.0).fold(f64::MIN, f64::max)
+    };
+    MoldForm {
+        name: form_name(*piece).into(),
         size: Size {
-            width: hi[0] - lo[0],
-            height: hi[1] - lo[1],
-            depth: hi[2] - lo[2],
+            width: span(0, |s| s.width),
+            height: prints.iter().map(|p| p.size.height).fold(0.0, f64::max),
+            depth: span(1, |s| s.depth),
         },
+        prints,
     }
 }
 
@@ -214,13 +298,19 @@ pub fn mold_report(
     generator: &Generator,
     mold: &Mold,
     clay: &Clay,
+    bed_mm: f64,
 ) -> Result<MoldReport, AppError> {
     let made = design(generator, mold, clay)?;
     let (parts, forms) = std::thread::scope(|scope| {
-        let forms = scope.spawn(|| build_forms(&made));
+        let forms = scope.spawn(|| match build_forms(&made, bed_mm) {
+            Ok((forms, sound)) => Ok((forms, sound, None)),
+            // 나눌 수 없으면 나누지 않은 모습이라도 보인다. 석고 파트를 저장하는 데는 지장이 없다.
+            Err(problem) => build_forms(&made, f64::MAX)
+                .map(|(forms, _)| (forms, false, Some(problem.to_string()))),
+        });
         (build(&made), forms.join().expect("거푸집 계산이 멈췄다"))
     });
-    let ((parts, sound), (forms, form_sound)) = (parts?, forms?);
+    let ((parts, sound), (forms, form_sound, form_problem)) = (parts?, forms?);
     let wall = match body(generator).0 {
         Generator::Wheel {
             inner: None,
@@ -240,14 +330,15 @@ pub fn mold_report(
         wall_mm: wall.map(|w| w * Basis::Forming.scale(clay)),
         parts: parts
             .iter()
-            .map(|(part, mesh)| piece_of(name_of(*part), mesh))
+            .map(|(part, mesh)| MoldPiece {
+                name: name_of(*part).into(),
+                size: size_of(mesh),
+            })
             .collect(),
-        forms: forms
-            .iter()
-            .map(|(piece, mesh)| piece_of(form_name(*piece), mesh))
-            .collect(),
+        forms: forms.iter().map(form_of).collect(),
         sound,
         form_sound,
+        form_problem,
         section: MoldSection {
             half_width_mm: made.half_width,
             height_mm: made.height,
@@ -267,22 +358,35 @@ pub fn mold_report(
 pub fn export_mold(
     object: &SceneObject,
     clay: &Clay,
-    kind: MoldKind,
-) -> Result<Vec<(&'static str, TriangleMesh)>, AppError> {
+    output: MoldOutput,
+) -> Result<Vec<(String, TriangleMesh)>, AppError> {
     let mold = object
         .mold
         .as_ref()
         .ok_or_else(|| AppError::Invalid("이 기물에는 몰드가 없습니다".into()))?;
     let made = design(&object.generator, mold, clay)?;
-    let (pieces, sound): (Vec<_>, _) = match kind {
-        MoldKind::Plaster => {
+    let (pieces, sound): (Vec<_>, _) = match output {
+        MoldOutput::Plaster => {
             let (parts, sound) = build(&made)?;
-            let named = parts.into_iter().map(|(part, mesh)| (name_of(part), mesh));
+            let named = parts
+                .into_iter()
+                .map(|(part, mesh)| (name_of(part).to_string(), mesh));
             (named.collect(), sound)
         }
-        MoldKind::Form => {
-            let (forms, sound) = build_forms(&made)?;
-            let named = forms.into_iter().map(|(p, mesh)| (form_name(p), mesh));
+        MoldOutput::Form { bed_mm } => {
+            let (forms, sound) = build_forms(&made, bed_mm)?;
+            let named = forms.into_iter().flat_map(|(piece, prints)| {
+                let split = prints.len() > 1;
+                prints.into_iter().enumerate().map(move |(i, print)| {
+                    let name = form_name(piece);
+                    let name = if split {
+                        format!("{name} {}", i + 1)
+                    } else {
+                        name.to_string()
+                    };
+                    (name, print.mesh)
+                })
+            });
             (named.collect(), sound)
         }
     };

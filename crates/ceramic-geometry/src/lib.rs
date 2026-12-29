@@ -20,6 +20,7 @@ mod polygon;
 mod probe;
 mod revolve;
 mod sculpt;
+mod split;
 mod spout;
 mod sweep;
 mod trace;
@@ -40,6 +41,7 @@ pub use mold::{mold, Master, Mold, MoldOutside, MoldPart, MoldSpec, Recess, MOLD
 pub use probe::{Mouth, Probe};
 pub use revolve::{cup, cylinder, revolve};
 pub use sculpt::{thinnest, Brush, Hit, Ray, SculptTool, Sculptor};
+pub use split::FormPrint;
 pub use spout::{spout, Spout};
 pub use sweep::{handle, tube};
 pub use trace::{Photo, Trace};

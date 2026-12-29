@@ -1,4 +1,4 @@
-use ceramic_application::{export_mold, mold_report, Document, Edit, MoldKind};
+use ceramic_application::{export_mold, mold_report, Document, Edit, MoldOutput};
 use ceramic_domain::*;
 
 const MOLD: Mold = Mold {
@@ -102,9 +102,16 @@ fn round_vessels_make_sound_molds() {
     for (generator, parts) in cases {
         for outside in [MoldOutside::Block, MoldOutside::Round] {
             let mold = Mold { outside, ..MOLD };
-            let report = mold_report(&generator, &mold, &clay).unwrap();
+            let report = mold_report(&generator, &mold, &clay, 220.0).unwrap();
             assert!(report.sound && report.form_sound, "{generator:?}");
             assert_eq!(report.forms.len(), if parts == 3 { 5 } else { 3 });
+            for form in &report.forms {
+                let split = form.size.width.max(form.size.depth) > 220.0;
+                assert_eq!(form.prints.len() > 1, split, "{form:?}");
+                for print in &form.prints {
+                    assert!(print.size.width.max(print.size.depth) <= 220.0 + 1e-6);
+                }
+            }
             assert_eq!(report.parts.len(), parts, "{generator:?}");
         }
     }
@@ -114,7 +121,7 @@ fn round_vessels_make_sound_molds() {
 fn cavity_follows_the_shrinkage_and_ignores_the_rounded_lip() {
     let clay = Clay::example();
     let k = clay.forming_scale();
-    let report = mold_report(&cup(), &MOLD, &clay).unwrap();
+    let report = mold_report(&cup(), &MOLD, &clay, 220.0).unwrap();
     let section = &report.section;
     assert!((section.trim_mm - section.floor_mm - 90.0 * k).abs() < 0.05);
     // 입구 높이에서는 입술을 둥글리기 전의 겉지름이다.
@@ -168,23 +175,30 @@ fn mold_uses_the_body_only_and_survives_edits() {
     let clay = Clay::example();
     let mold = object.mold.unwrap();
     assert_eq!(
-        mold_report(&object.generator, &mold, &clay).unwrap(),
-        mold_report(&cup(), &MOLD, &clay).unwrap()
+        mold_report(&object.generator, &mold, &clay, 220.0).unwrap(),
+        mold_report(&cup(), &MOLD, &clay, 220.0).unwrap()
     );
-    let parts = export_mold(object, &clay, MoldKind::Plaster).unwrap();
+    let parts = export_mold(object, &clay, MoldOutput::Plaster).unwrap();
     assert_eq!(
-        parts.iter().map(|p| p.0).collect::<Vec<_>>(),
+        parts.iter().map(|p| p.0.as_str()).collect::<Vec<_>>(),
         ["앞쪽", "뒤쪽", "바닥"]
     );
-    let forms = export_mold(object, &clay, MoldKind::Form).unwrap();
+    let forms = export_mold(object, &clay, MoldOutput::Form { bed_mm: 220.0 }).unwrap();
     assert_eq!(
-        forms.iter().map(|p| p.0).collect::<Vec<_>>(),
+        forms.iter().map(|p| p.0.as_str()).collect::<Vec<_>>(),
         ["앞쪽 판", "뒤쪽 판", "앞뒤 틀", "바닥 판", "바닥 틀"]
     );
     // 출력판(z=0)에 바로 놓인다.
     for (name, mesh) in &forms {
         assert!(mesh.bounds().unwrap().0[2].abs() < 1e-6, "{name}");
     }
+
+    // 작은 프린터에서는 나눠 저장하고, 너무 작으면 이유를 알리되 석고 파트는 막지 않는다.
+    let forms = export_mold(object, &clay, MoldOutput::Form { bed_mm: 150.0 }).unwrap();
+    assert!(forms.iter().any(|p| p.0 == "앞쪽 판 2"));
+    let report = mold_report(&cup(), &MOLD, &clay, 40.0).unwrap();
+    assert!(report.sound && !report.form_sound);
+    assert!(report.form_problem.unwrap().contains("프린터"));
 
     document.apply(4, Edit::SeparateObject { id: mug }).unwrap();
     let molds: Vec<_> = document.project().objects.iter().map(|o| o.mold).collect();
@@ -200,13 +214,15 @@ fn refuses_what_a_split_mold_cannot_release() {
         height_mm: 60.0,
         wall_mm: Some(5.0),
     };
-    let reason = mold_report(&block, &MOLD, &clay).unwrap_err().to_string();
+    let reason = mold_report(&block, &MOLD, &clay, 220.0)
+        .unwrap_err()
+        .to_string();
     assert!(reason.contains("둥근 기물"));
     let thin = Mold {
         plaster_mm: 5.0,
         ..MOLD
     };
-    assert!(mold_report(&cup(), &thin, &clay).is_err());
+    assert!(mold_report(&cup(), &thin, &clay, 220.0).is_err());
 }
 
 #[test]
