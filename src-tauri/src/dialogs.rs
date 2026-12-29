@@ -84,7 +84,7 @@ pub fn pick_picture_path(app: &AppHandle, name: &str) -> Option<PathBuf> {
 pub fn pick_export_folder(app: &AppHandle) -> Option<PathBuf> {
     app.dialog()
         .file()
-        .set_title("STL을 저장할 폴더")
+        .set_title("3D 파일을 저장할 폴더")
         .blocking_pick_folder()?
         .into_path()
         .ok()

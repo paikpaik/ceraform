@@ -68,7 +68,7 @@ fn main() {
             photo::keep_photo,
             photo::photo_image,
             commands::inspect_object,
-            commands::export_stl,
+            commands::export_model,
             commands::check_shape,
             sculpt::sculpt_pick,
             sculpt::sculpt_begin,

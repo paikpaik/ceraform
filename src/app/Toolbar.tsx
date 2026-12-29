@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { ModelFormat } from "../bridge/commands";
 import type { Basis, DocumentView } from "../bridge/model";
 import { Icon, Logo } from "../components/Icon";
 import { IconButton } from "../components/IconButton";
@@ -12,7 +13,7 @@ interface ToolbarProps {
   selectedCount: number;
   onAction(action: Action): void;
   onRename(name: string): void;
-  onExport(scope: "selected" | "all", basis: Basis): void;
+  onExport(scope: "selected" | "all", basis: Basis, format: ModelFormat): void;
   /** 배경이 null이면 투명하다. */
   onPicture(background: string | null): void;
 }
@@ -46,6 +47,11 @@ export function Toolbar({ document, selectedCount, onAction, onRename, onExport,
 const BASES = [
   { value: "finished", label: "완성 크기" },
   { value: "forming", label: "성형 크기" },
+] as const;
+
+const FORMATS = [
+  { value: "stl", label: "STL" },
+  { value: "obj", label: "OBJ" },
 ] as const;
 
 const BACKGROUNDS = [
@@ -102,10 +108,11 @@ function ChatMenu() {
 function ExportMenu({ selectedCount, total, onExport, onPicture }: ExportMenuProps) {
   const [open, setOpen] = useState(false);
   const [basis, setBasis] = useState<Basis>("finished");
+  const [format, setFormat] = useState<ModelFormat>("stl");
   const [background, setBackground] = useState<"white" | "clear">("white");
   const send = (scope: "selected" | "all") => {
     setOpen(false);
-    onExport(scope, basis);
+    onExport(scope, basis, format);
   };
   return (
     <div className="menu">
@@ -115,9 +122,11 @@ function ExportMenu({ selectedCount, total, onExport, onPicture }: ExportMenuPro
       </button>
       {open && (
         <Popover onClose={() => setOpen(false)}>
-          <h3>3D 파일 (STL)</h3>
+          <h3>3D 파일</h3>
+          <Segmented<ModelFormat> label="형식" value={format} options={FORMATS} onChange={setFormat} />
           <Segmented<Basis> label="치수 기준" value={basis} options={BASES} onChange={setBasis} />
           <p className="hint">
+            {format === "stl" ? "3D 프린터용입니다. " : "Rhino나 Blender로 옮길 때 씁니다. 단위는 mm입니다. "}
             {basis === "finished" ? "구운 뒤의 크기 그대로입니다." : "점토의 수축률만큼 크게 저장합니다."}
           </p>
           <div className="actions">

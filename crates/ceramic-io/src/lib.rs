@@ -211,6 +211,26 @@ pub fn save_stl(path: &Path, mesh: &TriangleMesh, note: &str) -> Result<(), IoEr
     write_atomic(path, &encode_stl(mesh, note))
 }
 
+/// OBJ. `mesh`는 STL과 같은 Z축이 위인 메시이고, 파일에는 OBJ의 관례대로 Y축을 위로 적는다.
+pub fn save_obj(path: &Path, mesh: &TriangleMesh, name: &str, note: &str) -> Result<(), IoError> {
+    write_atomic(path, encode_obj(mesh, name, note).as_bytes())
+}
+
+fn encode_obj(mesh: &TriangleMesh, name: &str, note: &str) -> String {
+    use std::fmt::Write;
+    // 줄이 바뀌면 다른 명령으로 읽힌다.
+    let name = name.replace(char::is_control, " ");
+    let mut out = format!("# Ceraform OBJ {note}\no {name}\n");
+    for [x, y, z] in &mesh.positions {
+        let _ = writeln!(out, "v {x:.5} {z:.5} {:.5}", -y);
+    }
+    for t in &mesh.indices {
+        let [a, b, c] = t.map(|i| i + 1);
+        let _ = writeln!(out, "f {a} {b} {c}");
+    }
+    out
+}
+
 fn encode_stl(mesh: &TriangleMesh, note: &str) -> Vec<u8> {
     let mut header = [b' '; 80];
     // "solid"로 시작하면 텍스트 STL로 오인하는 프로그램이 있다.
@@ -285,5 +305,39 @@ mod tests {
         assert_eq!(bytes.len(), 84 + 50 * 12);
         assert!(bytes.starts_with(b"Ceraform STL mm finished"));
         assert_eq!(u32::from_le_bytes(bytes[80..84].try_into().unwrap()), 12);
+    }
+
+    #[test]
+    fn obj_stands_upright_and_keeps_faces_outward() {
+        // Z축이 위인 10 × 20 × 30 상자
+        let mut mesh = ceramic_geometry::block(10.0, 20.0, 30.0).unwrap();
+        for p in &mut mesh.positions {
+            *p = [p[0], -p[2], p[1]];
+        }
+        let volume = mesh.volume();
+        let text = encode_obj(&mesh, "컵\nf 1 1 1", "mm finished");
+        let numbers = |kind: &str| -> Vec<[f64; 3]> {
+            text.lines()
+                .filter_map(|line| line.strip_prefix(kind))
+                .map(|line| {
+                    let all: Vec<f64> = line.split(' ').map(|n| n.parse().unwrap()).collect();
+                    all.try_into().unwrap()
+                })
+                .collect()
+        };
+        let read = TriangleMesh {
+            positions: numbers("v "),
+            indices: numbers("f ")
+                .iter()
+                .map(|f| f.map(|i| i as u32 - 1))
+                .collect(),
+        };
+        let height = |axis: usize| {
+            let all = read.positions.iter().map(|p| p[axis]);
+            all.clone().fold(f64::MIN, f64::max) - all.fold(f64::MAX, f64::min)
+        };
+        assert_eq!([height(0), height(1), height(2)], [10.0, 30.0, 20.0]);
+        assert!(volume > 0.0 && (read.volume() - volume).abs() < 1e-6);
+        assert!(text.lines().any(|line| line == "o 컵 f 1 1 1"));
     }
 }
