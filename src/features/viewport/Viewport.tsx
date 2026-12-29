@@ -135,7 +135,7 @@ export function Viewport(props: ViewportProps) {
         try {
           const [generator, glazed, piece] = JSON.parse(wanted) as [Generator, boolean, Shown["piece"] | null];
           const mesh = piece
-            ? await moldMesh(generator, piece.mold, piece.clay, piece.index)
+            ? await moldMesh(generator, piece.mold, piece.clay, piece.kind, piece.index)
             : await generateMesh(generator, glazed);
           if (jobs.get(id) !== job) return;
           scene.current?.setGeometry(id, mesh);
@@ -192,6 +192,7 @@ export function Viewport(props: ViewportProps) {
     setMode(next);
     scene.current?.setGizmo(next);
   };
+  const fit = () => (spread ? scene.current?.lineUp() : scene.current?.fit());
   const movable = !sculpt && !pierce && !measuring && stage === null;
   const { dryingRate, firingRate } = kiln.clay;
   const press = useRef<(key: string) => void>(() => {});
@@ -201,7 +202,7 @@ export function Viewport(props: ViewportProps) {
     if (key === "m" && objects.length > 0) setMeasuring(!measuring);
     if (key === "escape") setMeasuring(false);
     if (key === "4") setFlat(!flat);
-    if (key === "f") scene.current?.fit();
+    if (key === "f") fit();
     if (key === "1") scene.current?.look("studio");
     if (key === "2") scene.current?.look("front");
     if (key === "3") scene.current?.look("top");
@@ -253,7 +254,7 @@ export function Viewport(props: ViewportProps) {
         <IconButton icon="top" label="위에서 보기" keys="3" onClick={() => scene.current?.look("top")} />
         <span className="divider" />
         <IconButton icon="flat" label="원근 없이 보기" keys="4" pressed={flat} onClick={() => setFlat(!flat)} />
-        <IconButton icon="fit" label="화면 맞춤" keys="F" onClick={() => scene.current?.fit()} />
+        <IconButton icon="fit" label="화면 맞춤" keys="F" onClick={fit} />
       </div>
       {objects.length > 0 && <span className="scale">격자 한 칸 10 mm</span>}
       {children}

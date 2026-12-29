@@ -15,10 +15,12 @@ const RADIAL: u32 = MOLD_RADIAL;
 const KEY_MARGIN_MM: f64 = 4.0;
 /// 키가 솟은 높이를 밑면 반지름으로 나눈 값. 반구보다 낮아야 걸리지 않고 빠진다.
 const KEY_RISE: f64 = 0.6;
+/// 바닥 파트의 두 키 가운데 작은 쪽의 크기 비율
+const SMALL_KEY: f64 = 0.7;
 /// 맞물리는 구멍을 키보다 크게 파는 폭
 const KEY_CLEARANCE_MM: f64 = 0.3;
 /// 빼는 도형이 면과 겹치지 않게 석고 밖으로 내미는 길이
-const OVERSHOOT_MM: f64 = 5.0;
+pub(crate) const OVERSHOOT_MM: f64 = 5.0;
 
 /// 몰드로 뜰 겉모양. 입술은 떼어 낸 뒤 다듬으므로 둥글리기 전의 모양이다.
 #[derive(Debug, Clone, PartialEq)]
@@ -87,12 +89,12 @@ pub struct Mold {
     pub has_base: bool,
     /// 분할면에 놓는 키의 `[축에서의 거리, 높이]`
     pub keys: Vec<P>,
-    /// 바닥 파트 윗면에 솟은 키의 `[x, z]`
+    /// 바닥 파트 윗면에 솟은 키의 `[x, 밑면 반지름]`. 거푸집에서 빠지도록 앞뒤가 만나는 선에 놓는다.
     pub base_keys: Vec<P>,
-    outside: MoldOutside,
-    key_radius: f64,
-    contour: Vec<P>,
-    plug: Vec<P>,
+    pub(crate) outside: MoldOutside,
+    pub(crate) key_radius: f64,
+    pub(crate) contour: Vec<P>,
+    pub(crate) plug: Vec<P>,
 }
 
 fn invalid<T>(message: &'static str) -> Result<T, GeometryError> {
@@ -196,11 +198,10 @@ pub fn mold(master: &Master, spec: &MoldSpec, scale: f64) -> Result<Mold, Geomet
         .into_iter()
         .flat_map(|y| [[-beside(y), y], [beside(y), y]])
         .collect();
-    // 두 키를 한쪽으로 몰아 바닥 파트가 한 방향으로만 맞게 한다.
+    // 두 키의 크기를 다르게 해 바닥 파트가 한 방향으로만 맞게 한다.
     let base_keys = if has_base {
-        let (s, c) = (PI / 3.0).sin_cos();
-        let m = beside(floor);
-        vec![[m * c, m * s], [m * c, -m * s]]
+        let x = beside(floor);
+        vec![[-x, r], [x, r * SMALL_KEY]]
     } else {
         Vec::new()
     };
@@ -220,24 +221,33 @@ pub fn mold(master: &Master, spec: &MoldSpec, scale: f64) -> Result<Mold, Geomet
     })
 }
 
-/// 원점의 평면 위로 솟은 얕은 돔. 평면 아래는 석고 안에 묻힌다. 솟는 방향은 +Y다.
-fn dome(radius: f64, clearance: f64) -> Result<TriangleMesh, GeometryError> {
-    const STEPS: usize = 20;
+/// 원점의 평면 위로 솟은 얕은 돔. 솟는 방향은 +Y이고, 다른 도형에 이어지게 평면 아래로 `skirt`만큼 잇는다.
+pub(crate) fn cap(radius: f64, clearance: f64, skirt: f64) -> Result<TriangleMesh, GeometryError> {
+    const STEPS: usize = 12;
     let rise = radius * KEY_RISE;
     let sphere = (radius * radius + rise * rise) / (2.0 * rise);
     let center = rise - sphere;
     let sphere = sphere + clearance;
-    let profile: Vec<P> = (0..=STEPS)
-        .map(|i| {
-            let (s, c) = (PI * i as f64 / STEPS as f64).sin_cos();
-            let pole = i == 0 || i == STEPS;
-            [if pole { 0.0 } else { sphere * s }, center - sphere * c]
-        })
-        .collect();
+    let from = (-center / sphere).acos();
+    let foot = sphere * from.sin();
+    let mut profile = vec![[0.0, -skirt], [foot, -skirt]];
+    if skirt > 0.0 {
+        profile.push([foot, 0.0]);
+    }
+    profile.extend((1..STEPS).map(|i| {
+        let (s, c) = (from * (1.0 - i as f64 / STEPS as f64)).sin_cos();
+        [sphere * s, center + sphere * c]
+    }));
+    profile.push([0.0, center + sphere]);
     revolve(&profile, 48)
 }
 
-fn moved(mut mesh: TriangleMesh, to: impl Fn([f64; 3]) -> [f64; 3]) -> TriangleMesh {
+/// 위로 솟은 도형을 앞쪽 파트의 분할면에서 뒤로 솟게 눕힌다.
+pub(crate) fn turned_up([x, y, z]: [f64; 3]) -> [f64; 3] {
+    [x, z, -y]
+}
+
+pub(crate) fn moved(mut mesh: TriangleMesh, to: impl Fn([f64; 3]) -> [f64; 3]) -> TriangleMesh {
     mesh.positions.iter_mut().for_each(|p| *p = to(*p));
     mesh
 }
@@ -284,20 +294,9 @@ impl Mold {
             [x, y + bottom, z]
         });
 
-        let mut hollow = Vec::with_capacity(self.contour.len() + 4);
-        if self.has_base {
-            hollow.push([0.0, self.floor - OVERSHOOT_MM]);
-            hollow.push([self.contour[0][0], self.floor - OVERSHOOT_MM]);
-        } else {
-            hollow.push([0.0, self.floor]);
-        }
-        hollow.extend(&self.contour);
-        let last = self.contour[self.contour.len() - 1];
-        hollow.push([last[0], self.height + OVERSHOOT_MM]);
-        hollow.push([0.0, self.height + OVERSHOOT_MM]);
         let mut half = boolean(
             &block,
-            &revolve(&hollow, RADIAL)?,
+            &revolve(&self.hollow(OVERSHOOT_MM), RADIAL)?,
             BooleanOp::Difference,
             false,
         )?;
@@ -309,14 +308,15 @@ impl Mold {
             (KEY_CLEARANCE_MM, BooleanOp::Difference)
         };
         for &[kx, ky] in &self.keys {
-            let key = moved(dome(self.key_radius, clearance)?, |[x, y, z]| {
-                [x + kx, z + ky, -y]
+            let key = moved(cap(self.key_radius, clearance, 1.0)?, |p| {
+                let [x, y, z] = turned_up(p);
+                [x + kx, y + ky, z]
             });
             half = boolean(&half, &key, op, false)?;
         }
-        for &[kx, kz] in self.base_keys.iter().filter(|k| k[1] * side > 0.0) {
-            let key = moved(dome(self.key_radius, KEY_CLEARANCE_MM)?, |[x, y, z]| {
-                [x + kx, y + self.floor, z + kz]
+        for &[kx, radius] in &self.base_keys {
+            let key = moved(cap(radius, KEY_CLEARANCE_MM, 1.0)?, |[x, y, z]| {
+                [x + kx, y + self.floor, z]
             });
             half = boolean(&half, &key, BooleanOp::Difference, false)?;
         }
@@ -329,22 +329,56 @@ impl Mold {
             MoldOutside::Block => crate::block(2.0 * w, 2.0 * w, self.floor)?,
             MoldOutside::Round => cylinder(w, self.floor, RADIAL, 1)?,
         };
-        if let (Some(first), Some(last)) = (self.plug.first(), self.plug.last()) {
-            let mut profile = vec![
-                [0.0, self.floor - OVERSHOOT_MM],
-                [first[0], self.floor - OVERSHOOT_MM],
-            ];
-            profile.extend(&self.plug);
-            profile.push([0.0, last[1]]);
-            base = boolean(&base, &revolve(&profile, RADIAL)?, BooleanOp::Union, false)?;
+        if let Some(plug) = self.plug_mesh()? {
+            base = boolean(&base, &plug, BooleanOp::Union, false)?;
         }
-        for &[kx, kz] in &self.base_keys {
-            let key = moved(dome(self.key_radius, 0.0)?, |[x, y, z]| {
-                [x + kx, y + self.floor, z + kz]
+        for &[kx, radius] in &self.base_keys {
+            let key = moved(cap(radius, 0.0, 1.0)?, |[x, y, z]| {
+                [x + kx, y + self.floor, z]
             });
             base = boolean(&base, &key, BooleanOp::Union, false)?;
         }
         Ok(base)
+    }
+
+    /// 앞뒤 파트가 둘러싸는 공간의 단면. 위아래로 `beyond`만큼 석고 밖까지 잇는다.
+    pub(crate) fn hollow(&self, beyond: f64) -> Vec<P> {
+        let mut hollow = vec![[0.0, self.floor]];
+        if self.has_base && beyond > 0.0 {
+            hollow = vec![
+                [0.0, self.floor - beyond],
+                [self.contour[0][0], self.floor - beyond],
+            ];
+        }
+        hollow.extend(&self.contour);
+        if beyond > 0.0 {
+            let last = self.contour[self.contour.len() - 1];
+            hollow.push([last[0], self.height + beyond]);
+        }
+        hollow.push([0.0, self.height + beyond]);
+        hollow
+    }
+
+    /// 굽 안쪽을 채우는 석고. 바닥 파트 속으로 이어진다.
+    pub(crate) fn plug_mesh(&self) -> Result<Option<TriangleMesh>, GeometryError> {
+        let (Some(first), Some(last)) = (self.plug.first(), self.plug.last()) else {
+            return Ok(None);
+        };
+        let mut profile = vec![
+            [0.0, self.floor - OVERSHOOT_MM],
+            [first[0], self.floor - OVERSHOOT_MM],
+        ];
+        profile.extend(&self.plug);
+        profile.push([0.0, last[1]]);
+        revolve(&profile, RADIAL).map(Some)
+    }
+
+    pub(crate) fn key_rise(&self) -> f64 {
+        self.key_radius * KEY_RISE
+    }
+
+    pub(crate) fn clearance(&self) -> f64 {
+        KEY_CLEARANCE_MM
     }
 
     /// 스페어까지 채우는 흙물의 부피(mm³)
@@ -359,17 +393,22 @@ impl Mold {
             MoldOutside::Block => 4.0 * w * w,
             MoldOutside::Round => RADIAL as f64 / 2.0 * w * w * (TAU / RADIAL as f64).sin(),
         };
-        let cap = |clearance: f64| {
-            let rise = self.key_radius * KEY_RISE;
-            let sphere = (self.key_radius.powi(2) + rise * rise) / (2.0 * rise) + clearance;
+        let volume = |radius: f64, clearance: f64| {
+            let rise = radius * KEY_RISE;
+            let sphere = (radius * radius + rise * rise) / (2.0 * rise) + clearance;
             let h = rise + clearance;
             PI * h * h * (sphere - h / 3.0)
         };
-        let count = (self.keys.len() + self.base_keys.len()) as f64;
-        let play = count * (cap(KEY_CLEARANCE_MM) - cap(0.0));
+        let sizes = self.keys.iter().map(|_| self.key_radius);
+        let sizes: Vec<f64> = sizes.chain(self.base_keys.iter().map(|k| k[1])).collect();
+        let play: f64 = sizes
+            .iter()
+            .map(|&r| volume(r, KEY_CLEARANCE_MM) - volume(r, 0.0))
+            .sum();
+        let keys: f64 = sizes.iter().map(|&r| volume(r, 0.0)).sum();
         let plaster: f64 = parts.iter().map(TriangleMesh::volume).sum();
         let left = area * self.height - self.slip_volume()? - plaster - play;
-        Ok(left.abs() < count * cap(0.0) * 0.05 + area * self.height * 1e-6)
+        Ok(left.abs() < keys * 0.05 + area * self.height * 1e-6)
     }
 }
 

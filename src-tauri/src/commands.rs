@@ -3,7 +3,8 @@ use crate::state::AppState;
 use crate::transfer::encode_mesh;
 use ceramic_application::{
     build_glazed, build_mesh, export_mesh, inspect, unfold, wheel_drawings, Basis, Document,
-    DocumentView, Edit, Inspection, MoldReport, SeamChoice, ShapeCheck, WheelMeasure, WheelSection,
+    DocumentView, Edit, Inspection, MoldKind, MoldReport, SeamChoice, ShapeCheck, WheelMeasure,
+    WheelSection,
 };
 use ceramic_domain::{Clay, Firing, Generator, Glaze, Invalid, Material, Mold, SceneObject};
 use ceramic_geometry::{Drawing, Outline, Piece, TriangleMesh};
@@ -191,8 +192,15 @@ pub enum ModelFormat {
 
 /// 몰드 파트 하나의 메시. 형식은 `transfer::encode_mesh` 참고.
 #[tauri::command(async)]
-pub fn mold_mesh(generator: Generator, mold: Mold, clay: Clay, index: usize) -> Result<Response> {
-    let mesh = ceramic_application::mold_mesh(&generator, &mold, &clay, index).map_err(text)?;
+pub fn mold_mesh(
+    generator: Generator,
+    mold: Mold,
+    clay: Clay,
+    kind: MoldKind,
+    index: usize,
+) -> Result<Response> {
+    let mesh =
+        ceramic_application::mold_mesh(&generator, &mold, &clay, kind, index).map_err(text)?;
     Ok(Response::new(encode_mesh(&mesh)))
 }
 
@@ -202,12 +210,13 @@ pub fn mold_report(generator: Generator, mold: Mold, clay: Clay) -> Result<MoldR
     ceramic_application::mold_report(&generator, &mold, &clay).map_err(text)
 }
 
-/// 몰드 파트마다 파일 하나씩 저장하고 경로를 돌려준다. 취소하면 빈 목록.
+/// 석고 파트나 거푸집 조각마다 파일 하나씩 저장하고 경로를 돌려준다. 취소하면 빈 목록.
 #[tauri::command(async)]
 pub fn export_mold(
     app: AppHandle,
     state: State<AppState>,
     id: String,
+    kind: MoldKind,
     format: ModelFormat,
 ) -> Result<Vec<PathBuf>> {
     let (object, clay) = {
@@ -215,16 +224,21 @@ pub fn export_mold(
         let object = document.object(&id).map_err(text)?.clone();
         (object, document.project().clay.clone())
     };
-    let parts = ceramic_application::export_mold(&object, &clay).map_err(text)?;
+    let parts = ceramic_application::export_mold(&object, &clay, kind).map_err(text)?;
     let Some(folder) = dialogs::pick_export_folder(&app) else {
         return Ok(Vec::new());
+    };
+    let (what, note) = match kind {
+        MoldKind::Plaster => ("몰드", "mm plaster mold"),
+        MoldKind::Form => ("거푸집", "mm mold form"),
     };
     parts
         .iter()
         .map(|(part, mesh)| {
-            let name = format!("{} 몰드 {part}", object.name);
-            let stem = format!("{}-몰드-{part}-mm", file_name(&object.name));
-            save_model(&folder, &stem, format, mesh, &name, "mm plaster mold")
+            let name = format!("{} {what} {part}", object.name);
+            let part = part.replace(' ', "-");
+            let stem = format!("{}-{what}-{part}-mm", file_name(&object.name));
+            save_model(&folder, &stem, format, mesh, &name, note)
         })
         .collect()
 }

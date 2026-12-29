@@ -4,7 +4,7 @@ import { TransformControls } from "three/addons/controls/TransformControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import * as api from "../../bridge/commands";
 import type { MeshData, MovedVertices } from "../../bridge/mesh";
-import type { Brush, Clay, Mold, Ray, SceneObject, Transform, Vec3 } from "../../bridge/model";
+import type { Brush, Clay, Mold, MoldKind, Ray, SceneObject, Transform, Vec3 } from "../../bridge/model";
 import type { Kiln } from "../glaze/glazes";
 import { ClayMaterial } from "./glaze";
 import { createMeasure, type Hit, type Measured } from "./measure";
@@ -14,11 +14,11 @@ import { createGrid, creasedGeometry, outlineMaterial, sculptGeometry } from "./
 export interface Shown extends SceneObject {
   /** 성형 크기로 보일 때의 배율. */
   scale?: number;
-  /** 기물 대신 그 몰드의 석고 파트 하나를 보인다. */
-  piece?: { mold: Mold; clay: Clay; index: number };
+  /** 기물 대신 그 몰드의 석고 파트나 거푸집 조각 하나를 보인다. */
+  piece?: { mold: Mold; clay: Clay; kind: MoldKind; index: number };
 }
 
-const PLASTER = "#d3d1cc";
+const PIECE_COLORS: Record<MoldKind, string> = { plaster: "#d3d1cc", form: "#8b9cb8" };
 
 export type GizmoMode = "translate" | "rotate";
 export type ViewAngle = "front" | "top" | "studio" | "side" | "bottom";
@@ -479,7 +479,7 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
         }
         mesh.children[0].visible = selectedIds.includes(id);
         mesh.material.stencilWrite = selectedIds.includes(id);
-        mesh.material.paint(object, piece ? { ...kiln, clay: { ...kiln.clay, firedColor: PLASTER } } : kiln);
+        mesh.material.paint(object, piece ? { ...kiln, clay: { ...kiln.clay, firedColor: PIECE_COLORS[piece.kind] } } : kiln);
         mesh.userData.sculpted = generator.type === "sculpted";
         mesh.position.fromArray(transform.position);
         mesh.quaternion.fromArray(transform.rotationQuaternion);

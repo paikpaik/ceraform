@@ -1,4 +1,4 @@
-use ceramic_application::{export_mold, mold_report, Document, Edit};
+use ceramic_application::{export_mold, mold_report, Document, Edit, MoldKind};
 use ceramic_domain::*;
 
 const MOLD: Mold = Mold {
@@ -103,7 +103,8 @@ fn round_vessels_make_sound_molds() {
         for outside in [MoldOutside::Block, MoldOutside::Round] {
             let mold = Mold { outside, ..MOLD };
             let report = mold_report(&generator, &mold, &clay).unwrap();
-            assert!(report.sound, "{generator:?}");
+            assert!(report.sound && report.form_sound, "{generator:?}");
+            assert_eq!(report.forms.len(), if parts == 3 { 5 } else { 3 });
             assert_eq!(report.parts.len(), parts, "{generator:?}");
         }
     }
@@ -170,11 +171,20 @@ fn mold_uses_the_body_only_and_survives_edits() {
         mold_report(&object.generator, &mold, &clay).unwrap(),
         mold_report(&cup(), &MOLD, &clay).unwrap()
     );
-    let parts = export_mold(object, &clay).unwrap();
+    let parts = export_mold(object, &clay, MoldKind::Plaster).unwrap();
     assert_eq!(
         parts.iter().map(|p| p.0).collect::<Vec<_>>(),
         ["앞쪽", "뒤쪽", "바닥"]
     );
+    let forms = export_mold(object, &clay, MoldKind::Form).unwrap();
+    assert_eq!(
+        forms.iter().map(|p| p.0).collect::<Vec<_>>(),
+        ["앞쪽 판", "뒤쪽 판", "앞뒤 틀", "바닥 판", "바닥 틀"]
+    );
+    // 출력판(z=0)에 바로 놓인다.
+    for (name, mesh) in &forms {
+        assert!(mesh.bounds().unwrap().0[2].abs() < 1e-6, "{name}");
+    }
 
     document.apply(4, Edit::SeparateObject { id: mug }).unwrap();
     let molds: Vec<_> = document.project().objects.iter().map(|o| o.mold).collect();

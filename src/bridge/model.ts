@@ -128,14 +128,25 @@ export interface Mold {
   draftDeg: number;
 }
 
+/** 석고 파트와, 그 파트를 부어 만드는 거푸집. */
+export type MoldKind = "plaster" | "form";
+
+export interface MoldPiece {
+  name: string;
+  size: Size;
+}
+
 export interface MoldReport {
-  parts: { name: string; size: Size }[];
+  parts: MoldPiece[];
+  forms: MoldPiece[];
   slipMl: number;
   plasterCm3: number;
   /** 떠낸 기물의 목표 두께(성형 크기). */
   wallMm: number | null;
   /** 파트가 닫혀 있고 빈틈없이 맞물리는지. */
   sound: boolean;
+  /** 거푸집에 부으면 몰드 파트와 같은 모양이 나오는지. */
+  formSound: boolean;
   section: MoldSection;
 }
 
