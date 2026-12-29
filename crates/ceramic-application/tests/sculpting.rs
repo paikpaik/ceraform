@@ -160,6 +160,9 @@ fn sculpted_parts_join_and_joined_parts_sculpt() {
         path: vec![[0.0, 70.0], [28.0, 67.0], [30.0, 35.0], [0.0, 20.0]],
         width_mm: 16.0,
         thickness_mm: 8.0,
+        end: None,
+        section: Default::default(),
+        flare_mm: 0.0,
     };
     let handle = add(&mut doc, 38.0, handle);
     let join = Edit::JoinObjects {

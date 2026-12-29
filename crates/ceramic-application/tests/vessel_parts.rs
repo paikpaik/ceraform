@@ -321,6 +321,9 @@ fn teapot_survives_saving_and_exports_one_solid() {
         path: vec![[0.0, 16.0], [26.0, 14.0], [26.0, -12.0], [-6.0, -16.0]],
         width_mm: 14.0,
         thickness_mm: 7.0,
+        end: None,
+        section: Default::default(),
+        flare_mm: 0.0,
     };
     let back = Transform {
         position: [-55.0, 38.0, 0.0],

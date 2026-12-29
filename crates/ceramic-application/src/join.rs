@@ -1,6 +1,6 @@
 //! 파트 합치기와 빼기.
 
-use crate::model::{build_mesh, tray_of, RADIAL_SEGMENTS};
+use crate::model::{build_mesh, handle_of, tray_of, RADIAL_SEGMENTS};
 use crate::wheel::section_of;
 use crate::AppError;
 use ceramic_domain::{BooleanOperation, Generator, Part, Transform};
@@ -65,7 +65,16 @@ fn compute(
                 spouts.push((part, spout.clone(), *strainer, crossing));
                 solid
             }
-            None => build(part)?,
+            None => match handle_of(&part.generator) {
+                // 손잡이는 붙을 벽을 재서 그 모양대로 퍼지게 한다.
+                Some(handle) if operation == BooleanOperation::Union => {
+                    let mesh = handle
+                        .and_then(|h| h.attached(&Probe::new(&base), |p| part.transform.apply(p)))
+                        .map_err(|e| named(part, e.into()))?;
+                    placed(mesh, &part.transform)
+                }
+                _ => build(part)?,
+            },
         };
         others = Some(match others {
             Some(all) => geo::boolean(&all, &mesh, BooleanOp::Union, rough_others)?,
@@ -118,7 +127,8 @@ fn compute(
             rest
         }
     };
-    let mesh = geo::tidy(&mesh)?;
+    // 곡면끼리 만나는 자리에서는 계산 오차로 부스러기가 떨어질 수 있다.
+    let mesh = geo::tidy(&mesh)?.without_specks();
     mesh.validate().map_err(|defect| {
         AppError::Invalid(format!("닫힌 형상을 만들 수 없습니다 ({defect:?})"))
     })?;

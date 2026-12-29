@@ -178,6 +178,9 @@ fn handles_join_and_older_projects_still_open() {
         path: vec![[0.0, 8.0], [22.0, 6.0], [22.0, -4.0], [0.0, -6.0]],
         width_mm: 30.0,
         thickness_mm: 6.0,
+        end: None,
+        section: Default::default(),
+        flare_mm: 0.0,
     };
     let ear = add(&mut document, "손잡이", ear, [125.0, 15.0, 0.0]);
     let edit = Edit::JoinObjects {

@@ -165,6 +165,9 @@ function bodyOf(generator: Generator): Body | null {
 const round = (value: number) => Math.round(value * 10) / 10;
 
 /** 손잡이는 선택한 기물의 벽 가운데에 끝이 묻히도록 높이에 맞춰 만든다. */
+/** 당겨 뽑은 손잡이처럼 가늘어진 끝의 크기. */
+export const tapered = (size: number) => Math.round(size * 7.5) / 10;
+
 function handleFor(target: SceneObject | null): { transform: Transform; generator: Generator } {
   const body = target && bodyOf(target.generator);
   let half = 25;
@@ -189,8 +192,11 @@ function handleFor(target: SceneObject | null): { transform: Transform; generato
         [round(half * 1.15), round(-half * 0.4)],
         [round(bottom), round(-half)],
       ],
-      widthMm: 14,
-      thicknessMm: 7,
+      widthMm: 16,
+      thicknessMm: 8,
+      end: { widthMm: tapered(16), thicknessMm: tapered(8) },
+      section: "oval",
+      flareMm: 4,
     },
   };
 }

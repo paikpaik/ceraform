@@ -3,7 +3,9 @@ use crate::lid::body;
 use crate::sculpt::triangles;
 use crate::wheel::{section_of, thrown_of};
 use crate::AppError;
-use ceramic_domain::{BooleanOperation, Clay, Generator, Opening, Plan, SceneObject};
+use ceramic_domain::{
+    BooleanOperation, Clay, Generator, HandleSection, Opening, Plan, SceneObject,
+};
 use ceramic_geometry as geo;
 use ceramic_geometry::{Outline, Piece, Probe, Seam, TriangleMesh};
 use serde::{Deserialize, Serialize};
@@ -53,11 +55,9 @@ pub fn build_mesh(generator: &Generator) -> Result<TriangleMesh, AppError> {
             wall_mm: Some(wall),
         } => geo::cup(diameter_mm / 2.0, height_mm, wall, RADIAL_SEGMENTS),
         Generator::Tray { .. } => tray_of(generator).expect("판 기물이다").mesh(),
-        Generator::Sweep {
-            path,
-            width_mm,
-            thickness_mm,
-        } => geo::handle(path, *width_mm, *thickness_mm),
+        Generator::Sweep { .. } => handle_of(generator)
+            .expect("손잡이다")
+            .and_then(|handle| handle.mesh()),
         Generator::Coil {
             path,
             coil_mm,
@@ -107,6 +107,33 @@ pub fn build_mesh(generator: &Generator) -> Result<TriangleMesh, AppError> {
         AppError::Invalid(format!("닫힌 형상을 만들 수 없습니다 ({defect:?})"))
     })?;
     Ok(mesh)
+}
+
+/// 손잡이면 계산에 쓰는 값으로 옮긴다.
+pub(crate) fn handle_of(generator: &Generator) -> Option<Result<geo::Handle, geo::GeometryError>> {
+    let Generator::Sweep {
+        path,
+        width_mm,
+        thickness_mm,
+        end,
+        section,
+        flare_mm,
+    } = generator
+    else {
+        return None;
+    };
+    let start = [*width_mm, *thickness_mm];
+    Some(geo::handle(&geo::HandleSpec {
+        control: path,
+        section: match section {
+            HandleSection::Oval => geo::Section::Oval,
+            HandleSection::Strap => geo::Section::Strap,
+            HandleSection::Groove => geo::Section::Groove,
+            HandleSection::Half => geo::Section::Half,
+        },
+        ends: [start, end.map_or(start, |e| [e.width_mm, e.thickness_mm])],
+        flare: *flare_mm,
+    }))
 }
 
 /// 판 기물이면 계산에 쓰는 값으로 옮긴다.

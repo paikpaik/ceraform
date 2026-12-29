@@ -4,13 +4,18 @@ const STEPS_PER_SPAN: usize = 12;
 
 /// 제어점을 잇는 곡선을 잘게 나눈 경로.
 pub(crate) fn smooth(control: &[[f64; 2]]) -> Vec<[f64; 2]> {
+    smooth_by(control, STEPS_PER_SPAN)
+}
+
+/// 점 사이를 `steps`로 나누는 `smooth`.
+pub(crate) fn smooth_by(control: &[[f64; 2]], steps: usize) -> Vec<[f64; 2]> {
     let Some(&last) = control.last() else {
         return Vec::new();
     };
-    let mut out = Vec::with_capacity(control.len() * STEPS_PER_SPAN);
+    let mut out = Vec::with_capacity(control.len() * steps);
     for [a, b, c, d] in spans(control) {
-        out.extend((0..STEPS_PER_SPAN).map(|s| {
-            let t = s as f64 / STEPS_PER_SPAN as f64;
+        out.extend((0..steps).map(|s| {
+            let t = s as f64 / steps as f64;
             let u = 1.0 - t;
             [0, 1].map(|k| {
                 u * u * u * a[k]
