@@ -9,11 +9,12 @@ import type {
 } from "../../bridge/model";
 import { NumberField } from "../../components/NumberField";
 import { Segmented } from "../../components/Segmented";
+import { isBent } from "../tray/tray";
 
 interface TemplatePanelProps {
   id: string;
   revision: number;
-  shape: Generator["type"];
+  generator: Generator;
   options: TemplateOptions;
   onChange(options: TemplateOptions): void;
   onExport(format: TemplateFormat): void;
@@ -32,7 +33,8 @@ const JOINTS: { value: Seam["type"]; label: string }[] = [
 ];
 
 /** 판으로 만드는 형상을 자르기 위한 1:1 도안. */
-export function TemplatePanel({ id, revision, shape, options, onChange, onExport }: TemplatePanelProps) {
+export function TemplatePanel({ id, revision, generator, options, onChange, onExport }: TemplatePanelProps) {
+  const shape = generator.type;
   const [result, setResult] = useState<{ pieces: PieceSummary[] } | { reason: string } | null>(null);
 
   // 상자 모서리는 겹칠 수 없으므로 겹침을 고른 상태라면 맞댐으로 다룬다.
@@ -52,7 +54,8 @@ export function TemplatePanel({ id, revision, shape, options, onChange, onExport
 
   if (!result) return null;
   const failed = "reason" in result;
-  const hasSeam = shape === "cylinder" || shape === "box";
+  // 각진 판 기물의 모서리는 면 수에 맞춘 각도로만 자른다.
+  const hasSeam = shape === "cylinder" || shape === "box" || (generator.type === "tray" && isBent(generator));
   return (
     <div className="template">
       <h3>재단 템플릿 (1:1)</h3>

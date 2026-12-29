@@ -76,6 +76,7 @@ fn main() {
             commands::redo,
             commands::generate_mesh,
             commands::wheel_section,
+            commands::tray_view,
             commands::fit_wheel,
             commands::keep_wheel_sizes,
             photo::load_photo,

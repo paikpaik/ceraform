@@ -2,7 +2,7 @@
 
 use crate::model::foundation;
 use crate::{build_mesh, AppError};
-use ceramic_domain::{Generator, Opening, Transform};
+use ceramic_domain::{Generator, Opening, Plan, Transform};
 use ceramic_geometry::Probe;
 
 /// `vessel`의 입구에 맞는 뚜껑과, 기물을 기준으로 얹을 자리.
@@ -14,13 +14,37 @@ pub(crate) fn fit_lid(
 ) -> Result<(Generator, Transform), AppError> {
     let (pot, placement) = body(vessel);
     let mesh = build_mesh(pot)?;
-    let square = matches!(
-        foundation(pot),
+    let square = match foundation(pot) {
         Generator::Box {
-            wall_mm: Some(_),
+            wall_mm: Some(_), ..
+        } => true,
+        Generator::Tray { plan, .. } => match *plan {
+            Plan::Rectangle { corner_mm: 0.0, .. } => true,
+            Plan::Ellipse { width_mm, depth_mm } if width_mm == depth_mm => false,
+            _ => {
+                return Err(AppError::Invalid(
+                    "뚜껑은 입구가 원이거나 모서리가 각진 사각형인 기물에만 맞출 수 있습니다"
+                        .into(),
+                ))
+            }
+        },
+        _ => false,
+    };
+    // 턱이 칸막이에 걸리지 않게 할 깊이
+    let headroom = match foundation(pot) {
+        Generator::Tray {
+            height_mm,
+            dividers: Some(dividers),
             ..
-        }
-    );
+        } if !dividers.cuts.is_empty() => height_mm - dividers.height_mm - 1.0,
+        _ => f64::INFINITY,
+    };
+    if headroom < 2.0 {
+        return Err(AppError::Invalid(
+            "칸막이가 입구와 가까워 뚜껑의 턱이 들어갈 자리가 없습니다. 칸막이를 낮춰 주세요"
+                .into(),
+        ));
+    }
     let probe = Probe::new(&mesh);
     let measure = |depth: f64| {
         probe.mouth(depth, square).ok_or_else(|| {
@@ -55,6 +79,7 @@ pub(crate) fn fit_lid(
     else {
         unreachable!("위에서 뚜껑만 남겼다")
     };
+    *flange_mm = flange_mm.min(headroom);
     let mouth = measure(*flange_mm)?;
     // 턱은 가장 좁은 곳에 맞추고, 판은 입술 바깥 가장자리까지 덮는다.
     let cover = if square {

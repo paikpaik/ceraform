@@ -4,7 +4,7 @@ use crate::transfer::encode_mesh;
 use ceramic_application::{
     build_glazed, build_mesh, export_mesh, inspect, unfold, wheel_drawings, Basis, Document,
     DocumentView, Edit, Inspection, MoldOutput, MoldReport, MoldShape, SeamChoice, ShapeCheck,
-    WheelMeasure, WheelSection,
+    TrayView, WheelMeasure, WheelSection,
 };
 use ceramic_domain::{Clay, Firing, Generator, Glaze, Invalid, Material, Mold, SceneObject};
 use ceramic_geometry::{Drawing, Outline, Piece, TriangleMesh};
@@ -153,6 +153,12 @@ pub fn generate_mesh(generator: Generator, areas: bool) -> Result<Response> {
 #[tauri::command(async)]
 pub fn wheel_section(generator: Generator) -> Result<WheelSection> {
     ceramic_application::wheel_section(&generator).map_err(text)
+}
+
+/// 위에서 본 판 기물의 칸과 칸막이. 편집 중 미리보기에도 쓴다.
+#[tauri::command(async)]
+pub fn tray_view(generator: Generator) -> Result<TrayView> {
+    ceramic_application::tray_view(&generator).map_err(text)
 }
 
 /// 잰 치수가 `value`가 되도록 고친 물레 기물.

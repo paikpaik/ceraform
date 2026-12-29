@@ -1,6 +1,7 @@
 import * as THREE from "three";
-import { generateMesh, wheelSection } from "../../bridge/commands";
-import type { DocumentView, Generator, Part, SceneObject, Transform, Vec3 } from "../../bridge/model";
+import { generateMesh, trayView, wheelSection } from "../../bridge/commands";
+import type { DocumentView, Generator, Part, Plan, Point, Tray, SceneObject, Transform, Vec3 } from "../../bridge/model";
+import { dividersFor, reshape, settle } from "../tray/tray";
 import { partAt, withPart, type PartPath } from "../inspector/parts";
 
 /** 대화로 온 값은 형식을 믿을 수 없다. */
@@ -95,6 +96,20 @@ export function changed({ object, path, part }: Target, next: Partial<Part>): Sc
 const FIXED = new Set(["type", "photo", "parts", "mesh", "source", "operation"]);
 const FOOT = { diameterMm: 60, widthMm: 5, heightMm: 5 };
 
+const PLANS: Plan["type"][] = ["polygon", "rectangle", "ellipse", "drawn"];
+
+/** 값을 덮어쓸 바탕. 없던 굽과 칸막이는 기본값에서, 다른 바닥 모양은 지금 크기에서 시작한다. */
+function startOf(key: string, now: unknown, wanted: unknown, whole: Args): unknown {
+  if (now === null && key === "foot") return FOOT;
+  if (now === null && key === "dividers") return dividersFor(whole as unknown as Tray);
+  if (key === "plan" && isRecord(wanted)) {
+    const type = PLANS.find((plan) => plan === wanted.type);
+    if (wanted.type !== undefined && !type) throw new Error(`plan.type은 ${PLANS.join(", ")} 가운데 하나입니다`);
+    if (type) return reshape(now as Plan, type);
+  }
+  return now;
+}
+
 /** 준 값만 덮어쓴다. 없는 이름은 조용히 넘기지 않고 알린다. */
 export function overlay(generator: Generator, patch: Args): Generator {
   const merge = (base: Args, changes: Args, at: string): Args => {
@@ -105,12 +120,14 @@ export function overlay(generator: Generator, patch: Args): Generator {
         const known = Object.keys(base).filter((k) => at !== "" || !FIXED.has(k));
         throw new Error(`${at}${key}는 바꿀 수 있는 값이 아닙니다. 바꿀 수 있는 값: ${known.join(", ") || "없음"}`);
       }
-      const old = key === "foot" && base[key] === null ? FOOT : base[key];
+      const old = startOf(key, base[key], value, { ...base, ...changes });
       next[key] = isRecord(value) && isRecord(old) ? merge(old, value, `${at}${key}.`) : value;
     }
     return next;
   };
-  return merge(generator as unknown as Args, patch, "") as unknown as Generator;
+  const next = merge(generator as unknown as Args, patch, "") as unknown as Generator;
+  if (next.type !== "tray" || generator.type !== "tray") return next;
+  return settle(generator, next.dividers && !next.dividers.cuts?.length ? { ...next, dividers: null } : next);
 }
 
 export function degreesOf({ rotationQuaternion }: Transform): Vec3 {
@@ -140,6 +157,20 @@ export async function describe(generator: Generator, path: PartPath = []): Promi
     case "wheel": {
       const { photo, ...shape } = generator;
       return { ...shape, measured: await wheelSize(generator), ...(photo && { tracedFromPhoto: true }) };
+    }
+    case "tray": {
+      const { cells } = await trayView(generator);
+      const span = (points: Point[], axis: 0 | 1) => {
+        const values = points.map((p) => p[axis]);
+        return [Math.min(...values), Math.max(...values)];
+      };
+      const measuredCells = cells.map(({ outline, capacityMl }, cell) => ({
+        cell,
+        x: span(outline, 0),
+        z: span(outline, 1),
+        capacityMl,
+      }));
+      return { ...generator, ...(cells.length && { measuredCells }) };
     }
     case "boolean":
       return {

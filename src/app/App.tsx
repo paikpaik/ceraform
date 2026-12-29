@@ -23,7 +23,7 @@ import { MoldDrawing } from "../features/mold/MoldDrawing";
 import { MoldPanel } from "../features/mold/MoldPanel";
 import { useMold } from "../features/mold/useMold";
 import { ObjectPanel } from "../features/objects/ObjectPanel";
-import { besideAll, createShape, hasUnevenWall, hostFor, iconOf, isVessel, isWheel } from "../features/objects/presets";
+import { besideAll, createShape, hasUnevenWall, hostFor, iconOf, isWheel, takesLid } from "../features/objects/presets";
 import { readPhoto, type LoadedPhoto } from "../features/photo/image";
 import { PhotoImport } from "../features/photo/PhotoImport";
 import { usePhotoDrop } from "../features/photo/usePhotoDrop";
@@ -31,6 +31,7 @@ import { ProfileEditor } from "../features/profile/ProfileEditor";
 import { WheelEditor } from "../features/profile/WheelEditor";
 import { DEFAULT_BRUSH, SculptPanel, SculptStart } from "../features/sculpt/SculptPanel";
 import { ShapeCheck } from "../features/sculpt/ShapeCheck";
+import { TrayEditor } from "../features/tray/TrayEditor";
 import { Viewport, type ViewportHandle } from "../features/viewport/Viewport";
 import { Leftovers } from "./Leftovers";
 import { Toast } from "./Toast";
@@ -380,6 +381,15 @@ export function App() {
             onCommit={(next) => commit({ generator: next })}
           />
         )}
+        {!viewing && selected && generator?.type === "tray" && (
+          <TrayEditor
+            key={`${selected.id}/${partPath}`}
+            tray={generator}
+            shown={previewed?.type === "tray" ? previewed : generator}
+            onPreview={previewShape}
+            onCommit={(next) => commit({ generator: next })}
+          />
+        )}
         {!viewing && selected && profile && (
           <ProfileEditor
             key={`${selected.id}/${partPath}`}
@@ -473,7 +483,7 @@ export function App() {
               )}
             </Section>
             <Section title="더하기">
-              {isVessel(selected.generator) && (
+              {takesLid(selected.generator) && (
                 <button className="wide" onClick={() => void select(fitLid(selected.id, null))}>
                   <Icon name="lid" size={16} />
                   맞는 뚜껑 만들기
@@ -525,7 +535,7 @@ export function App() {
                   <TemplatePanel
                     id={selected.id}
                     revision={doc.revision}
-                    shape={selected.generator.type}
+                    generator={selected.generator}
                     options={template}
                     onChange={setTemplate}
                     onExport={(format) => void exportTemplate(selected.id, format)}

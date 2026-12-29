@@ -16,6 +16,7 @@ mod lid;
 mod loft;
 mod mesh;
 mod mold;
+mod plan;
 mod polygon;
 mod probe;
 mod revolve;
@@ -24,6 +25,8 @@ mod split;
 mod spout;
 mod sweep;
 mod trace;
+mod tray;
+mod tray_unfold;
 mod unfold;
 mod wheel;
 
@@ -38,6 +41,7 @@ pub use inside::{enclosed, water, Water};
 pub use lid::{Lid, Opening};
 pub use mesh::{MeshDefect, TriangleMesh};
 pub use mold::{mold, Master, Mold, MoldOutside, MoldPart, MoldSpec, Recess, MOLD_RADIAL};
+pub use plan::Plan;
 pub use probe::{Mouth, Probe};
 pub use revolve::{cup, cylinder, revolve};
 pub use sculpt::{thinnest, Brush, Hit, Ray, SculptTool, Sculptor};
@@ -45,6 +49,7 @@ pub use split::FormPrint;
 pub use spout::{spout, Spout};
 pub use sweep::{handle, tube};
 pub use trace::{Photo, Trace};
+pub use tray::{Cell, Cut, Dividers, Tray, TrayPlan};
 pub use unfold::{unfold_cup, unfold_open_box, Outline, Piece, Seam};
 pub use wheel::{wheel, Foot, Lip as WheelLip, Spec as WheelSpec, Wheel};
 
@@ -64,6 +69,8 @@ pub enum GeometryError {
     Untraceable(&'static str),
     /// 석고 몰드를 만들 수 없는 이유.
     Unmoldable(&'static str),
+    /// 판으로 세울 수 없는 이유.
+    Unformable(String),
 }
 
 impl std::fmt::Display for GeometryError {
@@ -74,6 +81,7 @@ impl std::fmt::Display for GeometryError {
             Self::InvalidProfile(reason) => write!(f, "단면이 올바르지 않습니다: {reason}"),
             Self::TooDetailed => write!(f, "메시가 너무 촘촘해집니다. 더 거친 간격을 골라 주세요"),
             Self::Untraceable(reason) | Self::Unmoldable(reason) => f.write_str(reason),
+            Self::Unformable(reason) => f.write_str(reason),
             Self::BooleanFailed => write!(
                 f,
                 "파트를 합치거나 빼는 계산에 실패했습니다. 위치를 조금 옮겨 다시 시도해 주세요"

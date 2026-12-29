@@ -3,7 +3,7 @@ use crate::lid::body;
 use crate::sculpt::triangles;
 use crate::wheel::{section_of, thrown_of};
 use crate::AppError;
-use ceramic_domain::{BooleanOperation, Clay, Generator, Opening, SceneObject};
+use ceramic_domain::{BooleanOperation, Clay, Generator, Opening, Plan, SceneObject};
 use ceramic_geometry as geo;
 use ceramic_geometry::{Outline, Piece, Probe, Seam, TriangleMesh};
 use serde::{Deserialize, Serialize};
@@ -52,6 +52,7 @@ pub fn build_mesh(generator: &Generator) -> Result<TriangleMesh, AppError> {
             height_mm,
             wall_mm: Some(wall),
         } => geo::cup(diameter_mm / 2.0, height_mm, wall, RADIAL_SEGMENTS),
+        Generator::Tray { .. } => tray_of(generator).expect("판 기물이다").mesh(),
         Generator::Sweep {
             path,
             width_mm,
@@ -106,6 +107,117 @@ pub fn build_mesh(generator: &Generator) -> Result<TriangleMesh, AppError> {
         AppError::Invalid(format!("닫힌 형상을 만들 수 없습니다 ({defect:?})"))
     })?;
     Ok(mesh)
+}
+
+/// 판 기물이면 계산에 쓰는 값으로 옮긴다.
+pub(crate) fn tray_of(generator: &Generator) -> Option<geo::Tray> {
+    let Generator::Tray {
+        plan,
+        height_mm,
+        lean_deg,
+        wall_mm,
+        floor_mm,
+        lip_mm,
+        fillet_mm,
+        edge_mm,
+        dividers,
+    } = generator
+    else {
+        return None;
+    };
+    let plan = match *plan {
+        Plan::Polygon {
+            sides,
+            diameter_mm,
+            corner_mm,
+        } => geo::Plan::Polygon {
+            sides,
+            diameter: diameter_mm,
+            corner: corner_mm,
+        },
+        Plan::Rectangle {
+            width_mm,
+            depth_mm,
+            corner_mm,
+        } => geo::Plan::Rectangle {
+            width: width_mm,
+            depth: depth_mm,
+            corner: corner_mm,
+        },
+        Plan::Ellipse { width_mm, depth_mm } => geo::Plan::Ellipse {
+            width: width_mm,
+            depth: depth_mm,
+        },
+        Plan::Drawn {
+            ref outline,
+            corner_mm,
+        } => geo::Plan::Drawn {
+            outline: outline.clone(),
+            corner: corner_mm,
+        },
+    };
+    Some(geo::Tray {
+        plan,
+        height: *height_mm,
+        lean_deg: *lean_deg,
+        wall: *wall_mm,
+        floor: *floor_mm,
+        lip: *lip_mm,
+        fillet: *fillet_mm,
+        edge: *edge_mm,
+        dividers: dividers.as_ref().map(|d| geo::Dividers {
+            height: d.height_mm,
+            thickness: d.thickness_mm,
+            corner: d.corner_mm,
+            cuts: d
+                .cuts
+                .iter()
+                .map(|c| geo::Cut {
+                    cell: c.cell,
+                    angle_deg: c.angle_deg,
+                    at: c.at_mm,
+                })
+                .collect(),
+        }),
+    })
+}
+
+/// 위에서 본 판 기물. 좌표는 `[x, z]`이고 완성 크기다.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrayView {
+    pub rim: Vec<[f64; 2]>,
+    /// 칸막이가 없으면 비어 있다.
+    pub cells: Vec<TrayCell>,
+    /// 칸막이마다 가운데 선의 두 끝
+    pub cuts: Vec<[[f64; 2]; 2]>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrayCell {
+    pub outline: Vec<[f64; 2]>,
+    /// 칸막이 높이까지 담기는 양
+    pub capacity_ml: f64,
+}
+
+pub fn tray_view(generator: &Generator) -> Result<TrayView, AppError> {
+    generator.validate()?;
+    let tray =
+        tray_of(generator).ok_or_else(|| AppError::Invalid("판 기물이 아닌 객체입니다".into()))?;
+    let view = tray.plan_view()?;
+    Ok(TrayView {
+        rim: view.rim,
+        cells: view
+            .cells
+            .into_iter()
+            .map(|cell| TrayCell {
+                outline: cell.outline,
+                capacity_ml: cell.volume / 1000.0,
+            })
+            .collect(),
+        cuts: view.cuts,
+    })
 }
 
 /// `build_mesh`와, 유약을 입힐 때 쓰는 삼각형마다의 구분.
@@ -282,6 +394,7 @@ fn capacity(
             height_mm,
             wall_mm: Some(wall),
         } => Some(PI * (diameter_mm / 2.0 - wall).powi(2) * (height_mm - wall)),
+        Generator::Tray { .. } => Some(tray_of(generator).expect("판 기물이다").capacity()?),
         // 합치거나 깎거나 조각하면 입구와 안쪽이 달라질 수 있어 실제 모양에서 잰다.
         Generator::Boolean { .. } | Generator::Sculpted { .. } => {
             // 표면의 얕은 자국에 고이는 물은 용량으로 보지 않는다.
@@ -421,6 +534,13 @@ pub fn unfold(
             wall * k,
             seam.for_cylinder(std::f64::consts::PI * (diameter_mm - wall) * k)?,
         )),
+        Generator::Tray { .. } => {
+            let tray = tray_of(generator).expect("판 기물이다").scaled(k);
+            // 겹침은 가장 짧은 둘레보다 훨씬 짧아야 하므로 바닥 둘레에 견준다.
+            let base = tray.unfold(Seam::Butt)?;
+            let [w, d] = base[0].outline.bounds().1;
+            Ok(tray.unfold(seam.for_cylinder(2.0 * w.min(d))?)?)
+        }
         Generator::Box { .. } | Generator::Cylinder { .. } => Err(AppError::Invalid(
             "속이 찬 형상은 판으로 재단하지 않습니다. 속 비우기를 켜 주세요".into(),
         )),

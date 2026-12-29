@@ -1,5 +1,6 @@
 import { NumberField } from "../../components/NumberField";
 import type { Generator, Opening } from "../../bridge/model";
+import { TrayFields } from "../tray/TrayFields";
 import { WheelFields } from "./WheelFields";
 
 interface ShapeFieldsProps {
@@ -32,6 +33,8 @@ export function ShapeFields({ generator, onCommit, onPreview }: ShapeFieldsProps
       return null;
     case "wheel":
       return <WheelFields wheel={g} onCommit={onCommit} onPreview={onPreview} />;
+    case "tray":
+      return <TrayFields tray={g} onCommit={onCommit} onPreview={onPreview} />;
     case "extrusion":
       return field("두께", g.thicknessMm, (thicknessMm) => ({ ...g, thicknessMm }));
     case "sweep":
