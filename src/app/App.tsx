@@ -153,16 +153,28 @@ export function App() {
     setNotice("남아 있던 작업을 되살렸습니다. 저장하면 파일에 반영됩니다");
   };
 
+  const changeBed = (value: number) => {
+    rememberBed(value);
+    setBedMm(value);
+  };
+
   useChat(
     {
       selectedIds,
       enqueue,
       accept,
       select: (id) => choose(id, false),
-      capture: (wanted, angle, id) => {
-        setMoldView(null);
+      capture: (wanted, angle, id, stage) => {
+        if (stage) choose(stage.id, false);
+        setMoldView(stage ?? null);
         return viewport.current!.capture(wanted, angle, id);
       },
+      showMold: (id) => {
+        choose(id, false);
+        setMoldView((old) => (old?.id === id ? old : { id, view: "open" }));
+      },
+      bedMm,
+      setBed: changeBed,
     },
     (text) => setNotice(`Claude: ${text}`),
   );
@@ -464,10 +476,7 @@ export function App() {
                   {...moldResult}
                   view={viewing}
                   bedMm={bedMm}
-                  onBed={(value) => {
-                    rememberBed(value);
-                    setBedMm(value);
-                  }}
+                  onBed={changeBed}
                   onView={(view) => setMoldView(view && { id: selected.id, view })}
                   onChange={(mold) => void replace({ ...selected, mold })}
                   onPreview={(mold) => setPreview(mold && { id: selected.id, mold })}

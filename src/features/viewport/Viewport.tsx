@@ -1,6 +1,6 @@
 import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
 import { generateMesh, moldMesh } from "../../bridge/commands";
-import type { Brush, Generator, SceneObject } from "../../bridge/model";
+import type { Brush, Generator } from "../../bridge/model";
 import type { Kiln } from "../glaze/glazes";
 import { IconButton } from "../../components/IconButton";
 import type { Measured } from "./measure";
@@ -21,7 +21,7 @@ interface ShapeJob {
 
 export interface ViewportHandle {
   /** objects의 형상이 모두 화면에 오른 뒤의 모습. JPEG data URL. */
-  capture(objects: SceneObject[], angle: ViewAngle, id: string | null): Promise<string>;
+  capture(objects: Shown[], angle: ViewAngle, id: string | null): Promise<string>;
   /** 지금 시점 그대로의 PNG. 배경이 null이면 투명하다. */
   picture(background: string | null): Promise<Blob>;
 }
