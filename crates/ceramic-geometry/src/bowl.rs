@@ -1,5 +1,5 @@
 use crate::polygon::is_simple;
-use crate::{positive, revolve, GeometryError, TriangleMesh};
+use crate::{positive, revolve, GeometryError, Master, TriangleMesh};
 use std::f64::consts::PI;
 
 const WALL_STEPS: usize = 32;
@@ -97,6 +97,15 @@ impl Bowl {
         profile.extend(&self.inner[1..]);
         profile.push([0.0, floor]);
         profile
+    }
+
+    /// 몰드로 뜰 겉모양. 입술의 둥근 부분은 곧게 세운다.
+    pub fn master(&self) -> Master {
+        Master {
+            contour: self.outer[..self.outer.len() - LIP_STEPS / 2].to_vec(),
+            height: self.outer[self.outer.len() - 1][1],
+            recess: None,
+        }
     }
 
     pub fn mesh(&self, radial: u32) -> Result<TriangleMesh, GeometryError> {

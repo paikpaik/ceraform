@@ -14,6 +14,7 @@ mod inside;
 mod lid;
 mod loft;
 mod mesh;
+mod mold;
 mod polygon;
 mod probe;
 mod revolve;
@@ -33,6 +34,7 @@ pub use extrude::{block, extrude, open_box};
 pub use inside::{enclosed, water, Water};
 pub use lid::{Lid, Opening};
 pub use mesh::{MeshDefect, TriangleMesh};
+pub use mold::{mold, Master, Mold, MoldOutside, MoldPart, MoldSpec, Recess, MOLD_RADIAL};
 pub use probe::{Mouth, Probe};
 pub use revolve::{cup, cylinder, revolve};
 pub use sculpt::{thinnest, Brush, Hit, Ray, SculptTool, Sculptor};
@@ -56,6 +58,8 @@ pub enum GeometryError {
     BooleanFailed,
     /// 사진에서 기물의 윤곽을 찾지 못한 이유.
     Untraceable(&'static str),
+    /// 석고 몰드를 만들 수 없는 이유.
+    Unmoldable(&'static str),
 }
 
 impl std::fmt::Display for GeometryError {
@@ -65,7 +69,7 @@ impl std::fmt::Display for GeometryError {
             Self::InvalidSegments => write!(f, "분할 수가 허용 범위를 벗어났습니다"),
             Self::InvalidProfile(reason) => write!(f, "단면이 올바르지 않습니다: {reason}"),
             Self::TooDetailed => write!(f, "메시가 너무 촘촘해집니다. 더 거친 간격을 골라 주세요"),
-            Self::Untraceable(reason) => f.write_str(reason),
+            Self::Untraceable(reason) | Self::Unmoldable(reason) => f.write_str(reason),
             Self::BooleanFailed => write!(
                 f,
                 "파트를 합치거나 빼는 계산에 실패했습니다. 위치를 조금 옮겨 다시 시도해 주세요"

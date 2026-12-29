@@ -4,6 +4,7 @@ mod document;
 mod join;
 mod lid;
 mod model;
+mod mold;
 mod photo;
 mod pierce;
 mod sculpt;
@@ -15,6 +16,7 @@ pub use model::{
     SeamChoice, Size,
 };
 
+pub use mold::{export_mold, mold_mesh, mold_report, MoldPiece, MoldReport, MoldSection};
 pub use photo::{draft_from_photo, Known, PhotoDraft, PhotoOptions};
 pub use wheel::{fit_wheel, wheel_drawings, wheel_section, Belly, WheelMeasure, WheelSection};
 

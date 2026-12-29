@@ -93,7 +93,7 @@ export type Opening =
 export type BooleanOperation = "union" | "difference";
 
 /** 합친 객체 안에 보존된 원본. 배치는 합친 객체 기준이다. */
-export type Part = Omit<SceneObject, "id" | "coats" | "firing">;
+export type Part = Omit<SceneObject, "id" | "coats" | "firing" | "mold">;
 
 export interface Transform {
   position: Vec3;
@@ -109,6 +109,48 @@ export interface SceneObject {
   coats: Coat[];
   /** null이면 프로젝트의 소성을 따른다. */
   firing: Firing | null;
+  /** 이 기물을 떠내는 석고 몰드. */
+  mold: Mold | null;
+}
+
+/** 석고 몰드의 설정. 치수는 수축을 적용하지 않은 실제 크기다. */
+export interface Mold {
+  outside: "block" | "round";
+  plasterMm: number;
+  /** 정렬 키의 밑면 지름. */
+  keyMm: number;
+  /** 입구 위에 흙물을 더 채우는 공간. 0이면 없다. */
+  spareMm: number;
+  spareDeg: number;
+  /** 바닥이 평평한 기물에도 바닥 파트를 따로 만든다. */
+  basePart: boolean;
+  /** 굽 안쪽 석고의 빼기 각도. */
+  draftDeg: number;
+}
+
+export interface MoldReport {
+  parts: { name: string; size: Size }[];
+  slipMl: number;
+  plasterCm3: number;
+  /** 떠낸 기물의 목표 두께(성형 크기). */
+  wallMm: number | null;
+  /** 파트가 닫혀 있고 빈틈없이 맞물리는지. */
+  sound: boolean;
+  section: MoldSection;
+}
+
+/** 회전축을 지나는 몰드 단면. 점은 [축에서의 거리, 높이]. */
+export interface MoldSection {
+  cavity: Point[];
+  halfWidthMm: number;
+  heightMm: number;
+  /** 기물의 바닥이 놓이는 높이. */
+  floorMm: number;
+  /** 떠낸 뒤 입구를 잘라 낼 높이. */
+  trimMm: number;
+  hasBase: boolean;
+  keys: Point[];
+  keyMm: number;
 }
 
 /** 산화물의 무게 비율(%). 100에서 모자란 만큼은 굽는 동안 날아간다. */

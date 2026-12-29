@@ -4,11 +4,21 @@ import { TransformControls } from "three/addons/controls/TransformControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import * as api from "../../bridge/commands";
 import type { MeshData, MovedVertices } from "../../bridge/mesh";
-import type { Brush, Ray, SceneObject, Transform, Vec3 } from "../../bridge/model";
+import type { Brush, Clay, Mold, Ray, SceneObject, Transform, Vec3 } from "../../bridge/model";
 import type { Kiln } from "../glaze/glazes";
 import { ClayMaterial } from "./glaze";
 import { createMeasure, type Hit, type Measured } from "./measure";
 import { createGrid, creasedGeometry, outlineMaterial, sculptGeometry } from "./shading";
+
+/** 화면에 놓는 물건. 보통은 문서의 객체 그대로다. */
+export interface Shown extends SceneObject {
+  /** 성형 크기로 보일 때의 배율. */
+  scale?: number;
+  /** 기물 대신 그 몰드의 석고 파트 하나를 보인다. */
+  piece?: { mold: Mold; clay: Clay; index: number };
+}
+
+const PLASTER = "#d3d1cc";
 
 export type GizmoMode = "translate" | "rotate";
 export type ViewAngle = "front" | "top" | "studio" | "side" | "bottom";
@@ -35,7 +45,7 @@ export interface SceneEvents {
 
 export interface ViewportScene {
   /** 객체 목록과 배치, 선택을 문서에 맞춘다. 형상은 setGeometry로 따로 넣는다. */
-  sync(objects: SceneObject[], selectedIds: string[], kiln: Kiln): void;
+  sync(objects: Shown[], selectedIds: string[], kiln: Kiln): void;
   setGeometry(id: string, data: MeshData): void;
   setGizmo(mode: GizmoMode): void;
   /** 조각할 객체와 브러시. 조각하지 않으면 null. */
@@ -49,6 +59,8 @@ export interface ViewportScene {
   fit(): void;
   /** 정해진 방향에서 모두 보이게 한다. */
   look(angle: ViewAngle): void;
+  /** 늘어놓은 파트가 화면에 가득 차도록 거의 정면에서 본다. */
+  lineUp(): void;
   /** 화면의 시점은 그대로 두고 정해진 방향에서 본 모습을 JPEG로 만든다. id를 주면 그 객체만 담는다. */
   capture(angle: ViewAngle, id: string | null): string;
   /** 지금 시점 그대로 편집용 표시 없이 크게 그린 PNG. */
@@ -449,7 +461,7 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
         meshes.delete(id);
       }
       for (const object of objects) {
-        const { id, transform, generator } = object;
+        const { id, transform, generator, scale = 1, piece } = object;
         let mesh = meshes.get(id);
         if (!mesh) {
           mesh = new THREE.Mesh(new THREE.BufferGeometry(), new ClayMaterial());
@@ -467,10 +479,11 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
         }
         mesh.children[0].visible = selectedIds.includes(id);
         mesh.material.stencilWrite = selectedIds.includes(id);
-        mesh.material.paint(object, kiln);
+        mesh.material.paint(object, piece ? { ...kiln, clay: { ...kiln.clay, firedColor: PLASTER } } : kiln);
         mesh.userData.sculpted = generator.type === "sculpted";
         mesh.position.fromArray(transform.position);
         mesh.quaternion.fromArray(transform.rotationQuaternion);
+        mesh.scale.setScalar(scale);
       }
       // 여러 개를 고른 동안에는 옮기지 않는다.
       const selected = selectedIds.length === 1 ? meshes.get(selectedIds[0]) : undefined;
@@ -545,6 +558,36 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
     },
     fit: () => fit(),
     look: (angle) => fit(new THREE.Vector3(...VIEWS[angle]).normalize()),
+    lineUp() {
+      const box = bounds();
+      if (box.isEmpty()) return;
+      const back = new THREE.Vector3(0.3, 0.6, 1).normalize();
+      fit(back);
+      const center = box.getCenter(new THREE.Vector3());
+      const right = new THREE.Vector3(0, 1, 0).cross(back).normalize();
+      const up = back.clone().cross(right);
+      // 모서리가 모두 들어오는 가장 가까운 거리. 가로로 긴 배치는 구에 맞추면 너무 작아진다.
+      const tall = Math.tan(THREE.MathUtils.degToRad(perspective.fov / 2)) * 0.8;
+      const wide = tall * perspective.aspect;
+      let [away, half] = [0, 0];
+      for (let i = 0; i < 8; i++) {
+        const corner = new THREE.Vector3(
+          i & 1 ? box.max.x : box.min.x,
+          i & 2 ? box.max.y : box.min.y,
+          i & 4 ? box.max.z : box.min.z,
+        ).sub(center);
+        const [x, y] = [Math.abs(corner.dot(right)), Math.abs(corner.dot(up))];
+        away = Math.max(away, corner.dot(back) + Math.max(x / wide, y / tall));
+        half = Math.max(half, x / perspective.aspect, y);
+      }
+      if (camera instanceof THREE.OrthographicCamera) {
+        camera.zoom = (camera.top * 0.8) / half;
+        camera.updateProjectionMatrix();
+      } else camera.position.copy(center).addScaledVector(back, away);
+      orbit.target.copy(center);
+      orbit.update();
+      requestRender();
+    },
     capture(angle, id) {
       const eye = perspective.clone();
       const only = id === null ? undefined : meshes.get(id);

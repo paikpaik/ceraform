@@ -1,14 +1,14 @@
 import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
-import { generateMesh } from "../../bridge/commands";
+import { generateMesh, moldMesh } from "../../bridge/commands";
 import type { Brush, Generator, SceneObject } from "../../bridge/model";
 import type { Kiln } from "../glaze/glazes";
 import { IconButton } from "../../components/IconButton";
 import type { Measured } from "./measure";
 import { MeasurePanel } from "./MeasurePanel";
-import { createScene, type GizmoMode, type PierceTarget, type SceneEvents, type ViewAngle, type ViewportScene } from "./scene";
+import { createScene, type GizmoMode, type Shown, type PierceTarget, type SceneEvents, type ViewAngle, type ViewportScene } from "./scene";
 
 /** 유약은 어느 면이 안쪽인지도 알아야 그릴 수 있다. */
-const jobOf = ({ generator, coats }: SceneObject) => JSON.stringify([generator, coats.length > 0]);
+const jobOf = ({ generator, coats, piece }: Shown) => JSON.stringify([generator, coats.length > 0, piece]);
 
 /** 한 객체의 형상 계산. 형상은 JSON으로 비교한다. */
 interface ShapeJob {
@@ -26,12 +26,19 @@ export interface ViewportHandle {
   picture(background: string | null): Promise<Blob>;
 }
 
+const settled = (jobs: Map<string, ShapeJob>, object: Shown) => {
+  const job = jobs.get(object.id);
+  return job !== undefined && !job.busy && job.done === jobOf(object);
+};
+
 /** 형상 계산을 기다리는 시간. */
 const SETTLE_MS = 10_000;
 
 interface ViewportProps extends Pick<SceneEvents, "onSelect" | "onTransform" | "onPierce"> {
   /** 미리보기 중인 형상이 반영된 목록. */
-  objects: SceneObject[];
+  objects: Shown[];
+  /** 기물 대신 보고 있는 것. 바뀌면 화면을 다시 맞춘다. 이때 치수는 실제 크기이고 옮길 수 없다. */
+  stage: { key: string; spread: boolean } | null;
   selectedIds: string[];
   /** 유약의 모습을 정하는 가마와 흙. */
   kiln: Kiln;
@@ -53,7 +60,7 @@ const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && target.closest("input, select, textarea") !== null;
 
 export function Viewport(props: ViewportProps) {
-  const { objects, selectedIds, kiln, sculpt, pierce, onSelect, onTransform, onPierce, onStrokeEnd, onError, onShapeError, children, ref } = props;
+  const { objects, stage, selectedIds, kiln, sculpt, pierce, onSelect, onTransform, onPierce, onStrokeEnd, onError, onShapeError, children, ref } = props;
   const container = useRef<HTMLDivElement>(null);
   const scene = useRef<ViewportScene | null>(null);
   const shapes = useRef(new Map<string, ShapeJob>());
@@ -126,8 +133,10 @@ export function Viewport(props: ViewportProps) {
       while (jobs.get(id) === job && job.done !== job.wanted) {
         const wanted = job.wanted;
         try {
-          const [generator, glazed] = JSON.parse(wanted) as [Generator, boolean];
-          const mesh = await generateMesh(generator, glazed);
+          const [generator, glazed, piece] = JSON.parse(wanted) as [Generator, boolean, Shown["piece"] | null];
+          const mesh = piece
+            ? await moldMesh(generator, piece.mold, piece.clay, piece.index)
+            : await generateMesh(generator, glazed);
           if (jobs.get(id) !== job) return;
           scene.current?.setGeometry(id, mesh);
           onShapeError(null);
@@ -148,15 +157,31 @@ export function Viewport(props: ViewportProps) {
     }
   }, [objects, selectedIds, kiln, sculpt, pierce, measuring, redraw, onShapeError]);
 
+  const stageKey = stage?.key ?? null;
+  const spread = stage?.spread ?? false;
+  const staged = useRef(stageKey);
+  const latest = useRef(objects);
+  latest.current = objects;
+  useEffect(() => {
+    if (staged.current === stageKey) return;
+    staged.current = stageKey;
+    // 새로 보일 형상이 모두 만들어진 뒤에 맞춘다.
+    const deadline = Date.now() + SETTLE_MS;
+    const timer = setInterval(() => {
+      const ready = latest.current.every((object) => settled(shapes.current, object));
+      if (!ready && Date.now() < deadline) return;
+      clearInterval(timer);
+      if (spread) scene.current?.lineUp();
+      else scene.current?.look("studio");
+    }, 30);
+    return () => clearInterval(timer);
+  }, [stageKey, spread]);
+
   useImperativeHandle(ref, () => ({
     async capture(wanted, angle, id) {
-      const settled = (object: SceneObject) => {
-        const job = shapes.current.get(object.id);
-        return job !== undefined && !job.busy && job.done === jobOf(object);
-      };
       const deadline = Date.now() + SETTLE_MS;
       do await new Promise((resolve) => setTimeout(resolve, 30));
-      while (!wanted.every(settled) && Date.now() < deadline);
+      while (!wanted.every((object) => settled(shapes.current, object)) && Date.now() < deadline);
       if (!scene.current) throw new Error("화면이 아직 준비되지 않았습니다");
       return scene.current.capture(angle, id);
     },
@@ -167,7 +192,7 @@ export function Viewport(props: ViewportProps) {
     setMode(next);
     scene.current?.setGizmo(next);
   };
-  const movable = !sculpt && !pierce && !measuring;
+  const movable = !sculpt && !pierce && !measuring && stage === null;
   const { dryingRate, firingRate } = kiln.clay;
   const press = useRef<(key: string) => void>(() => {});
   press.current = (key) => {
@@ -221,7 +246,7 @@ export function Viewport(props: ViewportProps) {
           onClick={() => setMeasuring(!measuring)}
         />
       </div>
-      {measuring && <MeasurePanel measured={measured} forming={1 / ((1 - dryingRate) * (1 - firingRate))} />}
+      {measuring && <MeasurePanel measured={measured} forming={stage === null ? 1 / ((1 - dryingRate) * (1 - firingRate)) : null} />}
       <div className="viewport-tools right">
         <IconButton icon="studio" label="입체로 보기" keys="1" onClick={() => scene.current?.look("studio")} />
         <IconButton icon="front" label="정면에서 보기" keys="2" onClick={() => scene.current?.look("front")} />
