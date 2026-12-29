@@ -20,8 +20,8 @@ pub struct Piece {
     pub count: u32,
     pub outline: Outline,
     pub thickness: f64,
-    /// 이음매를 자르거나 겹치는 위치. `outline`과 같은 좌표다.
-    pub guides: Vec<[[f64; 2]; 2]>,
+    /// 자르거나 겹치거나 붙이는 자리의 선. `outline`과 같은 좌표다.
+    pub guides: Vec<Vec<[f64; 2]>>,
     pub note: Option<String>,
 }
 
@@ -87,7 +87,10 @@ fn wall_with_guides(
     note: &str,
 ) -> Piece {
     Piece {
-        guides: insets.iter().map(|&x| [[x, 0.0], [x, height]]).collect(),
+        guides: insets
+            .iter()
+            .map(|&x| vec![[x, 0.0], [x, height]])
+            .collect(),
         note: Some(note.into()),
         ..Piece::new(name, count, Outline::rectangle(length, height), thickness)
     }

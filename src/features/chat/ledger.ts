@@ -120,6 +120,12 @@ const NAMES: Record<string, string> = {
   footMm: "바닥 지름",
   coilMm: "코일 굵기",
   cornerMm: "안쪽 바닥 둥글기",
+  plan: "바닥 모양",
+  lipMm: "입구 둥글기",
+  filletMm: "안쪽 구석 둥글기",
+  edgeMm: "밑 모서리 둥글기",
+  leanDeg: "벽 기울기",
+  dividers: "칸막이",
   outline: "윤곽",
   path: "곡선",
   inner: "안쪽 선",
@@ -129,7 +135,7 @@ const NAMES: Record<string, string> = {
 };
 
 const mm = (value: number) => String(Math.round(value * 10) / 10);
-const step = (label: string, from: number, to: number) => `${label} ${mm(from)} → ${mm(to)} mm`;
+const step = (label: string, from: number, to: number, unit = " mm") => `${label} ${mm(from)} → ${mm(to)}${unit}`;
 
 async function shapeChanges(old: Generator, now: Generator): Promise<string[]> {
   if (same(old, now)) return [];
@@ -169,7 +175,7 @@ async function shapeChanges(old: Generator, now: Generator): Promise<string[]> {
     if (key === "outer" || key === "photo" || same(a[key], b[key])) continue;
     const label = NAMES[key] ?? "모양";
     const [x, y] = [a[key], b[key]];
-    changes.push(typeof x === "number" && typeof y === "number" ? step(label, x, y) : `${label}을(를) 고침`);
+    changes.push(typeof x === "number" && typeof y === "number" ? step(label, x, y, key.endsWith("Deg") ? "도" : " mm") : `${label}을(를) 고침`);
   }
   return [...new Set(changes)];
 }

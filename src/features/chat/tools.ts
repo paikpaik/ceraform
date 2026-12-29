@@ -65,6 +65,7 @@ const KINDS = {
   bowl: "wheelBowl",
   plate: "wheelPlate",
   vase: "wheelVase",
+  tray: "tray",
   slab: "extrusion",
   box: "box",
   cylinder: "cylinder",

@@ -1,10 +1,12 @@
 import type { Generator, Point, SceneObject, Transform, Vec3, Wheel } from "../../bridge/model";
 import type { IconName } from "../../components/Icon";
+import { planSize } from "../tray/tray";
 import { smoothSpans, spanAt } from "../profile/curve";
 
 export type ShapeKind = Exclude<Generator["type"], "boolean" | "sculpted" | "lid" | "wheel">;
 
 export const SHAPE_LABELS: Record<ShapeKind, string> = {
+  tray: "판 기물",
   extrusion: "평판",
   box: "박스",
   cylinder: "원통",
@@ -41,6 +43,8 @@ export function iconOf(generator: Generator): IconName {
     case "spout":
     case "lid":
       return generator.type;
+    case "tray":
+      return generator.dividers ? "divided" : "tray";
     case "bowl":
       return "pinch";
     case "wheel": {
@@ -81,7 +85,15 @@ export function hasUnevenWall(generator: Generator): boolean {
 /** 속이 비어 무언가를 담을 수 있는 형상인지. */
 export function isVessel(generator: Generator): boolean {
   const shape = foundation(generator);
-  return shape.type === "coil" || shape.type === "bowl" || shape.type === "wheel" || ((shape.type === "box" || shape.type === "cylinder") && shape.wallMm !== null);
+  return shape.type === "coil" || shape.type === "bowl" || shape.type === "wheel" || shape.type === "tray" || ((shape.type === "box" || shape.type === "cylinder") && shape.wallMm !== null);
+}
+
+/** 입구에 맞는 뚜껑을 만들 수 있는 형상인지. 판 기물은 원이거나 각진 사각형이어야 한다. */
+export function takesLid(generator: Generator): boolean {
+  const shape = foundation(generator);
+  if (shape.type !== "tray") return isVessel(generator);
+  const { plan } = shape;
+  return plan.type === "ellipse" ? plan.widthMm === plan.depthMm : plan.type === "rectangle" && plan.cornerMm === 0;
 }
 
 /** 바닥이 y=0인 몸통의 높이와, 높이마다 벽 가운데까지의 거리(X 방향). */
@@ -107,6 +119,15 @@ function bodyOf(generator: Generator): Body | null {
     case "box": {
       const outer = (shape.type === "cylinder" ? shape.diameterMm : shape.widthMm) / 2;
       return { height: shape.heightMm, wallAt: () => outer - (shape.wallMm ?? 4) / 2 };
+    }
+    case "tray": {
+      const { plan, heightMm, leanDeg, wallMm } = shape;
+      const slope = Math.tan((leanDeg * Math.PI) / 180);
+      const outer = spanX(shape)[1];
+      return {
+        height: heightMm,
+        wallAt: (y) => (plan.type === "drawn" ? outer : planSize(plan)[0] / 2) - (heightMm - y) * slope - wallMm / 2,
+      };
     }
     case "bowl": {
       const { diameterMm, heightMm, footMm, wallMm } = shape;
@@ -210,6 +231,12 @@ function spanX(generator: Generator): [number, number] {
       return [-generator.widthMm / 2, generator.widthMm / 2];
     case "cylinder":
       return [-generator.diameterMm / 2, generator.diameterMm / 2];
+    case "tray": {
+      const { plan } = generator;
+      if (plan.type !== "drawn") return [-planSize(plan)[0] / 2, planSize(plan)[0] / 2];
+      const xs = plan.outline.map((p) => p[0]);
+      return [Math.min(...xs), Math.max(...xs)];
+    }
     case "bowl":
       return [-generator.diameterMm / 2, generator.diameterMm / 2];
     case "lid": {
@@ -262,6 +289,18 @@ export function besideAll(generator: Generator, objects: SceneObject[]): Transfo
 type BasicKind = Exclude<ShapeKind, "sweep" | "spout">;
 
 const DEFAULTS: Record<BasicKind, Generator> = {
+  tray: {
+    type: "tray",
+    plan: { type: "polygon", sides: 6, diameterMm: 100, cornerMm: 0 },
+    heightMm: 80,
+    leanDeg: 0,
+    wallMm: 5,
+    floorMm: 6,
+    lipMm: 1.5,
+    filletMm: 3,
+    edgeMm: 1,
+    dividers: null,
+  },
   extrusion: {
     type: "extrusion",
     outline: [[-50, -40], [50, -40], [50, 40], [-50, 40]],

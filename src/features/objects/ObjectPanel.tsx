@@ -1,5 +1,5 @@
 import type { SceneObject } from "../../bridge/model";
-import { Icon } from "../../components/Icon";
+import { Icon, type IconName } from "../../components/Icon";
 import { IconButton } from "../../components/IconButton";
 import { iconOf, SHAPE_LABELS, WHEEL_ICONS, WHEEL_TEMPLATES, type ShapeKind, type WheelKind } from "./presets";
 
@@ -14,10 +14,10 @@ interface ObjectPanelProps {
   onDelete(id: string): void;
 }
 
-const SHAPE_ICONS = { ...Object.fromEntries(Object.keys(SHAPE_LABELS).map((kind) => [kind, kind])), bowl: "pinch" } as Record<
-  ShapeKind,
-  Exclude<ShapeKind, "bowl"> | "pinch"
->;
+const SHAPE_ICONS = {
+  ...Object.fromEntries(Object.keys(SHAPE_LABELS).map((kind) => [kind, kind])),
+  bowl: "pinch",
+} as Record<ShapeKind, IconName>;
 
 export function ObjectPanel({ objects, selectedIds, onSelect, onAdd, onPhoto, onDuplicate, onDelete }: ObjectPanelProps) {
   return (

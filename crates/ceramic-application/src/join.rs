@@ -1,6 +1,6 @@
 //! 파트 합치기와 빼기.
 
-use crate::model::{build_mesh, RADIAL_SEGMENTS};
+use crate::model::{build_mesh, tray_of, RADIAL_SEGMENTS};
 use crate::wheel::section_of;
 use crate::AppError;
 use ceramic_domain::{BooleanOperation, Generator, Part, Transform};
@@ -256,6 +256,7 @@ fn cavity(generator: &Generator) -> Result<Option<TriangleMesh>, AppError> {
             Some(bowl.cavity(RADIAL_SEGMENTS)?)
         }
         Generator::Wheel { .. } => Some(section_of(generator)?.cavity(RADIAL_SEGMENTS)?),
+        Generator::Tray { .. } => Some(tray_of(generator).expect("판 기물이다").cavity()?),
         Generator::Boolean { ref parts, .. } => {
             cavity(&parts[0].generator)?.map(|space| placed(space, &parts[0].transform))
         }

@@ -12,8 +12,8 @@ mod wheel;
 
 pub use document::{Document, DocumentView, Edit};
 pub use model::{
-    build_glazed, build_mesh, export_mesh, inspect, unfold, Basis, CoilPlan, Inspection,
-    SeamChoice, Size,
+    build_glazed, build_mesh, export_mesh, inspect, tray_view, unfold, Basis, CoilPlan, Inspection,
+    SeamChoice, Size, TrayCell, TrayView,
 };
 
 pub use mold::{

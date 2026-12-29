@@ -358,6 +358,20 @@ main { display: flex; flex-direction: column; min-width: 0; }
 .point.selected { fill: var(--cobalt); }
 .add { fill: #fff; stroke: #9aa5b8; cursor: copy; }
 .add:hover { stroke: var(--cobalt); fill: var(--cobalt-wash); }
+.tray-plan .rim { fill: #c79a7840; stroke: #8a6a52; }
+.tray-plan .cell path { fill: var(--porcelain); stroke: #8a6a52; }
+.tray-plan .cell:hover path { fill: var(--mist); }
+.tray-plan .cell.selected path { fill: var(--cobalt-wash); stroke: var(--cobalt); }
+.tray-plan text { fill: var(--ink-soft); text-anchor: middle; dominant-baseline: central; pointer-events: none; font-variant-numeric: tabular-nums; }
+.tray-plan .divider { stroke: transparent; cursor: grab; }
+.tray-plan .divider:hover { stroke: #2450b859; }
+.tray-plan .divider.selected { stroke: var(--cobalt); }
+.tray-plan + .point-fields .row:has(.segmented) { grid-template-columns: 1fr; gap: 4px; }
+.tray-plan + .point-fields .segmented { width: 100%; }
+.tray-plan + .point-fields .segmented button { flex: 1; }
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.split button { padding: 4px 2px; }
+.divide { margin: 10px 0 4px; padding-top: 10px; border-top: 1px solid var(--line); }
 .point-fields { width: 212px; padding: 12px 14px; border-left: 1px solid var(--line); overflow-y: auto; }
 .point-fields .row { grid-template-columns: minmax(0, 1fr) 100px; }
 .point-fields .segmented { margin-bottom: 12px; }

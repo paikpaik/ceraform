@@ -24,6 +24,8 @@ import type {
   SurfaceHit,
   TemplateFormat,
   TemplateOptions,
+  Tray,
+  TrayView,
   Wheel,
   WheelMeasure,
   WheelSection,
@@ -108,6 +110,7 @@ export const redo = (expectedRevision: number) => invoke<DocumentView>("redo", {
 export const generateMesh = async (generator: Generator, areas = false): Promise<MeshData> =>
   decodeMesh(await invoke<ArrayBuffer>("generate_mesh", { generator, areas }));
 export const wheelSection = (generator: Wheel) => invoke<WheelSection>("wheel_section", { generator });
+export const trayView = (generator: Tray) => invoke<TrayView>("tray_view", { generator });
 /** 잰 치수가 value가 되도록 고친 기물. */
 export const fitWheel = (generator: Wheel, measure: WheelMeasure, value: number) =>
   invoke<Wheel>("fit_wheel", { generator, measure, value });

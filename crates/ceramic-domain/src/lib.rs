@@ -16,7 +16,11 @@ pub use sculpt::SculptMesh;
 use serde::{Deserialize, Serialize};
 
 /// 2: 조각 메시 추가. 3: 볼, 물대, 뚜껑 추가. 4: 물레 추가. 5: 물레에 사진 추가. 6: 유약과 소성 색 추가. 7: 유약 배합, 소성, 점토 열팽창 추가. 8: 석고 몰드 추가. 앞 버전과 겹치는 부분은 같은 형식이다.
-pub const SCHEMA_VERSION: u32 = 8;
+pub const SCHEMA_VERSION: u32 = 9;
+
+const MAX_LEAN_DEG: f64 = 60.0;
+const MAX_SIDES: u32 = 24;
+const MAX_CUTS: usize = 8;
 pub const MAX_DIMENSION_MM: f64 = 10_000.0;
 const MAX_POINTS: usize = 500;
 const MAX_NAME_CHARS: usize = 100;
@@ -147,6 +151,24 @@ pub enum Generator {
         height_mm: f64,
         wall_mm: Option<f64>,
     },
+    /// 판을 잘라 세운 기물. 바닥 모양을 고르고 벽을 기울이고 칸막이로 나눈다.
+    Tray {
+        /// 입구 바깥 둘레
+        plan: Plan,
+        height_mm: f64,
+        /// 벽이 위로 갈수록 바깥으로 벌어지는 각도. 음수면 오므라든다.
+        lean_deg: f64,
+        /// 벽에 직각으로 잰 두께
+        wall_mm: f64,
+        floor_mm: f64,
+        /// 입구를 둥글리는 반지름
+        lip_mm: f64,
+        /// 안쪽 바닥과 벽 사이를 둥글리는 반지름
+        fillet_mm: f64,
+        /// 바깥 밑 모서리를 둥글리는 반지름
+        edge_mm: f64,
+        dividers: Option<Dividers>,
+    },
     /// `[x, y]` 경로를 따라가는 타원 단면 손잡이.
     Sweep {
         path: Vec<[f64; 2]>,
@@ -220,6 +242,61 @@ pub enum Generator {
         source: Box<Generator>,
         mesh: SculptMesh,
     },
+}
+
+/// 위에서 본 판 기물의 둘레. `corner_mm`은 모서리를 둥글리는 반지름이다.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum Plan {
+    /// 지름은 마주 보는 변 사이, 면 수가 홀수면 가운데에서 변까지의 두 배로 잰다.
+    Polygon {
+        sides: u32,
+        diameter_mm: f64,
+        corner_mm: f64,
+    },
+    Rectangle {
+        width_mm: f64,
+        depth_mm: f64,
+        corner_mm: f64,
+    },
+    Ellipse {
+        width_mm: f64,
+        depth_mm: f64,
+    },
+    /// 직접 그린 `[x, z]` 윤곽
+    Drawn {
+        outline: Vec<[f64; 2]>,
+        corner_mm: f64,
+    },
+}
+
+/// 판 기물을 칸으로 나누는 칸막이.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Dividers {
+    /// 바닥 밑에서 칸막이 윗면까지
+    pub height_mm: f64,
+    pub thickness_mm: f64,
+    /// 위에서 볼 때 칸의 구석을 둥글리는 반지름
+    pub corner_mm: f64,
+    /// 앞에서부터 차례로 나눈다.
+    pub cuts: Vec<Cut>,
+}
+
+/// 칸 하나를 둘로 나눈다. 뒤쪽이나 왼쪽 칸이 번호를 지키고 나머지가 새 번호를 받는다.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Cut {
+    /// 0부터 센 칸 번호
+    pub cell: usize,
+    /// 0이면 좌우로, 90이면 앞뒤로 뻗는다.
+    pub angle_deg: f64,
+    /// 가운데에서 떨어진 거리. 앞쪽이나 오른쪽이 양수다.
+    pub at_mm: f64,
 }
 
 /// 깎아서 만드는 굽.
@@ -471,6 +548,68 @@ impl Generator {
                     .flatten()
                     .collect(),
             ),
+            Self::Tray {
+                plan,
+                height_mm,
+                lean_deg,
+                wall_mm,
+                floor_mm,
+                lip_mm,
+                fillet_mm,
+                edge_mm,
+                dividers,
+            } => {
+                ensure(
+                    (-MAX_LEAN_DEG..=MAX_LEAN_DEG).contains(lean_deg),
+                    "벽 기울기는 -60도에서 60도 사이여야 합니다",
+                )?;
+                let (points, corner, mut sizes): (&[[f64; 2]], _, _) = match plan {
+                    Plan::Polygon {
+                        sides,
+                        diameter_mm,
+                        corner_mm,
+                    } => {
+                        ensure(
+                            (3..=MAX_SIDES).contains(sides),
+                            "면 수는 3에서 24 사이여야 합니다",
+                        )?;
+                        (&[], *corner_mm, vec![*diameter_mm])
+                    }
+                    Plan::Rectangle {
+                        width_mm,
+                        depth_mm,
+                        corner_mm,
+                    } => (&[], *corner_mm, vec![*width_mm, *depth_mm]),
+                    Plan::Ellipse { width_mm, depth_mm } => (&[], 0.0, vec![*width_mm, *depth_mm]),
+                    Plan::Drawn { outline, corner_mm } => {
+                        ensure(outline.len() >= 3, "윤곽 점이 3개 이상 필요합니다")?;
+                        (outline, *corner_mm, Vec::new())
+                    }
+                };
+                let mut rounds = vec![corner, *lip_mm, *fillet_mm, *edge_mm];
+                sizes.extend([*height_mm, *wall_mm, *floor_mm]);
+                if let Some(dividers) = dividers {
+                    ensure(
+                        dividers.cuts.len() <= MAX_CUTS,
+                        "칸막이는 8개까지 세울 수 있습니다",
+                    )?;
+                    ensure(
+                        dividers
+                            .cuts
+                            .iter()
+                            .flat_map(|c| [c.angle_deg, c.at_mm])
+                            .all(|v| v.abs() <= MAX_DIMENSION_MM),
+                        "칸막이 자리가 올바르지 않습니다",
+                    )?;
+                    sizes.extend([dividers.height_mm, dividers.thickness_mm]);
+                    rounds.push(dividers.corner_mm);
+                }
+                ensure(
+                    rounds.iter().all(|r| (0.0..=MAX_DIMENSION_MM).contains(r)),
+                    "둥글기는 0 이상이어야 합니다",
+                )?;
+                (points, sizes)
+            }
             Self::Sweep {
                 path,
                 width_mm,

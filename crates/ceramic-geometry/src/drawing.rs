@@ -145,7 +145,7 @@ impl From<&Piece> for Drawing {
     fn from(piece: &Piece) -> Self {
         let mut drawing = Self::default();
         for guide in &piece.guides {
-            drawing.path(Line::Guide, *guide);
+            drawing.path(Line::Guide, guide.clone());
         }
         match &piece.outline {
             Outline::Polygon(points) => drawing.polygon(Line::Cut, points.clone()),

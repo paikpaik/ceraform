@@ -12,6 +12,7 @@ export type Generator =
   | { type: "coil"; path: Point[]; coilMm: number; baseMm: number; smoothed: boolean }
   | { type: "bowl"; diameterMm: number; heightMm: number; footMm: number; wallMm: number }
   | Wheel
+  | Tray
   /** 지름은 바깥에서 잰 값. strainerMm은 거름망 구멍 지름이며 없으면 통째로 뚫는다. */
   | { type: "spout"; path: Point[]; baseMm: number; tipMm: number; wallMm: number; strainerMm: number | null }
   | {
@@ -26,6 +27,55 @@ export type Generator =
   | { type: "boolean"; operation: BooleanOperation; trimInside: boolean; parts: Part[] }
   /** mesh는 Rust가 가진 메시의 ID. source는 조각 전의 형상이다. */
   | { type: "sculpted"; source: Generator; mesh: string };
+
+/** 위에서 본 판 기물의 입구 둘레. */
+export type Plan =
+  | { type: "polygon"; sides: number; diameterMm: number; cornerMm: number }
+  | { type: "rectangle"; widthMm: number; depthMm: number; cornerMm: number }
+  | { type: "ellipse"; widthMm: number; depthMm: number }
+  /** 점은 [x, z]. */
+  | { type: "drawn"; outline: Point[]; cornerMm: number };
+
+/** 칸 하나를 둘로 나눈다. 뒤쪽이나 왼쪽 칸이 번호를 지키고 나머지가 새 번호를 받는다. */
+export interface Cut {
+  /** 0부터 센 칸 번호. */
+  cell: number;
+  /** 0이면 좌우로, 90이면 앞뒤로 뻗는다. */
+  angleDeg: number;
+  /** 가운데에서 떨어진 거리. 앞쪽이나 오른쪽이 양수다. */
+  atMm: number;
+}
+
+export interface Dividers {
+  /** 바닥 밑에서 칸막이 윗면까지. */
+  heightMm: number;
+  thicknessMm: number;
+  cornerMm: number;
+  cuts: Cut[];
+}
+
+/** 판을 잘라 세운 기물. */
+export interface Tray {
+  type: "tray";
+  plan: Plan;
+  heightMm: number;
+  /** 양수면 위로 갈수록 벌어진다. */
+  leanDeg: number;
+  wallMm: number;
+  floorMm: number;
+  lipMm: number;
+  filletMm: number;
+  edgeMm: number;
+  dividers: Dividers | null;
+}
+
+/** 위에서 본 판 기물. 점은 [x, z]이고 완성 크기다. */
+export interface TrayView {
+  rim: Point[];
+  cells: { outline: Point[]; capacityMl: number }[];
+  /** 칸막이마다 가운데 선의 두 끝. */
+  cuts: [Point, Point][];
+}
 
 /** 물레 기물. 점은 [반지름, 높이]이며 아래에서 위로 간다. */
 export interface Wheel {
