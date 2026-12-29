@@ -111,6 +111,9 @@ export const wheelSection = (generator: Wheel) => invoke<WheelSection>("wheel_se
 /** 잰 치수가 value가 되도록 고친 기물. */
 export const fitWheel = (generator: Wheel, measure: WheelMeasure, value: number) =>
   invoke<Wheel>("fit_wheel", { generator, measure, value });
+/** 두께나 입술만 바꿨으면 높이와 지름을 바꾸기 전과 같게 맞춘다. 만들 수 없는 모양이면 그대로 돌려주어 문서가 까닭을 알리게 한다. */
+export const keepWheelSizes = (before: Wheel, after: Wheel) =>
+  invoke<Wheel>("keep_wheel_sizes", { before, after }).catch(() => after);
 
 /** 해독한 사진을 보내 둔다. 이후 tracePhoto는 이 사진에서 윤곽을 찾는다. */
 export const loadPhoto = ({ width, height, data }: ImageData) => {

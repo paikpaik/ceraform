@@ -318,10 +318,12 @@ const TOOLS: Record<string, Tool> = {
     if (!patch || !Object.keys(patch).length) throw new Error("shape에 바꿀 값을 하나 이상 주세요");
     const { target, generator } = await change(studio, async (doc) => {
       const target = findTarget(findObject(doc, textArg(args, "object"), studio.selectedIds), textArg(args, "part"));
-      const { type } = target.part.generator;
+      const before = target.part.generator;
+      const { type } = before;
       if (type === "boolean") throw new Error("합친 객체입니다. part로 고칠 파트를 정해 주세요");
       if (type === "sculpted") throw new Error("손으로 빚은 객체는 값으로 바꿀 수 없습니다. 앱에서 빚기 전으로 되돌린 뒤 바꿀 수 있습니다");
-      const generator = overlay(target.part.generator, patch);
+      let generator = overlay(before, patch);
+      if (before.type === "wheel" && generator.type === "wheel") generator = await api.keepWheelSizes(before, generator);
       return { target, generator, edit: { type: "replaceObject", object: changed(target, { generator }) } };
     });
     return { report: { name: target.part.name, shape: tidy(await describe(generator)) }, notice: `${target.part.name} 모양 변경` };

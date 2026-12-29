@@ -146,12 +146,45 @@ pub fn fit_wheel(
     use WheelMeasure::{Base, Belly, Height, Rim};
     generator.validate()?;
     let start = section_of(generator)?;
+    // 맨 앞의 치수는 반드시 맞춘다.
     let mut goals = vec![(measure, target)];
     for other in [Height, Rim, Base, Belly] {
         if other != measure {
             goals.extend(read(&start, other).map(|now| (other, now)));
         }
     }
+    converge(generator, &goals)?.ok_or_else(|| {
+        AppError::Invalid(
+            "이 모양에서는 그 치수로 맞출 수 없습니다. 바깥 선의 점을 옮겨 주세요".into(),
+        )
+    })
+}
+
+/// 두께나 입술만 바꾼 `after`의 치수를 바꾸기 전과 같게 맞춘다. 선이나 굽도 바꿨으면 그대로 둔다.
+///
+/// 입술이 달라지면 가장 높은 곳과 넓은 곳이 옮겨 가서, 그냥 두면 정해 둔 높이와 입구가 밀린다.
+pub fn keep_wheel_sizes(before: &Generator, after: &Generator) -> Result<Generator, AppError> {
+    use WheelMeasure::{Base, Belly, Height, Rim};
+    before.validate()?;
+    after.validate()?;
+    let (old, new) = (spec(before)?, spec(after)?);
+    if (old.outer, old.inner, old.foot) != (new.outer, new.inner, new.foot) {
+        return Ok(after.clone());
+    }
+    let start = section_of(before)?;
+    let goals: Vec<_> = [Height, Rim, Base, Belly]
+        .into_iter()
+        .filter_map(|m| Some((m, read(&start, m)?)))
+        .collect();
+    Ok(converge(after, &goals)?.unwrap_or_else(|| after.clone()))
+}
+
+/// 잰 치수가 `goals`가 되도록 고친다. 첫째 치수를 맞추지 못하면 None.
+fn converge(
+    generator: &Generator,
+    goals: &[(WheelMeasure, f64)],
+) -> Result<Option<Generator>, AppError> {
+    let first = goals[0].0;
     let mut next = generator.clone();
     let mut fitted = None;
     for _ in 0..40 {
@@ -162,7 +195,7 @@ pub fn fit_wheel(
             .filter_map(|&(m, goal)| Some((m, goal, goal - read(&wheel, m)?)))
             .collect();
         let settled = |error: f64| error.abs() < 1e-4;
-        if errors.iter().any(|&(m, _, e)| m == measure && settled(e)) {
+        if errors.iter().any(|&(m, _, e)| m == first && settled(e)) {
             fitted = Some(next.clone());
             if errors.iter().all(|&(_, _, e)| settled(e)) {
                 break;
@@ -174,11 +207,7 @@ pub fn fit_wheel(
             }
         }
     }
-    fitted.ok_or_else(|| {
-        AppError::Invalid(
-            "이 모양에서는 그 치수로 맞출 수 없습니다. 바깥 선의 점을 옮겨 주세요".into(),
-        )
-    })
+    Ok(fitted)
 }
 
 /// `measure`로 잰 값이 `error`만큼 커지도록 선을 옮긴다.

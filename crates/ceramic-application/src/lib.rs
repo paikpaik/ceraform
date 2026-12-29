@@ -20,7 +20,9 @@ pub use mold::{
     export_mold, mold_mesh, mold_report, MoldOutput, MoldPiece, MoldReport, MoldSection, MoldShape,
 };
 pub use photo::{draft_from_photo, Known, PhotoDraft, PhotoOptions};
-pub use wheel::{fit_wheel, wheel_drawings, wheel_section, Belly, WheelMeasure, WheelSection};
+pub use wheel::{
+    fit_wheel, keep_wheel_sizes, wheel_drawings, wheel_section, Belly, WheelMeasure, WheelSection,
+};
 
 pub use sculpt::{check_shape, sculptor, ShapeCheck};
 

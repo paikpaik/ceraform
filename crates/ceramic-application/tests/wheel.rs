@@ -94,6 +94,45 @@ fn measured_sizes_can_be_set_exactly() {
 }
 
 #[test]
+fn sizes_stay_when_the_wall_or_lip_changes() {
+    type Change = fn(&mut f64, &mut f64, &mut Lip);
+    let changes: [Change; 6] = [
+        |wall, _, _| *wall = 5.0,
+        |wall, _, _| *wall = 2.5,
+        |_, floor, _| *floor = 8.0,
+        |_, _, lip| lip.roundness = 0.0,
+        |_, _, lip| lip.tilt_deg = 30.0,
+        |_, _, lip| lip.tilt_deg = -30.0,
+    ];
+    for base in [cup(), vase()] {
+        let base = fit_wheel(&base, WheelMeasure::Height, 120.0).unwrap();
+        let before = wheel_section(&base).unwrap();
+        for (i, change) in changes.iter().enumerate() {
+            let mut next = base.clone();
+            if let Generator::Wheel {
+                wall_mm,
+                floor_mm,
+                lip,
+                ..
+            } = &mut next
+            {
+                change(wall_mm, floor_mm, lip);
+            }
+            let raw = wheel_section(&next).unwrap();
+            let after = wheel_section(&keep_wheel_sizes(&base, &next).unwrap()).unwrap();
+            println!("{i}: {:.3} {:.3}", raw.height_mm, raw.rim_mm);
+            assert!((after.height_mm - 120.0).abs() < 1e-3, "{i}");
+            assert!((after.rim_mm - before.rim_mm).abs() < 1e-3, "{i}");
+            assert!((after.base_mm - before.base_mm).abs() < 1e-3, "{i}");
+            let wide = |s: &WheelSection| s.belly.map_or(0.0, |b| b.diameter_mm);
+            assert!((wide(&after) - wide(&before)).abs() < 1e-3, "{i}");
+        }
+    }
+    // 바깥 선을 직접 고친 것은 건드리지 않는다.
+    assert_eq!(keep_wheel_sizes(&cup(), &vase()).unwrap(), vase());
+}
+
+#[test]
 fn clay_includes_what_the_foot_trimming_removes() {
     let trimmed = inspect(&cup(), &Clay::example()).unwrap();
     assert!(trimmed.clay_volume_cm3 > trimmed.forming_volume_cm3 * 1.05);

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { fitWheel } from "../../bridge/commands";
+import { fitWheel, keepWheelSizes } from "../../bridge/commands";
 import type { Wheel, WheelMeasure } from "../../bridge/model";
 import { NumberField } from "../../components/NumberField";
 import { useWheelSection } from "../profile/useWheelSection";
@@ -52,7 +52,11 @@ export function WheelFields({ wheel, onCommit, onPreview }: WheelFieldsProps) {
     update: (value: number) => Wheel,
     { min = 0.1, max = Infinity, unit = "mm", step = 0.1 } = {},
   ) => {
-    const bounded = (next: number) => update(Math.min(max, Math.max(min, next)));
+    const keep = async (next: number, use: (wheel: Wheel) => void) => {
+      const mine = ++turn.current;
+      const kept = await keepWheelSizes(wheel, update(Math.min(max, Math.max(min, next))));
+      if (mine === turn.current) use(kept);
+    };
     return (
       <NumberField
         key={label}
@@ -61,8 +65,12 @@ export function WheelFields({ wheel, onCommit, onPreview }: WheelFieldsProps) {
         unit={unit}
         step={step}
         value={value}
-        onCommit={(next) => onCommit(bounded(next))}
-        onPreview={(next) => onPreview(next === null ? null : bounded(next))}
+        onCommit={(next) => void keep(next, onCommit)}
+        onPreview={(next) => {
+          if (next !== null) return void keep(next, onPreview);
+          turn.current++;
+          onPreview(null);
+        }}
       />
     );
   };

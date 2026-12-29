@@ -161,6 +161,12 @@ pub fn fit_wheel(generator: Generator, measure: WheelMeasure, value: f64) -> Res
     ceramic_application::fit_wheel(&generator, measure, value).map_err(text)
 }
 
+/// 두께나 입술을 바꿔도 정해 둔 높이와 지름은 그대로 둔다.
+#[tauri::command(async)]
+pub fn keep_wheel_sizes(before: Generator, after: Generator) -> Result<Generator> {
+    ceramic_application::keep_wheel_sizes(&before, &after).map_err(text)
+}
+
 #[tauri::command(async)]
 pub fn inspect_object(state: State<AppState>, id: String) -> Result<Inspection> {
     let (generator, clay) = {
