@@ -1,7 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../bridge/commands";
-import type { Basis, Brush, Coat, DocumentView, Generator, Part, Point, SceneObject, TemplateFormat, TemplateOptions, Vec3 } from "../bridge/model";
+import type { Basis, Brush, Coat, DocumentView, Generator, MoldKind, Part, Point, SceneObject, TemplateFormat, TemplateOptions, Vec3 } from "../bridge/model";
 import { Icon } from "../components/Icon";
 import { Section } from "../components/Section";
 import { TextField } from "../components/TextField";
@@ -93,11 +93,11 @@ export function App() {
   const molded = drafted.find((o) => o.id === selected?.id) ?? null;
   const clayNow = doc?.project.clay ?? null;
   const moldResult = useMold(molded?.id ?? null, molded?.generator ?? null, molded?.mold ?? null, clayNow);
-  const section = moldResult.report?.section ?? null;
-  const viewing = section && molded?.mold && moldView?.id === molded.id ? moldView.view : null;
+  const moldNow = moldResult.report;
+  const viewing = moldNow && molded?.mold && moldView?.id === molded.id ? moldView.view : null;
   const shown = useMemo(
-    () => (viewing ? moldScene(molded!, molded!.mold!, section!, clayNow!, viewing) : drafted),
-    [viewing, molded, section, clayNow, drafted],
+    () => (viewing ? moldScene(molded!, molded!.mold!, moldNow!, clayNow!, viewing) : drafted),
+    [viewing, molded, moldNow, clayNow, drafted],
   );
 
   const act = useCallback(
@@ -250,10 +250,10 @@ export function App() {
     }
   };
 
-  const exportMold = async (id: string, format: api.ModelFormat) => {
+  const exportMold = async (id: string, kind: MoldKind, format: api.ModelFormat) => {
     setNotice(null);
-    const files = await run(() => api.exportMold(id, format));
-    if (files?.length) setNotice(`몰드 파트 ${files.length}개를 저장했습니다 (단위 mm, 실제 크기)`);
+    const files = await run(() => api.exportMold(id, kind, format));
+    if (files?.length) setNotice(`${kind === "form" ? "거푸집 조각" : "몰드 파트"} ${files.length}개를 저장했습니다 (단위 mm, 실제 크기)`);
   };
 
   const savePicture = async (background: string | null) => {
@@ -317,7 +317,7 @@ export function App() {
         <Viewport
           ref={viewport}
           objects={shown}
-          stage={viewing && { key: `${selected!.id}/${viewing}`, spread: viewing === "open" }}
+          stage={viewing && { key: `${selected!.id}/${viewing}`, spread: viewing !== "closed" }}
           selectedIds={viewing ? [] : selectedIds}
           kiln={kiln}
           onSelect={(id, additive) => {
@@ -343,7 +343,7 @@ export function App() {
             notice && <Toast tone="status" text={notice} onClose={() => setNotice(null)} />
           )}
         </Viewport>
-        {viewing && <MoldDrawing section={section!} />}
+        {viewing && <MoldDrawing section={moldNow!.section} />}
         {!viewing && selected && generator?.type === "wheel" && (
           <WheelEditor
             key={`${selected.id}/${partPath}`}
@@ -465,7 +465,7 @@ export function App() {
                   onView={(view) => setMoldView(view && { id: selected.id, view })}
                   onChange={(mold) => void replace({ ...selected, mold })}
                   onPreview={(mold) => setPreview(mold && { id: selected.id, mold })}
-                  onExport={(format) => void exportMold(selected.id, format)}
+                  onExport={(kind, format) => void exportMold(selected.id, kind, format)}
                 />
               </Section>
             )}

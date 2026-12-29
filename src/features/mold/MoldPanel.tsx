@@ -1,5 +1,5 @@
 import type { ModelFormat } from "../../bridge/commands";
-import type { Generator, Mold, MoldReport } from "../../bridge/model";
+import type { Generator, Mold, MoldKind, MoldPiece, MoldReport } from "../../bridge/model";
 import { Icon } from "../../components/Icon";
 import { NumberField } from "../../components/NumberField";
 import { Segmented } from "../../components/Segmented";
@@ -15,13 +15,14 @@ interface MoldPanelProps {
   onView(view: MoldView | null): void;
   onChange(mold: Mold | null): void;
   onPreview(mold: Mold | null): void;
-  onExport(format: ModelFormat): void;
+  onExport(kind: MoldKind, format: ModelFormat): void;
 }
 
 const VIEWS = [
   { value: "vessel", label: "기물" },
   { value: "closed", label: "닫음" },
   { value: "open", label: "펼침" },
+  { value: "form", label: "거푸집" },
 ] as const;
 
 const OUTSIDES = [
@@ -65,6 +66,21 @@ export function MoldPanel({ generator, mold, report, problem, view, onView, onCh
       />
     );
   };
+  const save = (label: string, kind: MoldKind, ready = false) => (
+    <div className="row save">
+      <span>{label}</span>
+      {(["stl", "obj"] as const).map((format) => (
+        <button
+          key={format}
+          aria-label={`${label} ${format.toUpperCase()} 저장`}
+          disabled={!ready || problem !== null}
+          onClick={() => onExport(kind, format)}
+        >
+          {format.toUpperCase()}
+        </button>
+      ))}
+    </div>
+  );
   const body = bodyOf(generator);
   const footed = body.type === "wheel" && body.foot !== null;
   return (
@@ -93,52 +109,42 @@ export function MoldPanel({ generator, mold, report, problem, view, onView, onCh
         </label>
       )}
       {problem && <p role="alert">{problem}</p>}
-      {report && !problem && <Facts report={report} attached={body !== generator} />}
-      <div className="actions">
-        {(["stl", "obj"] as const).map((format) => (
-          <button key={format} disabled={!report?.sound || problem !== null} onClick={() => onExport(format)}>
-            {format.toUpperCase()} 저장
-          </button>
-        ))}
-        <button
-          onClick={() => {
-            onView(null);
-            onChange(null);
-          }}
-        >
-          몰드 없애기
-        </button>
-      </div>
+      {report && !problem && <Facts report={report} attached={body !== generator} forming={view === "form"} round={mold.outside === "round"} />}
+      {save("석고 파트", "plaster", report?.sound)}
+      {save("거푸집 (3D 프린트)", "form", report?.sound && report.formSound)}
+      <button
+        className="wide"
+        onClick={() => {
+          onView(null);
+          onChange(null);
+        }}
+      >
+        몰드 없애기
+      </button>
     </>
   );
 }
 
-function Facts({ report, attached }: { report: MoldReport; attached: boolean }) {
+function Facts({ report, attached, forming, round }: { report: MoldReport; attached: boolean; forming: boolean; round: boolean }) {
+  if (forming) {
+    return (
+      <div className="facts">
+        {!report.formSound && <p role="alert">이 치수로는 거푸집을 만들 수 없습니다. 정렬 키 크기를 바꿔 주세요.</p>}
+        <Sizes pieces={report.forms} />
+        <p className="hint">
+          판에 틀을 끼우고 이형제를 바른 뒤, 틀 윗면까지 석고를 붓습니다. 굳으면 틀을 먼저 들어냅니다. 앞뒤 틀은
+          하나로 두 번 씁니다.
+          {round && " 원통 몰드는 붓는 쪽 등이 조금 평평해집니다."}
+        </p>
+      </div>
+    );
+  }
   return (
     <div className="facts">
       {!report.sound && (
         <p role="alert">파트가 서로 맞물리지 않습니다. 석고 두께나 정렬 키 크기를 바꿔 주세요.</p>
       )}
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">실제 크기 mm</th>
-            <th scope="col">너비</th>
-            <th scope="col">깊이</th>
-            <th scope="col">높이</th>
-          </tr>
-        </thead>
-        <tbody>
-          {report.parts.map(({ name, size }) => (
-            <tr key={name}>
-              <th scope="row">{name}</th>
-              <td>{mm(size.width)}</td>
-              <td>{mm(size.depth)}</td>
-              <td>{mm(size.height)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <Sizes pieces={report.parts} />
       <dl>
         <div>
           <dt>가득 채울 흙물</dt>
@@ -161,5 +167,30 @@ function Facts({ report, attached }: { report: MoldReport; attached: boolean }) 
         두께는 흙물을 두는 시간으로 맞추며, 몰드가 정해 주지 않습니다.
       </p>
     </div>
+  );
+}
+
+function Sizes({ pieces }: { pieces: MoldPiece[] }) {
+  return (
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">실제 크기 mm</th>
+          <th scope="col">너비</th>
+          <th scope="col">깊이</th>
+          <th scope="col">높이</th>
+        </tr>
+      </thead>
+      <tbody>
+        {pieces.map(({ name, size }) => (
+          <tr key={name}>
+            <th scope="row">{name}</th>
+            <td>{mm(size.width)}</td>
+            <td>{mm(size.depth)}</td>
+            <td>{mm(size.height)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }

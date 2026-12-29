@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { moldReport } from "../../bridge/commands";
 import type { Clay, Generator, Mold, MoldReport } from "../../bridge/model";
 
@@ -13,14 +13,21 @@ const NONE: Result = { report: null, problem: null };
 export function useMold(id: string | null, generator: Generator | null, mold: Mold | null, clay: Clay | null): Result {
   const [result, setResult] = useState<Result & { id: string | null }>({ ...NONE, id: null });
   const key = generator && mold && clay ? JSON.stringify([generator, mold, clay]) : null;
+  // 끌면서 고치는 동안 요청이 쌓이지 않도록, 앞의 계산이 끝난 뒤 마지막 값만 보낸다.
+  const running = useRef<Promise<unknown>>(Promise.resolve());
   useEffect(() => {
     if (!key) return;
     let stale = false;
     const [generator, mold, clay] = JSON.parse(key) as [Generator, Mold, Clay];
-    moldReport(generator, mold, clay).then(
-      (report) => !stale && setResult({ id, report, problem: null }),
-      (reason) => !stale && setResult((old) => ({ id, report: old.id === id ? old.report : null, problem: String(reason) })),
-    );
+    running.current = running.current.then(async () => {
+      if (stale) return;
+      try {
+        const report = await moldReport(generator, mold, clay);
+        if (!stale) setResult({ id, report, problem: null });
+      } catch (reason) {
+        if (!stale) setResult((old) => ({ id, report: old.id === id ? old.report : null, problem: String(reason) }));
+      }
+    });
     return () => {
       stale = true;
     };
