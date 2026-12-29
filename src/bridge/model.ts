@@ -283,6 +283,7 @@ export interface Clay {
 }
 
 export interface Project {
+  projectId: string;
   name: string;
   clay: Clay;
   firing: Firing;

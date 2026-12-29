@@ -25,22 +25,22 @@ export function ObjectPanel({ objects, selectedIds, onSelect, onAdd, onPhoto, on
       <h2>물레</h2>
       <div className="shapes">
         {(Object.keys(WHEEL_TEMPLATES) as WheelKind[]).map((kind) => (
-          <button key={kind} onClick={() => onAdd(kind)}>
+          <button key={kind} title={WHEEL_TEMPLATES[kind].name} onClick={() => onAdd(kind)}>
             <Icon name={WHEEL_ICONS[kind]} size={24} />
-            {WHEEL_TEMPLATES[kind].name}
+            <span>{WHEEL_TEMPLATES[kind].name}</span>
           </button>
         ))}
         <button title="옆모습 사진에서 단면 만들기" onClick={onPhoto}>
           <Icon name="photo" size={24} />
-          사진에서
+          <span>사진에서</span>
         </button>
       </div>
       <h2>핸드빌딩</h2>
       <div className="shapes">
         {(Object.keys(SHAPE_LABELS) as ShapeKind[]).map((kind) => (
-          <button key={kind} onClick={() => onAdd(kind)}>
+          <button key={kind} title={SHAPE_LABELS[kind]} onClick={() => onAdd(kind)}>
             <Icon name={SHAPE_ICONS[kind]} size={24} />
-            {SHAPE_LABELS[kind]}
+            <span>{SHAPE_LABELS[kind]}</span>
           </button>
         ))}
       </div>
@@ -53,6 +53,7 @@ export function ObjectPanel({ objects, selectedIds, onSelect, onAdd, onPhoto, on
           <li key={object.id}>
             <button
               className="item"
+              title={object.name}
               aria-pressed={selectedIds.includes(object.id)}
               onClick={(event) => onSelect(object.id, event.shiftKey || event.metaKey || event.ctrlKey)}
             >

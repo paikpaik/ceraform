@@ -1,17 +1,20 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useState } from "react";
 import type { ModelFormat } from "../bridge/commands";
 import type { Basis, DocumentView } from "../bridge/model";
 import { Icon, Logo } from "../components/Icon";
 import { IconButton } from "../components/IconButton";
+import { Popover } from "../components/Popover";
 import { Segmented } from "../components/Segmented";
 import { TextField } from "../components/TextField";
-import { ChatPanel } from "../features/chat/ChatPanel";
 import type { Action } from "./App";
 
 interface ToolbarProps {
   document: DocumentView;
   selectedCount: number;
   onAction(action: Action): void;
+  chatOpen: boolean;
+  /** 대화 패널을 여닫는다. */
+  onChat(): void;
   onRename(name: string): void;
   onExport(scope: "selected" | "all", basis: Basis, format: ModelFormat): void;
   /** 배경이 null이면 투명하다. */
@@ -19,7 +22,7 @@ interface ToolbarProps {
 }
 
 /** 창 제목 줄을 겸한다. 빈 곳을 끌면 창이 움직인다. */
-export function Toolbar({ document, selectedCount, onAction, onRename, onExport, onPicture }: ToolbarProps) {
+export function Toolbar({ document, selectedCount, chatOpen, onAction, onChat, onRename, onExport, onPicture }: ToolbarProps) {
   const state = document.dirty ? "저장 안 됨" : document.path ? "저장됨" : "";
   return (
     <header className="toolbar" data-tauri-drag-region>
@@ -38,7 +41,7 @@ export function Toolbar({ document, selectedCount, onAction, onRename, onExport,
       <IconButton icon="open" label="열기" keys="⌘O" onClick={() => onAction("open")} />
       <IconButton icon="save" label="저장" keys="⌘S" onClick={() => onAction("save")} />
       <span className="divider" />
-      <ChatMenu />
+      <IconButton icon="chat" label="대화로 만들기" pressed={chatOpen} onClick={onChat} />
       <ExportMenu selectedCount={selectedCount} total={document.project.objects.length} onExport={onExport} onPicture={onPicture} />
     </header>
   );
@@ -64,45 +67,6 @@ interface ExportMenuProps {
   total: number;
   onExport: ToolbarProps["onExport"];
   onPicture: ToolbarProps["onPicture"];
-}
-
-/** 바깥을 누르거나 Esc를 누르면 닫히는 창. */
-function Popover({ children, onClose }: { children: ReactNode; onClose(): void }) {
-  const root = useRef<HTMLDivElement>(null);
-  const close = useRef(onClose);
-  close.current = onClose;
-  useEffect(() => {
-    const onDown = (event: PointerEvent) => {
-      // 여는 단추를 다시 누르면 단추가 닫는다.
-      if (!root.current?.parentElement?.contains(event.target as Node)) close.current();
-    };
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && close.current();
-    window.addEventListener("pointerdown", onDown);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("pointerdown", onDown);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, []);
-  return (
-    <div className="popover" ref={root}>
-      {children}
-    </div>
-  );
-}
-
-function ChatMenu() {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="menu">
-      <IconButton icon="chat" label="Claude 연결" expanded={open} onClick={() => setOpen(!open)} />
-      {open && (
-        <Popover onClose={() => setOpen(false)}>
-          <ChatPanel />
-        </Popover>
-      )}
-    </div>
-  );
 }
 
 function ExportMenu({ selectedCount, total, onExport, onPicture }: ExportMenuProps) {

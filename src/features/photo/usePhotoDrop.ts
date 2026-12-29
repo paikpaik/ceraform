@@ -1,19 +1,23 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 
-/** 파일을 받겠다고 한 화면들. 나중에 연 창이 먼저 받는다. */
-const takers: object[] = [];
+type Area = RefObject<HTMLElement | null>;
 
-/** 창 어디에나 파일을 끌어다 놓을 수 있게 한다. 끌고 있는 동안 true. */
-export function usePhotoDrop(onDrop: (file: File) => void) {
+/** 파일을 받겠다고 한 화면들. 나중에 연 창이 먼저 받는다. 자리를 정한 화면은 그 위에 놓을 때만 받는다. */
+const takers: { area?: Area }[] = [];
+const takerAt = (target: EventTarget | null) =>
+  takers.findLast(({ area }) => area?.current?.contains(target as Node)) ?? takers.findLast(({ area }) => !area);
+
+/** 파일을 끌어다 놓을 수 있게 한다. `area`가 없으면 창 어디에나 놓는다. 끌고 있는 동안 true. */
+export function usePhotoDrop(onDrop: (file: File) => void, area?: Area) {
   const [over, setOver] = useState(false);
   const drop = useRef(onDrop);
   drop.current = onDrop;
   useEffect(() => {
-    const me = {};
+    const me = { area };
     takers.push(me);
-    const hasFile = (event: DragEvent) => takers.at(-1) === me && (event.dataTransfer?.types.includes("Files") ?? false);
+    const hasFile = (event: DragEvent) => takerAt(event.target) === me && (event.dataTransfer?.types.includes("Files") ?? false);
     const onOver = (event: DragEvent) => {
-      if (!hasFile(event)) return;
+      if (!hasFile(event)) return setOver(false);
       event.preventDefault();
       event.dataTransfer!.dropEffect = "copy";
       setOver(true);
@@ -38,6 +42,6 @@ export function usePhotoDrop(onDrop: (file: File) => void) {
       window.removeEventListener("dragleave", onLeave);
       window.removeEventListener("drop", onEnd);
     };
-  }, []);
+  }, [area]);
   return over;
 }

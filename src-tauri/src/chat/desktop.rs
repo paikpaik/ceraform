@@ -17,7 +17,7 @@ pub struct Setup {
     desktop_connected: Option<bool>,
 }
 
-fn executable() -> Result<String> {
+pub(super) fn executable() -> Result<String> {
     let path = std::env::current_exe().map_err(text)?;
     path.into_os_string()
         .into_string()

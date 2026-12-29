@@ -5,6 +5,7 @@ import type { Basis, Brush, Coat, DocumentView, Generator, MoldKind, Part, Point
 import { Icon } from "../components/Icon";
 import { Section } from "../components/Section";
 import { TextField } from "../components/TextField";
+import { ChatDock } from "../features/chat/ChatDock";
 import { useChat } from "../features/chat/useChat";
 import { FiringPanel } from "../features/glaze/FiringPanel";
 import { GlazePanel } from "../features/glaze/GlazePanel";
@@ -68,6 +69,9 @@ export function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [leftovers, setLeftovers] = useState<api.Leftover[]>([]);
   const [photo, setPhoto] = useState<LoadedPhoto | null>(null);
+  // 한 번도 열지 않았으면 null. 그때까지는 Claude Code를 찾지 않는다.
+  const [chatOpen, setChatOpen] = useState<boolean | null>(null);
+  const hearEdit = useRef<(text: string) => boolean>(() => false);
   const photoInput = useRef<HTMLInputElement>(null);
   const viewport = useRef<ViewportHandle>(null);
 
@@ -127,7 +131,12 @@ export function App() {
   );
 
   useEffect(() => {
-    const unlisten = listen<Action>("menu", ({ payload }) => void act(payload));
+    const unlisten = listen<Action>("menu", ({ payload }) => {
+      const writing = document.activeElement;
+      // 대화에 쓰던 글이 있으면 기물 대신 글을 되돌린다.
+      if ((payload === "undo" || payload === "redo") && writing instanceof HTMLTextAreaElement && writing.value) document.execCommand(payload);
+      else void act(payload);
+    });
     return () => void unlisten.then((stop) => stop());
   }, [act]);
 
@@ -158,7 +167,7 @@ export function App() {
     setBedMm(value);
   };
 
-  useChat(
+  const turn = useChat(
     {
       selectedIds,
       enqueue,
@@ -176,7 +185,10 @@ export function App() {
       bedMm,
       setBed: changeBed,
     },
-    (text) => setNotice(`Claude: ${text}`),
+    (text) => {
+      // 대화가 보이면 거기에 적히므로 따로 알리지 않는다.
+      if (!(hearEdit.current(text) && chatOpen)) setNotice(`Claude: ${text}`);
+    },
   );
 
   const replace = async (object: SceneObject) => {
@@ -308,11 +320,13 @@ export function App() {
   const message = error ?? shapeError;
 
   return (
-    <div className="layout">
+    <div className={chatOpen ? "layout talking" : "layout"}>
       <Toolbar
         document={doc}
         selectedCount={chosen.length}
         onAction={(action) => void act(action)}
+        chatOpen={chatOpen === true}
+        onChat={() => setChatOpen(!chatOpen)}
         onRename={(name) => void edit({ type: "renameProject", name })}
         onExport={(scope, basis, format) => void exportModel(scope, basis, format)}
         onPicture={(background) => void savePicture(background)}
@@ -531,6 +545,17 @@ export function App() {
         />
         <FiringPanel firing={firing} onChange={(firing) => void edit({ type: "setFiring", firing })} onError={setError} />
       </aside>
+      {chatOpen !== null && (
+        <ChatDock
+          open={chatOpen}
+          project={doc.project.projectId}
+          revision={doc.revision}
+          selected={chosen.map((object) => object.name)}
+          turn={turn}
+          hear={hearEdit}
+          onClose={() => setChatOpen(false)}
+        />
+      )}
       <input
         ref={photoInput}
         type="file"
