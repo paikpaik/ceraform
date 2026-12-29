@@ -16,7 +16,7 @@ pub use sculpt::SculptMesh;
 use serde::{Deserialize, Serialize};
 
 /// 2: 조각 메시 추가. 3: 볼, 물대, 뚜껑 추가. 4: 물레 추가. 5: 물레에 사진 추가. 6: 유약과 소성 색 추가. 7: 유약 배합, 소성, 점토 열팽창 추가. 8: 석고 몰드 추가. 앞 버전과 겹치는 부분은 같은 형식이다.
-pub const SCHEMA_VERSION: u32 = 9;
+pub const SCHEMA_VERSION: u32 = 10;
 
 const MAX_LEAN_DEG: f64 = 60.0;
 const MAX_SIDES: u32 = 24;
@@ -169,11 +169,19 @@ pub enum Generator {
         edge_mm: f64,
         dividers: Option<Dividers>,
     },
-    /// `[x, y]` 경로를 따라가는 타원 단면 손잡이.
+    /// `[x, y]` 경로를 따라가는 손잡이. 폭과 두께는 경로의 시작에서 잰다.
     Sweep {
         path: Vec<[f64; 2]>,
         width_mm: f64,
         thickness_mm: f64,
+        /// 경로 끝의 크기. 없으면 시작과 같다.
+        #[serde(default)]
+        end: Option<HandleEnd>,
+        #[serde(default)]
+        section: HandleSection,
+        /// 기물에 붙는 자리를 벽과 이어 둥글리는 반지름
+        #[serde(default)]
+        flare_mm: f64,
     },
     /// 판 바닥 위에 벽 중심선 `[반지름, 높이]`를 따라 코일을 쌓은 기물.
     Coil {
@@ -242,6 +250,26 @@ pub enum Generator {
         source: Box<Generator>,
         mesh: SculptMesh,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HandleEnd {
+    pub width_mm: f64,
+    pub thickness_mm: f64,
+}
+
+/// 손잡이를 자른 면의 모양.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HandleSection {
+    #[default]
+    Oval,
+    Strap,
+    /// 바깥 면 가운데가 오목한 띠
+    Groove,
+    /// 안쪽은 평평하고 바깥은 둥근 모양
+    Half,
 }
 
 /// 위에서 본 판 기물의 둘레. `corner_mm`은 모서리를 둥글리는 반지름이다.
@@ -614,7 +642,18 @@ impl Generator {
                 path,
                 width_mm,
                 thickness_mm,
-            } => (path, vec![*width_mm, *thickness_mm]),
+                end,
+                flare_mm,
+                ..
+            } => {
+                ensure(
+                    (0.0..=MAX_DIMENSION_MM).contains(flare_mm),
+                    "붙는 자리 퍼짐은 0 이상이어야 합니다",
+                )?;
+                let mut sizes = vec![*width_mm, *thickness_mm];
+                sizes.extend(end.iter().flat_map(|e| [e.width_mm, e.thickness_mm]));
+                (path, sizes)
+            }
             Self::Coil {
                 path,
                 coil_mm,

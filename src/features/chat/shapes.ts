@@ -98,9 +98,10 @@ const FOOT = { diameterMm: 60, widthMm: 5, heightMm: 5 };
 
 const PLANS: Plan["type"][] = ["polygon", "rectangle", "ellipse", "drawn"];
 
-/** 값을 덮어쓸 바탕. 없던 굽과 칸막이는 기본값에서, 다른 바닥 모양은 지금 크기에서 시작한다. */
+/** 값을 덮어쓸 바탕. 없던 굽과 칸막이는 기본값에서, 손잡이의 끝은 시작과 같은 크기에서, 다른 바닥 모양은 지금 크기에서 시작한다. */
 function startOf(key: string, now: unknown, wanted: unknown, whole: Args): unknown {
   if (now === null && key === "foot") return FOOT;
+  if (now === null && key === "end") return { widthMm: whole.widthMm, thicknessMm: whole.thicknessMm };
   if (now === null && key === "dividers") return dividersFor(whole as unknown as Tray);
   if (key === "plan" && isRecord(wanted)) {
     const type = PLANS.find((plan) => plan === wanted.type);

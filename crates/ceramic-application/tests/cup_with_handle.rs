@@ -33,6 +33,9 @@ fn handle() -> Edit {
             path: vec![[0.0, 25.0], [28.0, 22.0], [30.0, -10.0], [0.0, -25.0]],
             width_mm: 16.0,
             thickness_mm: 8.0,
+            end: None,
+            section: Default::default(),
+            flare_mm: 0.0,
         },
     }
 }

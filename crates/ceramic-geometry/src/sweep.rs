@@ -1,28 +1,11 @@
-use crate::curve::smooth;
 use crate::loft::{fan, loft};
 use crate::polygon::is_simple;
 use crate::{positive, segments, GeometryError, TriangleMesh};
 use std::f64::consts::TAU;
 
-const HANDLE_RADIAL: u32 = 32;
-
 /// XY 평면 위의 열린 경로를 따라 원형 단면을 밀어 양 끝이 막힌 관을 만든다.
 pub fn tube(path: &[[f64; 2]], radius: f64, radial: u32) -> Result<TriangleMesh, GeometryError> {
     sweep(path, 2.0 * radius, 2.0 * radius, radial)
-}
-
-/// XY 평면의 제어점을 부드럽게 잇는 타원 단면 손잡이.
-///
-/// `width`는 Z 방향 폭, `thickness`는 경로에 수직인 방향의 두께다.
-pub fn handle(
-    control: &[[f64; 2]],
-    width: f64,
-    thickness: f64,
-) -> Result<TriangleMesh, GeometryError> {
-    if control.windows(2).any(|w| w[0] == w[1]) {
-        return Err(GeometryError::InvalidProfile("경로에 연속으로 겹친 점"));
-    }
-    sweep(&smooth(control), width, thickness, HANDLE_RADIAL)
 }
 
 fn sweep(
@@ -99,8 +82,24 @@ pub(crate) fn along(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::curve::smooth;
     use crate::curve::spans;
+    use crate::{HandleSpec, Section};
     use std::f64::consts::PI;
+
+    fn handle(
+        control: &[[f64; 2]],
+        width: f64,
+        thickness: f64,
+    ) -> Result<TriangleMesh, GeometryError> {
+        crate::handle(&HandleSpec {
+            control,
+            section: Section::Oval,
+            ends: [[width, thickness]; 2],
+            flare: 0.0,
+        })?
+        .mesh()
+    }
 
     #[test]
     fn straight_and_curved_tubes_are_closed() {

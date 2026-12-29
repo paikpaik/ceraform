@@ -8,7 +8,7 @@ export type Generator =
   | { type: "extrusion"; outline: Point[]; thicknessMm: number }
   | { type: "box"; widthMm: number; depthMm: number; heightMm: number; wallMm: number | null }
   | { type: "cylinder"; diameterMm: number; heightMm: number; wallMm: number | null }
-  | { type: "sweep"; path: Point[]; widthMm: number; thicknessMm: number }
+  | Handle
   | { type: "coil"; path: Point[]; coilMm: number; baseMm: number; smoothed: boolean }
   | { type: "bowl"; diameterMm: number; heightMm: number; footMm: number; wallMm: number }
   | Wheel
@@ -27,6 +27,17 @@ export type Generator =
   | { type: "boolean"; operation: BooleanOperation; trimInside: boolean; parts: Part[] }
   /** mesh는 Rust가 가진 메시의 ID. source는 조각 전의 형상이다. */
   | { type: "sculpted"; source: Generator; mesh: string };
+
+/** 폭과 두께는 경로의 시작에서 잰 값. end가 없으면 끝까지 같고, flareMm은 붙는 자리를 벽과 이어 둥글리는 반지름이다. */
+export interface Handle {
+  type: "sweep";
+  path: Point[];
+  widthMm: number;
+  thicknessMm: number;
+  end: { widthMm: number; thicknessMm: number } | null;
+  section: "oval" | "strap" | "groove" | "half";
+  flareMm: number;
+}
 
 /** 위에서 본 판 기물의 입구 둘레. */
 export type Plan =

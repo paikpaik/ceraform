@@ -1,7 +1,23 @@
 import { NumberField } from "../../components/NumberField";
-import type { Generator, Opening } from "../../bridge/model";
+import { Segmented } from "../../components/Segmented";
+import type { Generator, Handle, Opening } from "../../bridge/model";
+import { tapered } from "../objects/presets";
 import { TrayFields } from "../tray/TrayFields";
 import { WheelFields } from "./WheelFields";
+
+const SECTIONS: { value: Handle["section"]; label: string }[] = [
+  { value: "oval", label: "타원" },
+  { value: "strap", label: "띠" },
+  { value: "groove", label: "골" },
+  { value: "half", label: "반달" },
+];
+
+const SECTION_HINTS: Record<Handle["section"], string | null> = {
+  oval: null,
+  strap: null,
+  groove: "바깥 면 가운데가 오목한, 당겨 뽑은 손잡이의 단면입니다.",
+  half: "손가락이 닿는 안쪽은 평평하고 바깥은 둥근 단면입니다.",
+};
 
 interface ShapeFieldsProps {
   generator: Generator;
@@ -37,13 +53,34 @@ export function ShapeFields({ generator, onCommit, onPreview }: ShapeFieldsProps
       return <TrayFields tray={g} onCommit={onCommit} onPreview={onPreview} />;
     case "extrusion":
       return field("두께", g.thicknessMm, (thicknessMm) => ({ ...g, thicknessMm }));
-    case "sweep":
+    case "sweep": {
+      const { end } = g;
+      const [first, last] = [g.path[0], g.path[g.path.length - 1]];
+      // 옆으로 누운 손잡이는 위아래로 부를 수 없다.
+      const [start, finish] =
+        first[1] === last[1] ? ["시작", "끝"] : first[1] > last[1] ? ["위쪽", "아래쪽"] : ["아래쪽", "위쪽"];
+      const at = end ? start : "단면";
       return (
         <>
-          {field("단면 폭", g.widthMm, (widthMm) => ({ ...g, widthMm }))}
-          {field("단면 두께", g.thicknessMm, (thicknessMm) => ({ ...g, thicknessMm }))}
+          <Segmented
+            label="단면"
+            value={g.section}
+            options={SECTIONS}
+            onChange={(section) => onCommit({ ...g, section })}
+          />
+          {SECTION_HINTS[g.section] && <p className="hint">{SECTION_HINTS[g.section]}</p>}
+          {field(`${at} 폭`, g.widthMm, (widthMm) => ({ ...g, widthMm }))}
+          {field(`${at} 두께`, g.thicknessMm, (thicknessMm) => ({ ...g, thicknessMm }))}
+          {toggle("양 끝 굵기 다르게", end !== null, (on) => ({
+            ...g,
+            end: on ? { widthMm: tapered(g.widthMm), thicknessMm: tapered(g.thicknessMm) } : null,
+          }))}
+          {end && field(`${finish} 폭`, end.widthMm, (widthMm) => ({ ...g, end: { ...end, widthMm } }))}
+          {end && field(`${finish} 두께`, end.thicknessMm, (thicknessMm) => ({ ...g, end: { ...end, thicknessMm } }))}
+          {field("붙는 자리 퍼짐", g.flareMm, (flareMm) => ({ ...g, flareMm }), 0)}
         </>
       );
+    }
     case "bowl":
       return (
         <>

@@ -168,6 +168,9 @@ fn a_footed_cup_with_a_handle_reaches_every_output() {
                     path: vec![[0.0, 25.0], [28.0, 21.0], [29.0, -10.0], [-1.0, -25.0]],
                     width_mm: 14.0,
                     thickness_mm: 7.0,
+                    end: None,
+                    section: Default::default(),
+                    flare_mm: 0.0,
                 },
             },
         )

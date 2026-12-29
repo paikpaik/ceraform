@@ -141,6 +141,9 @@ fn mold_uses_the_body_only_and_survives_edits() {
         path: vec![[0.0, 25.0], [28.0, 20.0], [28.0, -12.0], [0.0, -25.0]],
         width_mm: 14.0,
         thickness_mm: 7.0,
+        end: None,
+        section: Default::default(),
+        flare_mm: 0.0,
     };
     let mut add = |generator: Generator, x: f64, revision: u64| {
         let transform = Transform {

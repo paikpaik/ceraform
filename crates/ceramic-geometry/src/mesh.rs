@@ -81,6 +81,22 @@ impl TriangleMesh {
             .extend(other.indices.iter().map(|t| t.map(|v| v + first)));
     }
 
+    /// 눈에 보이지 않을 만큼 작은 덩어리와 빈 공간을 뺀 메시.
+    pub fn without_specks(self) -> Self {
+        const SPECK_MM3: f64 = 0.1;
+        let shells = self.shells();
+        let kept = |shell: &&Self| shell.volume().abs() >= SPECK_MM3;
+        if shells.len() == 1 || shells.iter().all(|s| kept(&s)) {
+            return self;
+        }
+        let mut out = Self::default();
+        shells
+            .iter()
+            .filter(kept)
+            .for_each(|shell| out.append(shell));
+        out
+    }
+
     /// 모든 정점을 바깥 방향으로 옮긴 메시. 음수면 얇아진다. 벽 두께보다 충분히 작은 거리에만 쓴다.
     pub fn offset(&self, distance: f64) -> Self {
         let mut normals = vec![[0.0; 3]; self.positions.len()];
