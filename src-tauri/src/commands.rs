@@ -182,13 +182,21 @@ pub fn check_shape(state: State<AppState>, id: String) -> Result<ShapeCheck> {
     ceramic_application::check_shape(&generator).map_err(text)
 }
 
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ModelFormat {
+    Stl,
+    Obj,
+}
+
 /// 객체마다 파일 하나씩 저장하고 경로를 돌려준다. 취소하면 빈 목록.
 #[tauri::command(async)]
-pub fn export_stl(
+pub fn export_model(
     app: AppHandle,
     state: State<AppState>,
     ids: Vec<String>,
     basis: Basis,
+    format: ModelFormat,
 ) -> Result<Vec<PathBuf>> {
     let (objects, clay) = {
         let document = state.document();
@@ -215,8 +223,18 @@ pub fn export_stl(
     };
     let mut written = Vec::with_capacity(objects.len());
     for (object, mesh) in objects.iter().zip(&meshes) {
-        let path = free_path(&folder, &format!("{}-{label}-mm", file_name(&object.name)));
-        ceramic_io::save_stl(&path, mesh, note).map_err(text)?;
+        let stem = format!("{}-{label}-mm", file_name(&object.name));
+        let path = match format {
+            ModelFormat::Stl => {
+                let path = free_path(&folder, &stem, "stl");
+                ceramic_io::save_stl(&path, mesh, note).map(|()| path)
+            }
+            ModelFormat::Obj => {
+                let path = free_path(&folder, &stem, "obj");
+                ceramic_io::save_obj(&path, mesh, &object.name, note).map(|()| path)
+            }
+        }
+        .map_err(text)?;
         written.push(path);
     }
     Ok(written)
@@ -383,13 +401,13 @@ fn file_name(name: &str) -> String {
 }
 
 /// 기존 파일을 덮어쓰지 않는 경로.
-fn free_path(folder: &Path, stem: &str) -> PathBuf {
-    let first = folder.join(format!("{stem}.stl"));
+fn free_path(folder: &Path, stem: &str, extension: &str) -> PathBuf {
+    let first = folder.join(format!("{stem}.{extension}"));
     if !first.exists() {
         return first;
     }
     (2..)
-        .map(|n| folder.join(format!("{stem} ({n}).stl")))
+        .map(|n| folder.join(format!("{stem} ({n}).{extension}")))
         .find(|path| !path.exists())
         .expect("빈 번호는 항상 있다")
 }
@@ -555,9 +573,9 @@ mod tests {
     fn export_never_reuses_an_existing_path() {
         let dir = std::env::temp_dir().join(format!("ceramic-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&dir).unwrap();
-        let first = free_path(&dir, "컵");
+        let first = free_path(&dir, "컵", "stl");
         std::fs::write(&first, "").unwrap();
-        assert_eq!(free_path(&dir, "컵"), dir.join("컵 (2).stl"));
+        assert_eq!(free_path(&dir, "컵", "stl"), dir.join("컵 (2).stl"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

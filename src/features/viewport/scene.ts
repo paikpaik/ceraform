@@ -7,6 +7,7 @@ import type { MeshData, MovedVertices } from "../../bridge/mesh";
 import type { Brush, Ray, SceneObject, Transform, Vec3 } from "../../bridge/model";
 import type { Kiln } from "../glaze/glazes";
 import { ClayMaterial } from "./glaze";
+import { createMeasure, type Hit, type Measured } from "./measure";
 import { createGrid, creasedGeometry, outlineMaterial, sculptGeometry } from "./shading";
 
 export type GizmoMode = "translate" | "rotate";
@@ -28,6 +29,8 @@ export interface SceneEvents {
   /** 손을 뗐을 때 한 번 호출한다. */
   onStrokeEnd(id: string): void;
   onSculptError(reason: unknown): void;
+  /** 재기 도구로 고른 점이 바뀌었다. */
+  onMeasure(measured: Measured | null): void;
 }
 
 export interface ViewportScene {
@@ -39,6 +42,10 @@ export interface ViewportScene {
   setSculpt(target: { id: string; brush: Brush } | null): void;
   /** 누르면 구멍을 낼 객체. 구멍 도구를 쓰지 않으면 null. */
   setPierce(target: PierceTarget | null): void;
+  /** 표면을 눌러 재는 동안 true. 조각과 구멍 도구보다 먼저다. */
+  setMeasure(on: boolean): void;
+  /** 원근 없이 보기. */
+  setOrthographic(on: boolean): void;
   fit(): void;
   /** 정해진 방향에서 모두 보이게 한다. */
   look(angle: ViewAngle): void;
@@ -96,9 +103,11 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
   grid.position.y = -0.04;
   scene.add(ground, grid);
 
-  const camera = new THREE.PerspectiveCamera(40, 1, 1, 100000);
-  camera.position.set(170, 150, 220);
-  const orbit = new OrbitControls(camera, renderer.domElement);
+  const perspective = new THREE.PerspectiveCamera(40, 1, 1, 100000);
+  perspective.position.set(170, 150, 220);
+  const orthographic = new THREE.OrthographicCamera(-100, 100, 100, -100, 1, 100000);
+  let camera: THREE.PerspectiveCamera | THREE.OrthographicCamera = perspective;
+  const orbit = new OrbitControls<THREE.PerspectiveCamera | THREE.OrthographicCamera>(camera, renderer.domElement);
   orbit.target.set(0, 45, 0);
 
   const outline = outlineMaterial(0x2450b8);
@@ -129,11 +138,15 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
     ground.scale.setScalar(reach * 8);
   };
 
+  const measure = createMeasure(container, events.onMeasure);
+  let measuring = false;
+
   let frame = 0;
   const render = () => {
     frame = 0;
     light();
     renderer.render(scene, camera);
+    measure.draw(camera);
   };
   const requestRender = () => {
     frame ||= requestAnimationFrame(render);
@@ -169,9 +182,17 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
       return Math.abs(corner.x) <= 1 && Math.abs(corner.y) <= 1 && Math.abs(corner.z) <= 1;
     });
   };
+  /** 직교 카메라가 물러설 거리. 크기에는 영향이 없고, 기물이 카메라 뒤로 넘어가지만 않으면 된다. */
+  const standOff = (radius: number) => Math.max(radius * 4, radius + 300);
   /** 상자가 모두 보이는 자리로 카메라를 옮기고 바라볼 가운데를 돌려준다. */
-  const frameBox = (eye: THREE.PerspectiveCamera, box: THREE.Box3, direction: THREE.Vector3) => {
+  const frameBox = (eye: THREE.PerspectiveCamera | THREE.OrthographicCamera, box: THREE.Box3, direction: THREE.Vector3) => {
     const { center, radius } = box.getBoundingSphere(new THREE.Sphere());
+    if (eye instanceof THREE.OrthographicCamera) {
+      eye.zoom = Math.min(eye.top, eye.right) / Math.max(radius * 1.2, 1);
+      eye.updateProjectionMatrix();
+      eye.position.copy(center).addScaledVector(direction, standOff(radius));
+      return center;
+    }
     const vertical = THREE.MathUtils.degToRad(eye.fov / 2);
     const narrow = Math.min(vertical, Math.atan(Math.tan(vertical) * eye.aspect));
     eye.position.copy(center).addScaledVector(direction, (radius / Math.sin(narrow)) * 1.2);
@@ -280,13 +301,13 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
     hovered = event;
     if (hovering) return;
     hovering = true;
-    while (hovered && sculpt) {
+    while (hovered && sculpt && !measuring) {
       const at: PointerEvent = hovered;
       hovered = null;
       const { id, brush } = sculpt;
       const mesh = meshes.get(id);
       const hit = mesh && (await api.sculptPick(id, localRay(mesh, at)).catch(() => null));
-      ring.visible = Boolean(hit) && sculpt !== null;
+      ring.visible = Boolean(hit) && sculpt !== null && !measuring;
       if (hit && mesh) {
         const normal = new THREE.Vector3(...hit.normal).transformDirection(mesh.matrixWorld);
         ring.position.copy(mesh.localToWorld(new THREE.Vector3(...hit.point)));
@@ -299,7 +320,7 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
   };
   // 카메라 조작보다 먼저 받아서, 기물 위에서 시작한 끌기는 조각으로 쓴다.
   const onSculptDown = (event: PointerEvent) => {
-    if (!sculpt || stroke || event.button !== 0 || event.target !== renderer.domElement) return;
+    if (measuring || !sculpt || stroke || event.button !== 0 || event.target !== renderer.domElement) return;
     const mesh = meshes.get(sculpt.id);
     if (!mesh || !aim(event).intersectObject(mesh, false).length) return;
     orbit.enabled = false;
@@ -320,7 +341,7 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
     );
   };
   const onSculptMove = (event: PointerEvent) => {
-    if (!sculpt) return;
+    if (measuring || !sculpt) return;
     const mesh = meshes.get(sculpt.id);
     if (stroke?.down && mesh) stroke.rays.push(localRay(mesh, event));
     else if (event.buttons === 0) void hover(event);
@@ -340,7 +361,7 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
     return mesh && hit?.face ? { mesh, point: hit.point, normal: hit.face.normal } : null;
   };
   const onPierceMove = (event: PointerEvent) => {
-    if (!pierce || event.buttons !== 0) return;
+    if (measuring || !pierce || event.buttons !== 0) return;
     const at = surfaceAt(pierce.id, event);
     ring.visible = at !== null;
     if (at) {
@@ -353,16 +374,38 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
   };
   container.addEventListener("pointermove", onPierceMove);
 
+  const anywhere = (event: PointerEvent): Hit | null => {
+    const hit = aim(event).intersectObjects<THREE.Mesh>(parts.children, false)[0];
+    return hit?.face ? { mesh: hit.object, point: hit.point, normal: hit.face.normal } : null;
+  };
+  const onMeasureMove = (event: PointerEvent) => {
+    if (!measuring || event.buttons !== 0) return;
+    measure.hover(anywhere(event));
+    requestRender();
+  };
+  const onMeasureLeave = () => {
+    measure.hover(null);
+    requestRender();
+  };
+  container.addEventListener("pointermove", onMeasureMove);
+  container.addEventListener("pointerleave", onMeasureLeave);
+
   // 클릭으로 선택. 카메라를 돌리거나 기즈모를 잡은 경우는 제외한다.
   let pressed: { x: number; y: number } | null = null;
   const onPointerDown = (event: PointerEvent) => {
-    pressed = event.button === 0 && !gizmo.axis && !sculpt ? { x: event.clientX, y: event.clientY } : null;
+    pressed = event.button === 0 && (measuring || (!gizmo.axis && !sculpt)) ? { x: event.clientX, y: event.clientY } : null;
   };
   const onPointerUp = (event: PointerEvent) => {
     if (!pressed) return;
     const moved = Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y);
     pressed = null;
     if (moved > CLICK_TOLERANCE_PX) return;
+    if (measuring) {
+      measure.hover(null);
+      measure.press(anywhere(event));
+      requestRender();
+      return;
+    }
     if (pierce) {
       const at = surfaceAt(pierce.id, event);
       if (at) events.onPierce(pierce.id, at.mesh.worldToLocal(at.point.clone()).toArray(), at.normal.toArray());
@@ -381,8 +424,11 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
     if (!width || !height) return;
     renderer.setSize(width, height);
     outline.uniforms.size.value.set(width, height);
-    camera.aspect = width / height;
-    camera.updateProjectionMatrix();
+    perspective.aspect = width / height;
+    perspective.updateProjectionMatrix();
+    orthographic.left = -100 * perspective.aspect;
+    orthographic.right = 100 * perspective.aspect;
+    orthographic.updateProjectionMatrix();
     render();
   };
   const observer = new ResizeObserver(resize);
@@ -396,6 +442,7 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
       for (const [id, mesh] of meshes) {
         if (alive.has(id)) continue;
         if (gizmo.object === mesh) gizmo.detach();
+        measure.forget(mesh);
         parts.remove(mesh);
         mesh.geometry.dispose();
         mesh.material.dispose();
@@ -427,13 +474,15 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
       }
       // 여러 개를 고른 동안에는 옮기지 않는다.
       const selected = selectedIds.length === 1 ? meshes.get(selectedIds[0]) : undefined;
-      if (!selected || sculpt || pierce) gizmo.detach();
+      if (!selected || sculpt || pierce || measuring) gizmo.detach();
       else if (gizmo.object !== selected) gizmo.attach(selected);
+      measure.refresh();
       requestRender();
     },
     setGeometry(id, data) {
       const mesh = meshes.get(id);
       if (!mesh) return;
+      measure.forget(mesh);
       const wasVisible = isVisible(bounds());
       mesh.geometry.dispose();
       mesh.geometry = mesh.userData.sculpted ? sculptGeometry(data) : creasedGeometry(data);
@@ -459,13 +508,45 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
       else if (!sculpt) ring.visible = false;
       requestRender();
     },
+    setMeasure(on) {
+      measuring = on;
+      if (on) {
+        gizmo.detach();
+        ring.visible = false;
+      } else measure.clear();
+      requestRender();
+    },
+    setOrthographic(on) {
+      const next = on ? orthographic : perspective;
+      if (camera === next) return;
+      const direction = camera.position.clone().sub(orbit.target);
+      const away = direction.length();
+      direction.normalize();
+      const slope = Math.tan(THREE.MathUtils.degToRad(perspective.fov / 2));
+      // 바라보는 가운데가 같은 크기로 보이게 옮긴다.
+      if (on) {
+        orthographic.zoom = orthographic.top / (away * slope);
+        orthographic.updateProjectionMatrix();
+        const box = bounds();
+        const sphere = box.getBoundingSphere(new THREE.Sphere());
+        const reach = box.isEmpty() ? 0 : sphere.radius + sphere.center.distanceTo(orbit.target);
+        next.position.copy(orbit.target).addScaledVector(direction, Math.max(away, standOff(reach)));
+      } else {
+        next.position.copy(orbit.target).addScaledVector(direction, orthographic.top / orthographic.zoom / slope);
+      }
+      camera = next;
+      orbit.object = next;
+      gizmo.camera = next;
+      orbit.update();
+      requestRender();
+    },
     setGizmo(mode) {
       gizmo.setMode(mode);
     },
     fit: () => fit(),
     look: (angle) => fit(new THREE.Vector3(...VIEWS[angle]).normalize()),
     capture(angle, id) {
-      const eye = camera.clone();
+      const eye = perspective.clone();
       const only = id === null ? undefined : meshes.get(id);
       const box = bounds(only ? [only] : undefined);
       if (!box.isEmpty()) eye.lookAt(frameBox(eye, box, new THREE.Vector3(...VIEWS[angle]).normalize()));
@@ -508,6 +589,9 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
       container.removeEventListener("pointerdown", onSculptDown, { capture: true });
       container.removeEventListener("pointermove", onSculptMove);
       container.removeEventListener("pointermove", onPierceMove);
+      container.removeEventListener("pointermove", onMeasureMove);
+      container.removeEventListener("pointerleave", onMeasureLeave);
+      measure.dispose();
       container.removeEventListener("pointerup", onSculptUp);
       container.removeEventListener("pointercancel", onSculptUp);
       sculpt = null;

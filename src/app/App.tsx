@@ -223,13 +223,13 @@ export function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const exportStl = async (scope: "selected" | "all", basis: Basis) => {
+  const exportModel = async (scope: "selected" | "all", basis: Basis, format: api.ModelFormat) => {
     setNotice(null);
     const targets = scope === "all" ? objects : chosen;
-    const files = await run(() => api.exportStl(targets.map((o) => o.id), basis));
+    const files = await run(() => api.exportModel(targets.map((o) => o.id), basis, format));
     if (files?.length) {
       const label = basis === "finished" ? "완성" : "성형";
-      setNotice(`STL ${files.length}개를 저장했습니다 (단위 mm, ${label} 크기)`);
+      setNotice(`${format.toUpperCase()} ${files.length}개를 저장했습니다 (단위 mm, ${label} 크기)`);
     }
   };
 
@@ -278,7 +278,7 @@ export function App() {
         selectedCount={chosen.length}
         onAction={(action) => void act(action)}
         onRename={(name) => void edit({ type: "renameProject", name })}
-        onExport={(scope, basis) => void exportStl(scope, basis)}
+        onExport={(scope, basis, format) => void exportModel(scope, basis, format)}
         onPicture={(background) => void savePicture(background)}
       />
       <ObjectPanel

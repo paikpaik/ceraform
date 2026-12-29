@@ -3,6 +3,8 @@ import { generateMesh } from "../../bridge/commands";
 import type { Brush, Generator, SceneObject } from "../../bridge/model";
 import type { Kiln } from "../glaze/glazes";
 import { IconButton } from "../../components/IconButton";
+import type { Measured } from "./measure";
+import { MeasurePanel } from "./MeasurePanel";
 import { createScene, type GizmoMode, type PierceTarget, type SceneEvents, type ViewAngle, type ViewportScene } from "./scene";
 
 /** 유약은 어느 면이 안쪽인지도 알아야 그릴 수 있다. */
@@ -56,6 +58,9 @@ export function Viewport(props: ViewportProps) {
   const scene = useRef<ViewportScene | null>(null);
   const shapes = useRef(new Map<string, ShapeJob>());
   const [redraw, setRedraw] = useState(0);
+  const [measuring, setMeasuring] = useState(false);
+  const [measured, setMeasured] = useState<Measured | null>(null);
+  const [flat, setFlat] = useState(false);
   const events = useRef<SceneEvents>(null!);
   events.current = {
     onSelect,
@@ -77,6 +82,7 @@ export function Viewport(props: ViewportProps) {
       setRedraw((n) => n + 1);
     },
     onSculptError: (reason) => onError(String(reason)),
+    onMeasure: setMeasured,
   };
   const [mode, setMode] = useState<GizmoMode>("translate");
 
@@ -88,6 +94,7 @@ export function Viewport(props: ViewportProps) {
       canSculpt: (id) => events.current.canSculpt(id),
       onStrokeEnd: (id) => events.current.onStrokeEnd(id),
       onSculptError: (reason) => events.current.onSculptError(reason),
+      onMeasure: (next) => events.current.onMeasure(next),
     });
     scene.current = created;
     shapes.current.clear();
@@ -100,6 +107,12 @@ export function Viewport(props: ViewportProps) {
   // 선택보다 먼저 알려야 조각하는 동안 이동 손잡이가 붙지 않는다.
   useEffect(() => scene.current!.setSculpt(sculpt), [sculpt]);
   useEffect(() => scene.current!.setPierce(pierce), [pierce]);
+  useEffect(() => scene.current!.setMeasure(measuring), [measuring]);
+  useEffect(() => scene.current!.setOrthographic(flat), [flat]);
+  const empty = objects.length === 0;
+  useEffect(() => {
+    if (empty) setMeasuring(false);
+  }, [empty]);
 
   useEffect(() => {
     scene.current!.sync(objects, selectedIds, kiln);
@@ -133,7 +146,7 @@ export function Viewport(props: ViewportProps) {
       job.wanted = jobOf(object);
       if (!job.busy) void pump(id, job);
     }
-  }, [objects, selectedIds, kiln, sculpt, pierce, redraw, onShapeError]);
+  }, [objects, selectedIds, kiln, sculpt, pierce, measuring, redraw, onShapeError]);
 
   useImperativeHandle(ref, () => ({
     async capture(wanted, angle, id) {
@@ -154,11 +167,15 @@ export function Viewport(props: ViewportProps) {
     setMode(next);
     scene.current?.setGizmo(next);
   };
-  const movable = !sculpt && !pierce;
+  const movable = !sculpt && !pierce && !measuring;
+  const { dryingRate, firingRate } = kiln.clay;
   const press = useRef<(key: string) => void>(() => {});
   press.current = (key) => {
     if (key === "v" && movable) choose("translate");
     if (key === "r" && movable) choose("rotate");
+    if (key === "m" && objects.length > 0) setMeasuring(!measuring);
+    if (key === "escape") setMeasuring(false);
+    if (key === "4") setFlat(!flat);
     if (key === "f") scene.current?.fit();
     if (key === "1") scene.current?.look("studio");
     if (key === "2") scene.current?.look("front");
@@ -194,12 +211,23 @@ export function Viewport(props: ViewportProps) {
           disabled={!movable}
           onClick={() => choose("rotate")}
         />
+        <span className="divider" />
+        <IconButton
+          icon="measure"
+          label="재기"
+          keys="M"
+          pressed={measuring}
+          disabled={!objects.length}
+          onClick={() => setMeasuring(!measuring)}
+        />
       </div>
+      {measuring && <MeasurePanel measured={measured} forming={1 / ((1 - dryingRate) * (1 - firingRate))} />}
       <div className="viewport-tools right">
         <IconButton icon="studio" label="입체로 보기" keys="1" onClick={() => scene.current?.look("studio")} />
         <IconButton icon="front" label="정면에서 보기" keys="2" onClick={() => scene.current?.look("front")} />
         <IconButton icon="top" label="위에서 보기" keys="3" onClick={() => scene.current?.look("top")} />
         <span className="divider" />
+        <IconButton icon="flat" label="원근 없이 보기" keys="4" pressed={flat} onClick={() => setFlat(!flat)} />
         <IconButton icon="fit" label="화면 맞춤" keys="F" onClick={() => scene.current?.fit()} />
       </div>
       {objects.length > 0 && <span className="scale">격자 한 칸 10 mm</span>}

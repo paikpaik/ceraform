@@ -105,8 +105,9 @@ export const photoImage = async (id: string) =>
   new Blob([await invoke<ArrayBuffer>("photo_image", { id })], { type: "image/jpeg" });
 
 export const inspectObject = (id: string) => invoke<Inspection>("inspect_object", { id });
-export const exportStl = (ids: string[], basis: Basis) =>
-  invoke<string[]>("export_stl", { ids, basis });
+export type ModelFormat = "stl" | "obj";
+export const exportModel = (ids: string[], basis: Basis, format: ModelFormat) =>
+  invoke<string[]>("export_model", { ids, basis, format });
 
 export const checkShape = (id: string) => invoke<ShapeCheck>("check_shape", { id });
 
