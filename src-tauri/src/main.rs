@@ -24,7 +24,9 @@ fn main() {
     }
     let builder = tauri::Builder::default();
     #[cfg(unix)]
-    let builder = builder.manage(chat::Chat::default());
+    let builder = builder
+        .manage(chat::Chat::default())
+        .manage(chat::talk::Talk::default());
     builder
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())
@@ -50,6 +52,18 @@ fn main() {
             chat::desktop::chat_setup,
             #[cfg(unix)]
             chat::desktop::connect_claude_desktop,
+            #[cfg(unix)]
+            chat::talk::chat_account,
+            #[cfg(unix)]
+            chat::talk::chat_login,
+            #[cfg(unix)]
+            chat::talk::chat_send,
+            #[cfg(unix)]
+            chat::talk::chat_stop,
+            #[cfg(unix)]
+            chat::talk::load_talks,
+            #[cfg(unix)]
+            chat::talk::save_talks,
             commands::get_document,
             commands::new_project,
             commands::open_project,
@@ -102,6 +116,8 @@ fn main() {
         .expect("앱을 시작하지 못했습니다")
         .run(|app, event| match event {
             RunEvent::Exit => {
+                #[cfg(unix)]
+                app.state::<chat::talk::Talk>().stop();
                 // 로그아웃처럼 묻지 않고 끝날 때도 저장하지 않은 작업을 남긴다.
                 if let Err(e) = autosave::update_now(app) {
                     eprintln!("자동 저장 실패: {e}");

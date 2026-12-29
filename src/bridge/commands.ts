@@ -1,4 +1,5 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
+import type { Line } from "../features/chat/talk";
 import { decodeMesh, decodeMoved, type MeshData, type MovedVertices } from "./mesh";
 import type {
   Basis,
@@ -49,6 +50,23 @@ export const chatReady = () => invoke<void>("chat_ready");
 export const chatReply = (id: number, result: ChatResult) => invoke<void>("chat_reply", { id, result });
 export const chatSetup = () => invoke<ChatSetup>("chat_setup");
 export const connectClaudeDesktop = () => invoke<ChatSetup>("connect_claude_desktop");
+
+/** 이 컴퓨터에 설치된 Claude Code. */
+export interface ChatAccount {
+  installed: boolean;
+  loggedIn: boolean;
+}
+export const chatAccount = () => invoke<ChatAccount>("chat_account");
+export const chatLogin = () => invoke<void>("chat_login");
+/** 답은 한 줄씩 `onLine`으로 오고, `closed`가 마지막이다. */
+export const chatSend = (message: string, photos: string[], session: string | null, onLine: (line: Line) => void) => {
+  const lines = new Channel<Line>();
+  lines.onmessage = onLine;
+  return invoke<void>("chat_send", { message, photos, session, lines });
+};
+export const chatStop = () => invoke<void>("chat_stop");
+export const loadTalks = (project: string) => invoke<unknown>("load_talks", { project });
+export const saveTalks = (project: string, talks: unknown) => invoke<void>("save_talks", { project, talks });
 
 export const getDocument = () => invoke<DocumentView>("get_document");
 

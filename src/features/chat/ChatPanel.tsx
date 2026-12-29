@@ -1,9 +1,7 @@
 import { useEffect, useState } from "react";
 import { chatSetup, connectClaudeDesktop, type ChatSetup } from "../../bridge/commands";
 
-const EXAMPLES = ["이 컵 입구를 10mm 넓혀줘", "손잡이 달린 머그 세 가지 비율로 만들어줘", "화분처럼 바닥에 배수구 뚫어줘", "이 컵을 뜰 석고 몰드 만들어줘"];
-
-/** Claude에 Ceraform을 연결하는 방법. */
+/** 앱 안의 대화 대신 쓰던 Claude에서 이야기하는 방법. */
 export function ChatPanel() {
   const [setup, setSetup] = useState<ChatSetup | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -33,13 +31,8 @@ export function ChatPanel() {
 
   return (
     <div className="chat-panel">
-      <h3>Claude와 대화하며 만들기</h3>
-      <p className="hint">연결하면 Claude에게 말해서 지금 열려 있는 기물을 만들고 고칠 수 있습니다.</p>
-      <ul className="examples">
-        {EXAMPLES.map((text) => (
-          <li key={text}>{text}</li>
-        ))}
-      </ul>
+      <h3>다른 Claude에서 대화하기</h3>
+      <p className="hint">쓰고 계신 Claude에 연결해 두면 거기에서 말해도 지금 열려 있는 기물이 바뀝니다.</p>
       {setup && (
         <>
           <h3>Claude Desktop</h3>
@@ -63,7 +56,6 @@ export function ChatPanel() {
         </>
       )}
       {problem && <p role="alert">{problem}</p>}
-      <p className="hint privacy">대화하는 동안 기물의 치수와 화면 모습이 Claude로 전달됩니다. 연결하지 않으면 아무것도 나가지 않습니다.</p>
     </div>
   );
 }

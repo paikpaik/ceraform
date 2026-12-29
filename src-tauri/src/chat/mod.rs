@@ -5,6 +5,7 @@
 
 pub mod desktop;
 mod mcp;
+pub mod talk;
 
 pub use mcp::serve;
 

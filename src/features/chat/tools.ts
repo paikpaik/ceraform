@@ -1,11 +1,12 @@
 import * as api from "../../bridge/commands";
-import type { Coat, DocumentView, Edit, Generator, Point, SceneObject, Wheel, WheelMeasure } from "../../bridge/model";
+import type { Coat, DocumentView, Edit, Generator, Point, Project, SceneObject, Wheel, WheelMeasure } from "../../bridge/model";
 import { DEFAULT_LAYER, type Kiln } from "../glaze/glazes";
 import { firingText } from "../glaze/firing";
 import { coatReport, coatsFrom, firingFrom, firingReport, glazeFrom, glazeReport, layerFrom, type Shelf } from "./coats";
 import { bedFrom, moldFrom, moldSummary, viewFrom } from "./molds";
 import { canMold, moldScene, type MoldView } from "../mold/mold";
 import type { Shown, ViewAngle } from "../viewport/scene";
+import { changesBetween, freshObjects, Ledger } from "./ledger";
 import { withPart } from "../inspector/parts";
 import { besideAll, createShape, hasUnevenWall, isVessel } from "../objects/presets";
 import {
@@ -31,6 +32,10 @@ import {
 /** 도구가 앱을 다루는 길. 화면의 버튼과 같은 요청을 쓴다. */
 export interface Studio {
   selectedIds: string[];
+  /** Claude가 알고 있는 모습. */
+  ledger: Ledger;
+  /** 사용자가 끌거나 빚고 있으면 손을 뗄 때까지 기다린다. */
+  idle(): Promise<void>;
   /** 앞선 요청이 끝난 뒤의 문서로 처리한다. */
   enqueue<T>(task: (current: DocumentView | null) => Promise<T>): Promise<T>;
   accept(next: DocumentView | null): boolean;
@@ -84,12 +89,40 @@ const read = <T>(studio: Studio, task: (doc: DocumentView) => Promise<T>) =>
   });
 
 /** 최신 문서를 보고 정한 편집을 적용한다. 정하고 적용하는 사이에 다른 편집이 끼어들지 않는다. */
-const change = <T extends { edit: Edit }>(studio: Studio, plan: (doc: DocumentView) => Promise<T>) =>
-  read(studio, async (doc) => {
+const change = async <T extends { edit: Edit }>(studio: Studio, plan: (doc: DocumentView) => Promise<T>) => {
+  // 줄을 서기 전에 기다려야 사용자의 편집이 먼저 반영된다.
+  await studio.idle();
+  return read(studio, async (doc) => {
     const planned = await plan(doc);
+    await refuseStale(doc, planned.edit, studio);
     const { document, createdId } = await api.applyCommand(doc.revision, planned.edit);
+    studio.ledger.wrote(doc, document);
     studio.accept(document);
     return { ...planned, document, createdId };
+  });
+};
+
+/** 사용자가 그사이 직접 바꾼 것을 모르고 고치려 하면, 지금 모습을 알려 주고 한 번 거절한다. */
+async function refuseStale(doc: DocumentView, edit: Edit, studio: Studio) {
+  const { ledger } = studio;
+  if (ledger.strayed(doc)) throw new Error("사용자가 다른 프로젝트를 열었습니다. 더 고치지 말고 멈추세요");
+  const { ids, clay, firing } = ledger.stale(doc, edit);
+  if (!ids.length && !clay && !firing) return;
+  const known = ledger.before(doc)!;
+  const changes = await changesBetween(known, doc.project);
+  const now = await situation(doc, known);
+  ledger.learn(doc);
+  throw new Error(
+    `적용하지 않았습니다. 그사이 사용자가 직접 바꾼 것이 있습니다: ${changes.join("; ")}. 사용자가 바꾼 값은 지키고, 부탁받은 것만 지금 모습에 맞춰 다시 해 주세요. 지금 모습: ${JSON.stringify(now)}`,
+  );
+}
+
+/** Claude가 모르는 것만 추린 지금 모습. */
+const situation = async (doc: DocumentView, known: Project | null) =>
+  tidy({
+    ...((!known || JSON.stringify(known.clay) !== JSON.stringify(doc.project.clay)) && { clay: doc.project.clay }),
+    ...((!known || JSON.stringify(known.firing) !== JSON.stringify(doc.project.firing)) && { firing: firingReport(doc.project.firing) }),
+    objects: await Promise.all(freshObjects(known, doc.project).map((object) => summary(object, doc))),
   });
 
 const nameOf = (doc: DocumentView, id: string | null) => doc.project.objects.find((o) => o.id === id)?.name ?? "";
@@ -154,6 +187,7 @@ const TOOLS: Record<string, Tool> = {
   get_project: (_, studio) =>
     read(studio, async (doc) => {
       const { project, path, dirty } = doc;
+      studio.ledger.learn(doc);
       return {
       report: {
         name: project.name,
@@ -226,6 +260,8 @@ const TOOLS: Record<string, Tool> = {
       const fitted = kind === "handle" || kind === "spout";
       if (attachTo !== undefined && !fitted) throw new Error("attachTo는 손잡이와 물대에만 씁니다. 다른 파트는 놓은 뒤 join_objects로 합치세요");
       const host = attachTo === undefined ? null : findObject(doc, attachTo, []);
+      // 손잡이만 만들어지고 붙이지 못하는 일이 없게 먼저 본다.
+      if (host) await refuseStale(doc, { type: "duplicateObject", id: host.id }, studio);
       if (host && !isVessel(host.generator)) throw new Error(`'${host.name}'에는 붙일 수 없습니다. 속이 빈 기물을 골라 주세요`);
       const draft = createShape(KINDS[kind], objects, host);
       const generator = await resized(overlay(draft.generator, recordArg(args, "shape") ?? {}), recordArg(args, "size") ?? {}, true);
@@ -530,15 +566,56 @@ const TOOLS: Record<string, Tool> = {
 async function step(args: Args, studio: Studio, way: "undo" | "redo"): Promise<Outcome> {
   const steps = numberArg(args, "steps") ?? 1;
   const [flag, label] = way === "undo" ? (["canUndo", "실행 취소"] as const) : (["canRedo", "다시 실행"] as const);
+  await studio.idle();
   const done = await read(studio, async (doc) => {
+    const known = studio.ledger.before(doc);
+    const changes = known ? await changesBetween(known, doc.project) : [];
+    if (changes.length) {
+      studio.ledger.learn(doc);
+      throw new Error(`${label}하지 않았습니다. 마지막 편집은 사용자가 직접 한 것입니다: ${changes.join("; ")}. 사용자가 이것까지 되돌리길 바랄 때만 다시 부르세요`);
+    }
     let count = 0;
     for (; count < steps && doc[flag]; count++) doc = await api[way](doc.revision);
     studio.accept(doc);
+    studio.ledger.jumped(doc);
     return count;
   });
   if (!done) throw new Error(`${label}할 편집이 없습니다`);
   return { report: `${done}번 ${label}했습니다`, notice: `${label} ${done}번` };
 }
+
+/** 앱의 대화 패널이 쓰는 길. Claude에게는 없는 도구다. */
+export const TURN = {
+  /** 말을 보내기 직전의 상황. 그동안 직접 바꾼 것과 지금 고른 것을 함께 알린다. */
+  async begin(talk: string, fresh: boolean, studio: Studio) {
+    await studio.idle();
+    return read(studio, async (doc) => {
+      const { ledger } = studio;
+      const known = ledger.begin(doc, talk, fresh);
+      const { objects } = doc.project;
+      return {
+        changes: known ? await changesBetween(known, doc.project) : [],
+        context: {
+          project: doc.project.name,
+          selected: objects.filter((o) => studio.selectedIds.includes(o.id)).map((o) => o.name),
+          all: objects.map((o) => o.name),
+          ...(await situation(doc, known)),
+        },
+      };
+    });
+  },
+  // 멈춘 뒤에도 하던 편집은 끝나므로 줄을 서서 센다.
+  end: (studio: Studio) => read(studio, async () => studio.ledger.end()),
+  /** 답 하나가 바꾼 것을 한 번에 되돌린다. 그 뒤에 다른 편집이 있으면 하지 않는다. */
+  async undo(steps: number, revision: number, studio: Studio) {
+    await studio.idle();
+    return read(studio, async (doc) => {
+      if (doc.revision !== revision) throw new Error("그 뒤에 바뀐 것이 있어 한 번에 되돌릴 수 없습니다. 실행 취소를 써 주세요");
+      for (let left = steps; left > 0 && doc.canUndo; left--) doc = await api.undo(doc.revision);
+      studio.accept(doc);
+    });
+  },
+};
 
 export async function callTool(name: string, args: Args, studio: Studio): Promise<Outcome> {
   if (!Object.hasOwn(TOOLS, name)) throw new Error(`모르는 도구입니다: ${name}`);
