@@ -3,8 +3,8 @@ use crate::state::AppState;
 use crate::transfer::encode_mesh;
 use ceramic_application::{
     build_glazed, build_mesh, export_mesh, inspect, unfold, wheel_drawings, Basis, Document,
-    DocumentView, Edit, Inspection, MoldKind, MoldReport, SeamChoice, ShapeCheck, WheelMeasure,
-    WheelSection,
+    DocumentView, Edit, Inspection, MoldOutput, MoldReport, MoldShape, SeamChoice, ShapeCheck,
+    WheelMeasure, WheelSection,
 };
 use ceramic_domain::{Clay, Firing, Generator, Glaze, Invalid, Material, Mold, SceneObject};
 use ceramic_geometry::{Drawing, Outline, Piece, TriangleMesh};
@@ -196,18 +196,21 @@ pub fn mold_mesh(
     generator: Generator,
     mold: Mold,
     clay: Clay,
-    kind: MoldKind,
-    index: usize,
+    shape: MoldShape,
 ) -> Result<Response> {
-    let mesh =
-        ceramic_application::mold_mesh(&generator, &mold, &clay, kind, index).map_err(text)?;
+    let mesh = ceramic_application::mold_mesh(&generator, &mold, &clay, shape).map_err(text)?;
     Ok(Response::new(encode_mesh(&mesh)))
 }
 
 /// 몰드의 치수와 단면, 맞물림 검사. 편집 중 미리보기에도 쓴다.
 #[tauri::command(async)]
-pub fn mold_report(generator: Generator, mold: Mold, clay: Clay) -> Result<MoldReport> {
-    ceramic_application::mold_report(&generator, &mold, &clay).map_err(text)
+pub fn mold_report(
+    generator: Generator,
+    mold: Mold,
+    clay: Clay,
+    bed_mm: f64,
+) -> Result<MoldReport> {
+    ceramic_application::mold_report(&generator, &mold, &clay, bed_mm).map_err(text)
 }
 
 /// 석고 파트나 거푸집 조각마다 파일 하나씩 저장하고 경로를 돌려준다. 취소하면 빈 목록.
@@ -216,7 +219,7 @@ pub fn export_mold(
     app: AppHandle,
     state: State<AppState>,
     id: String,
-    kind: MoldKind,
+    output: MoldOutput,
     format: ModelFormat,
 ) -> Result<Vec<PathBuf>> {
     let (object, clay) = {
@@ -224,13 +227,13 @@ pub fn export_mold(
         let object = document.object(&id).map_err(text)?.clone();
         (object, document.project().clay.clone())
     };
-    let parts = ceramic_application::export_mold(&object, &clay, kind).map_err(text)?;
+    let parts = ceramic_application::export_mold(&object, &clay, output).map_err(text)?;
     let Some(folder) = dialogs::pick_export_folder(&app) else {
         return Ok(Vec::new());
     };
-    let (what, note) = match kind {
-        MoldKind::Plaster => ("몰드", "mm plaster mold"),
-        MoldKind::Form => ("거푸집", "mm mold form"),
+    let (what, note) = match output {
+        MoldOutput::Plaster => ("몰드", "mm plaster mold"),
+        MoldOutput::Form { .. } => ("거푸집", "mm mold form"),
     };
     parts
         .iter()

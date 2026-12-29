@@ -3,15 +3,16 @@
 //! 굳은 뒤 틀을 위로 들어내고 석고를 판에서 떼어 낸다. 형상은 모두 붓는 방향이 +Y다.
 
 use crate::mold::{cap, moved, turned_up, Mold, MoldOutside, MoldPart, MOLD_RADIAL, OVERSHOOT_MM};
+use crate::split::{Cuts, EAR_HALF_MM, EAR_MM};
 use crate::{
     block, boolean, cylinder, extrude, revolve, tidy, BooleanOp, GeometryError, TriangleMesh,
 };
 use std::f64::consts::PI;
 
 /// 틀의 벽 두께
-const WALL_MM: f64 = 3.0;
+pub(crate) const WALL_MM: f64 = 3.0;
 /// 틀을 받치는 판 가장자리의 두께
-const FLANGE_MM: f64 = 4.0;
+pub(crate) const FLANGE_MM: f64 = 4.0;
 /// 틀이 끼워지는 턱의 최소 높이
 const STEP_MM: f64 = 5.0;
 /// 판에서 가장 깊이 파인 곳 아래에 남기는 두께
@@ -45,13 +46,22 @@ impl Mold {
 
     /// 바닥면이 y=0이고 가운데가 원점인 거푸집 조각
     pub fn form_mesh(&self, piece: FormPiece) -> Result<TriangleMesh, GeometryError> {
+        self.form_mesh_with(piece, &Cuts::default())
+    }
+
+    /// 나눌 자리마다 바깥에 이음새의 살을 덧댄 조각. 판에는 살이 필요 없다.
+    pub(crate) fn form_mesh_with(
+        &self,
+        piece: FormPiece,
+        cuts: &Cuts,
+    ) -> Result<TriangleMesh, GeometryError> {
         let (mesh, foot) = match piece {
             FormPiece::Plate(part) => {
                 let step = self.step(part == MoldPart::Base);
                 (self.plate(part)?, step + FLANGE_MM)
             }
-            FormPiece::SideFrame => (self.side_frame()?, self.step(false)),
-            FormPiece::BaseFrame => (self.base_frame()?, self.step(true)),
+            FormPiece::SideFrame => (self.side_frame(cuts)?, self.step(false)),
+            FormPiece::BaseFrame => (self.base_frame(cuts)?, self.step(true)),
         };
         tidy(&moved(mesh, |[x, y, z]| [x, y + foot, z]))
     }
@@ -65,8 +75,13 @@ impl Mold {
         }
     }
 
+    /// 원통 몰드의 틀에서 석고를 붓는 틈의 반폭
+    pub(crate) fn slot_half(&self) -> f64 {
+        self.half_width * SLOT
+    }
+
     /// 앞뒤 파트의 높이
-    fn side_length(&self) -> f64 {
+    pub(crate) fn side_length(&self) -> f64 {
         self.height - if self.has_base { self.floor } else { 0.0 }
     }
 
@@ -157,7 +172,27 @@ impl Mold {
         Ok(plate)
     }
 
-    fn side_frame(&self) -> Result<TriangleMesh, GeometryError> {
+    /// 틀의 바깥 덩어리에 이음새의 살을 더한다. `half`는 틀 안쪽 면까지의 거리다.
+    fn with_ears(
+        &self,
+        mut outer: TriangleMesh,
+        half: [f64; 2],
+        cuts: &Cuts,
+        [bottom, height]: [f64; 2],
+    ) -> Result<TriangleMesh, GeometryError> {
+        let [x, z] = half.map(|h| 2.0 * (h + EAR_MM));
+        let across = cuts.x.iter().map(|&c| (2.0 * EAR_HALF_MM, z, [c, 0.0]));
+        let deep = cuts.z.iter().map(|&c| (x, 2.0 * EAR_HALF_MM, [0.0, c]));
+        for (width, depth, at) in across.chain(deep) {
+            let ear = moved(block(width, depth, height)?, |[x, y, z]| {
+                [x + at[0], y + bottom, z + at[1]]
+            });
+            outer = boolean(&outer, &ear, BooleanOp::Union, false)?;
+        }
+        Ok(outer)
+    }
+
+    fn side_frame(&self, cuts: &Cuts) -> Result<TriangleMesh, GeometryError> {
         let step = self.step(false);
         let fill = self.fill_height(MoldPart::Front);
         let length = self.side_length() + 2.0 * PLAY_MM;
@@ -183,6 +218,8 @@ impl Mold {
             }
         };
         let outer = shell(WALL_MM, step, length + 2.0 * WALL_MM, 0.0)?;
+        let half = [self.half_width + PLAY_MM, length / 2.0];
+        let outer = self.with_ears(outer, half, cuts, [-step, step + fill])?;
         let inner = shell(0.0, step + OVERSHOOT_MM, length, OVERSHOOT_MM)?;
         let frame = boolean(&outer, &inner, BooleanOp::Difference, false)?;
         if self.outside == MoldOutside::Block {
@@ -200,7 +237,7 @@ impl Mold {
         boolean(&frame, &above, BooleanOp::Difference, false)
     }
 
-    fn base_frame(&self) -> Result<TriangleMesh, GeometryError> {
+    fn base_frame(&self, cuts: &Cuts) -> Result<TriangleMesh, GeometryError> {
         let step = self.step(true);
         let tube = |grow: f64, below: f64, height: f64| {
             let r = self.half_width + PLAY_MM + grow;
@@ -211,8 +248,10 @@ impl Mold {
             Ok::<_, GeometryError>(moved(made?, |[x, y, z]| [x, y - below, z]))
         };
         let height = step + self.floor;
+        let half = [self.half_width + PLAY_MM; 2];
+        let outer = self.with_ears(tube(WALL_MM, step, height)?, half, cuts, [-step, height])?;
         boolean(
-            &tube(WALL_MM, step, height)?,
+            &outer,
             &tube(0.0, step + OVERSHOOT_MM, height + 2.0 * OVERSHOOT_MM)?,
             BooleanOp::Difference,
             false,
