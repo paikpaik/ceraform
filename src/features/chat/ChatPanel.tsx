@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { chatSetup, connectClaudeDesktop, type ChatSetup } from "../../bridge/commands";
 
-const EXAMPLES = ["이 컵 입구를 10mm 넓혀줘", "손잡이 달린 머그 세 가지 비율로 만들어줘", "화분처럼 바닥에 배수구 뚫어줘"];
+const EXAMPLES = ["이 컵 입구를 10mm 넓혀줘", "손잡이 달린 머그 세 가지 비율로 만들어줘", "화분처럼 바닥에 배수구 뚫어줘", "이 컵을 뜰 석고 몰드 만들어줘"];
 
 /** Claude에 Ceraform을 연결하는 방법. */
 export function ChatPanel() {

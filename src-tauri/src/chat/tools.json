@@ -16,7 +16,7 @@
   {
     "name": "measure_object",
     "title": "제작 치수 재기",
-    "description": "객체 하나의 완성·성형 크기, 가득 채운 용량, 젖은 점토 무게, 코일 길이, 가장 얇은 벽, 문제점을 계산합니다.",
+    "description": "객체 하나의 완성·성형 크기, 가득 채운 용량, 젖은 점토 무게, 코일 길이, 가장 얇은 벽, 문제점을 계산합니다. 석고 몰드가 있으면 파트 크기, 흙물과 석고의 양, 거푸집 조각도 함께 돌려줍니다.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -35,7 +35,7 @@
   {
     "name": "look",
     "title": "화면 보기",
-    "description": "지금 모습을 이미지로 봅니다. 사용자의 화면 시점은 바뀌지 않습니다.",
+    "description": "지금 모습을 이미지로 봅니다. 사용자의 화면 시점은 바뀌지 않습니다. mold를 주면 기물 대신 석고 몰드를 보며, 앱 화면도 그 몰드 보기로 바뀝니다.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -52,7 +52,16 @@
         },
         "object": {
           "type": "string",
-          "description": "이 객체만 크게 봅니다. 생략하면 전체"
+          "description": "이 객체만 크게 봅니다. 생략하면 전체. mold와 함께 생략하면 사용자가 고른 객체"
+        },
+        "mold": {
+          "type": "string",
+          "enum": [
+            "closed",
+            "open",
+            "form"
+          ],
+          "description": "closed 닫은 몰드, open 펼친 파트와 떠낸 기물, form 석고를 부을 3D 프린트용 거푸집"
         }
       },
       "additionalProperties": false
@@ -813,6 +822,78 @@
         "followProject": {
           "type": "boolean",
           "description": "true면 따로 굽기를 끝내고 프로젝트의 소성을 따릅니다"
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "set_mold",
+    "title": "석고 몰드 만들기",
+    "description": "둥근 기물을 흙물로 떠낼 분할 석고 몰드를 만들거나 고칩니다. 준 값만 바뀌고, 처음이면 나머지는 기본값입니다. 기물이나 점토를 고치면 몰드도 따라 바뀝니다. 파트 크기, 흙물과 석고의 양, 거푸집 조각을 돌려줍니다.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "object": {
+          "type": "string",
+          "description": "객체 이름이나 ID. 생략하면 사용자가 고른 객체"
+        },
+        "outside": {
+          "type": "string",
+          "enum": [
+            "block",
+            "round"
+          ],
+          "description": "몰드의 바깥 모양. block 사각(기본), round 원통"
+        },
+        "plasterMm": {
+          "type": "number",
+          "minimum": 10,
+          "maximum": 300,
+          "description": "가장 넓은 곳과 바닥에 남기는 석고 두께. 기본 30"
+        },
+        "keyMm": {
+          "type": "number",
+          "minimum": 3,
+          "maximum": 60,
+          "description": "정렬 키 지름. 기본 14. 석고 두께보다 8 mm 이상 작아야 합니다"
+        },
+        "spareMm": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 200,
+          "description": "입구 위 스페어(주입구) 높이. 기본 20, 0이면 없음"
+        },
+        "spareDeg": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 45,
+          "description": "스페어가 위로 벌어지는 각도. 기본 10"
+        },
+        "basePart": {
+          "type": "boolean",
+          "description": "바닥이 평평해도 바닥 파트를 따로 만듭니다. 굽을 깎은 기물은 언제나 따로 만듭니다"
+        },
+        "draftDeg": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 15,
+          "description": "굽 안쪽 석고의 빼기 각도. 기본 3"
+        },
+        "printerBedMm": {
+          "type": "number",
+          "minimum": 100,
+          "maximum": 1000,
+          "description": "3D 프린터가 한 번에 뽑을 수 있는 가로세로. 넘는 거푸집 조각은 나뉩니다. 프로젝트가 아니라 이 컴퓨터에 기억되며 undo되지 않습니다. object 없이 이 값만 주면 폭만 기억하고 몰드를 새로 만들지 않습니다"
+        },
+        "remove": {
+          "type": "boolean",
+          "description": "true면 몰드를 없앱니다"
         }
       },
       "additionalProperties": false

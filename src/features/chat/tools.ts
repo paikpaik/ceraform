@@ -3,9 +3,11 @@ import type { Coat, DocumentView, Edit, Generator, Point, SceneObject, Wheel, Wh
 import { DEFAULT_LAYER, type Kiln } from "../glaze/glazes";
 import { firingText } from "../glaze/firing";
 import { coatReport, coatsFrom, firingFrom, firingReport, glazeFrom, glazeReport, layerFrom, type Shelf } from "./coats";
+import { bedFrom, moldFrom, moldSummary, viewFrom } from "./molds";
+import { canMold, moldScene, type MoldView } from "../mold/mold";
+import type { Shown, ViewAngle } from "../viewport/scene";
 import { withPart } from "../inspector/parts";
 import { besideAll, createShape, hasUnevenWall, isVessel } from "../objects/presets";
-import type { ViewAngle } from "../viewport/scene";
 import {
   changed,
   degreesOf,
@@ -33,7 +35,13 @@ export interface Studio {
   enqueue<T>(task: (current: DocumentView | null) => Promise<T>): Promise<T>;
   accept(next: DocumentView | null): boolean;
   select(id: string): void;
-  capture(objects: SceneObject[], angle: ViewAngle, id: string | null): Promise<string>;
+  /** `stage`를 주면 그 객체 대신 몰드를 보이는 화면을 담는다. */
+  capture(objects: Shown[], angle: ViewAngle, id: string | null, stage?: { id: string; view: MoldView }): Promise<string>;
+  /** 객체를 골라 몰드를 보인다. 이미 보고 있으면 보던 대로 둔다. */
+  showMold(id: string): void;
+  /** 프린터가 한 번에 뽑을 수 있는 가로세로. */
+  bedMm: number;
+  setBed(bedMm: number): void;
 }
 
 export interface Outcome {
@@ -104,6 +112,7 @@ const summary = async (object: SceneObject, doc: DocumentView) =>
     shape: await describe(object.generator),
     ...(object.coats.length && { glaze: object.coats.map((coat) => coatReport(coat, kilnOf(doc, object))) }),
     ...(object.firing && { ownFiring: firingReport(object.firing) }),
+    ...(object.mold && { mold: object.mold }),
   });
 
 /** 크게 바뀌는 치수를 하나씩 맞추면 옆선이 불룩해지므로, 먼저 전체를 비율대로 늘이거나 줄인다. */
@@ -172,7 +181,14 @@ const TOOLS: Record<string, Tool> = {
         api.inspectObject(object.id),
         hasUnevenWall(object.generator) ? api.checkShape(object.id) : null,
       ]);
-      return { report: tidy({ name: object.name, ...inspection, ...(wall && { wall }) }) };
+      const { mold } = object;
+      const molded = mold && {
+        mold: await api.moldReport(object.generator, mold, doc.project.clay, studio.bedMm).then(
+          (report) => moldSummary(mold, report, studio.bedMm),
+          (reason) => ({ settings: mold, problem: String(reason) }),
+        ),
+      };
+      return { report: tidy({ name: object.name, ...inspection, ...(wall && { wall }), ...molded }) };
     }),
 
   look: (args, studio) =>
@@ -180,7 +196,19 @@ const TOOLS: Record<string, Tool> = {
       const angle = (textArg(args, "angle") ?? "studio") as ViewAngle;
       if (!ANGLES.includes(angle)) throw new Error(`angle은 ${ANGLES.join(", ")} 가운데 하나입니다`);
       const wanted = textArg(args, "object");
-      const { objects } = doc.project;
+      const { objects, clay } = doc.project;
+      const view = viewFrom(args);
+      if (view) {
+        const object = findObject(doc, wanted, studio.selectedIds);
+        if (!object.mold) throw new Error(`'${object.name}'에는 몰드가 없습니다. set_mold로 만들어 주세요`);
+        const { bedMm } = studio;
+        const report = await api.moldReport(object.generator, object.mold, clay, bedMm);
+        const pieces = moldScene(object, object.mold, report, clay, view, bedMm);
+        return {
+          report: `${object.name}의 몰드 ${view}, ${angle}`,
+          picture: await studio.capture(pieces, angle, null, { id: object.id, view }),
+        };
+      }
       if (!objects.length) return { report: "아직 만든 것이 없습니다" };
       const object = wanted === undefined ? null : findObject(doc, wanted, []);
       return {
@@ -434,6 +462,52 @@ const TOOLS: Record<string, Tool> = {
     return {
       report: tidy({ name: object.name, firing: firing ? firingReport(firing) : "프로젝트의 소성을 따릅니다" }),
       notice: firing ? `${object.name}만 ${firingText(firing)}` : `${object.name}을(를) 프로젝트 소성으로`,
+    };
+  },
+
+  async set_mold(args, studio) {
+    const bed = bedFrom(args);
+    const wanted = textArg(args, "object");
+    const { object: _object, printerBedMm: _bed, ...settings } = args;
+    if (bed !== undefined && !Object.keys(settings).length) {
+      // 프린터만 바꾸는 것은 편집이 아니다. 객체를 정해 주었는데 몰드가 없으면 아래에서 만든다.
+      const target = await read(studio, async (doc) => {
+        if (wanted === undefined && !studio.selectedIds.length) return null;
+        const object = findObject(doc, wanted, studio.selectedIds);
+        const { mold } = object;
+        if (!mold) return null;
+        const report = await api.moldReport(object.generator, mold, doc.project.clay, bed);
+        return { name: object.name, mold: moldSummary(mold, report, bed) };
+      });
+      if (target || wanted === undefined) {
+        studio.setBed(bed);
+        return { report: tidy(target ?? { printerBedMm: bed }), notice: `프린터 출력 폭 ${bed} mm` };
+      }
+    }
+    if (args.remove === true) {
+      const { object } = await change(studio, async (doc) => {
+        const object = findObject(doc, wanted, studio.selectedIds);
+        if (!object.mold) throw new Error(`'${object.name}'에는 몰드가 없습니다`);
+        return { object, edit: { type: "replaceObject", object: { ...object, mold: null } } };
+      });
+      return { report: `${object.name}의 몰드를 없앴습니다`, notice: `${object.name}의 몰드 없애기` };
+    }
+    const bedMm = bed ?? studio.bedMm;
+    const { object, mold, report } = await change(studio, async (doc) => {
+      const object = findObject(doc, wanted, studio.selectedIds);
+      if (!canMold(object.generator)) {
+        throw new Error(`'${object.name}'은(는) 몰드를 만들 수 없습니다. 물레 기물, 볼, 원통, 코일처럼 둥근 기물만 되고 손으로 빚은 기물은 안 됩니다`);
+      }
+      const mold = moldFrom(args, object.mold);
+      // 만들 수 없는 치수는 문서에 넣기 전에 이유와 함께 거절한다.
+      const report = await api.moldReport(object.generator, mold, doc.project.clay, bedMm);
+      return { object, mold, report, edit: { type: "replaceObject", object: { ...object, mold } } };
+    });
+    if (bed !== undefined) studio.setBed(bed);
+    studio.showMold(object.id);
+    return {
+      report: tidy({ name: object.name, mold: moldSummary(mold, report, bedMm) }),
+      notice: `${object.name}의 석고 몰드 ${object.mold ? "변경" : "만들기"}`,
     };
   },
 
