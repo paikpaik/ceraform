@@ -369,8 +369,22 @@ main { display: flex; flex-direction: column; min-width: 0; }
 .point:hover { fill: var(--cobalt-wash); }
 .point.selected { fill: var(--cobalt); }
 .point.behind { fill-opacity: 0.6; stroke-opacity: 0.55; }
+.freeform .point-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; align-content: start; width: 452px; }
+.freeform .point-fields .row:has(> .segmented) { grid-template-columns: 1fr; gap: 4px; }
+.freeform .point-fields .row:has(> input[type="range"]) { min-height: 30px; }
+.freeform .point-fields h3 small { font-weight: 400; color: var(--ink-soft); }
+.freeform .count { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 34px; }
+.freeform .count h3 { margin: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.freeform .count .split { flex: none; gap: 4px; }
+.freeform .count .split button { gap: 2px; padding: 4px 7px; white-space: nowrap; }
+main:has(> .freeform) { container-type: inline-size; }
+@container (max-width: 960px) {
+  .freeform .point-fields { display: block; width: 226px; }
+}
+.carry { margin-top: 8px; }
 .freeform .plane + .plane { border-left: 1px solid var(--line); }
 .plane .rib { fill: none; stroke: #cdbcae; }
+.plane .rib.selected { stroke: var(--cobalt); }
 .plane .line { fill: #c79a7816; stroke: #8a6a52; }
 .plane .reach { fill: none; stroke: transparent; pointer-events: stroke; cursor: pointer; }
 .plane .hoop:hover .line, .plane .hoop.selected .line { stroke: var(--cobalt); }

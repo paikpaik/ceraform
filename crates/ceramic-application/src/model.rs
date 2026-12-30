@@ -186,16 +186,27 @@ pub(crate) fn freeform_of(
         rim_mm,
         floor_mm,
         corner_mm,
+        edges,
     } = generator
     else {
         return None;
     };
+    let edges: Vec<_> = edges
+        .iter()
+        .map(|e| geo::Edge {
+            ring: e.ring,
+            point: e.point,
+            level: e.level,
+            upright: e.upright,
+        })
+        .collect();
     Some(geo::freeform(&geo::FreeformSpec {
         rings,
         wall: *wall_mm,
         rim: rim_mm.unwrap_or(*wall_mm),
         floor: *floor_mm,
         corner: *corner_mm,
+        edges: &edges,
     }))
 }
 

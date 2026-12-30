@@ -78,6 +78,7 @@ fn main() {
             commands::wheel_section,
             commands::tray_view,
             commands::coil_view,
+            commands::into_freeform,
             commands::fit_wheel,
             commands::keep_wheel_sizes,
             photo::load_photo,

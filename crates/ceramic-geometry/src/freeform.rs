@@ -24,6 +24,10 @@ const FLATTEST: f64 = 0.15;
 const THINNEST: f64 = 0.6;
 /// 입구 안쪽 둘레가 바깥의 이 비율보다 촘촘해지면 입술에 주름이 진다.
 const PINCHED: f64 = 0.4;
+/// 날과 옆 줄 사이가 평균의 이 비율보다 좁으면 다시 편다.
+const CROWDED: f64 = 0.35;
+/// 날의 안쪽 점을 두께의 이 배보다 멀리 들이지 않는다.
+const MITER: f64 = 2.0;
 /// 모든 점이 이보다 적게 움직이면 다 펴진 것으로 본다.
 const STILL_MM: f64 = 0.01;
 /// 접힌 곳을 펼 때 벽이 두꺼워지는 쪽으로 고르는 정도. 작을수록 정한 두께에 가깝고, 클수록 잘 펴진다.
@@ -47,6 +51,18 @@ pub struct FreeformSpec<'a> {
     pub floor: f64,
     /// 안쪽 바닥과 벽이 만나는 구석을 둥글리는 크기
     pub corner: f64,
+    pub edges: &'a [Edge],
+}
+
+/// 한 점에 세운 날. 0이면 매끈하고 1이면 저항 없이 꺾인다. 옆 점으로 가며 사라진다.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Edge {
+    pub ring: usize,
+    pub point: usize,
+    /// 고리를 따라가는 가로 날. 바닥과 입구에서는 뜻이 없다.
+    pub level: f64,
+    /// 세로줄을 따라가는 세로 날
+    pub upright: f64,
 }
 
 /// 자유형 기물.
@@ -72,68 +88,104 @@ fn flat(ring: &[V]) -> Vec<[f64; 2]> {
     ring.iter().map(|p| [p[0], -p[2]]).collect()
 }
 
-/// 매듭에서의 값을 매듭에서의 기울기로 옮기는 삼차 스플라인. 두 번째 미분까지 이어진다.
-struct Spline {
+/// 매듭마다 앞쪽과 뒤쪽 구간에서 잰 기울기. 날이 선 매듭에서만 서로 다르다.
+pub(crate) type Slopes = [Vec<V>; 2];
+
+/// 매듭에서의 값을 지나는 삼차 스플라인. 날이 없는 매듭에서는 두 번째 미분까지 이어진다.
+pub(crate) struct Spline {
     /// 닫힌 곡선이면 처음으로 돌아온 매듭까지 담는다.
     knots: Vec<f64>,
-    slopes: Vec<Vec<f64>>,
+    closed: bool,
 }
 
 impl Spline {
-    fn new(gaps: &[f64], closed: bool) -> Self {
+    pub(crate) fn new(gaps: &[f64], closed: bool) -> Self {
         let mut knots = vec![0.0];
         for gap in gaps {
             knots.push(knots[knots.len() - 1] + gap);
         }
-        let n = if closed { gaps.len() } else { gaps.len() + 1 };
-        // 왼쪽은 기울기의 계수, 오른쪽은 값의 계수
-        let mut rows = vec![vec![0.0; 2 * n]; n];
-        for (a, gap) in gaps.iter().enumerate() {
-            let b = (a + 1) % n;
-            for (row, other) in [(a, b), (b, a)] {
-                rows[row][row] += 2.0 / gap;
-                rows[row][other] += 1.0 / gap;
-                rows[row][n + b] += 3.0 / (gap * gap);
-                rows[row][n + a] -= 3.0 / (gap * gap);
+        Self { knots, closed }
+    }
+
+    /// 휘는 힘이 가장 적은 기울기.
+    ///
+    /// 날은 매듭에 단 경첩이다. `sharp`가 1이면 저항 없이 꺾이고, 0에 가까울수록 뻣뻣해 매끈하게 이어진다.
+    pub(crate) fn slopes(&self, values: &[V], sharp: &[f64]) -> Slopes {
+        let (n, spans) = (values.len(), self.knots.len() - 1);
+        // 미지수는 매듭마다의 가운데 기울기 n개와, 날마다 꺾인 정도
+        let mut bends = vec![None; n];
+        let mut size = n;
+        for i in 0..n {
+            if sharp[i] > 0.0 && (self.closed || (i > 0 && i + 1 < n)) {
+                bends[i] = Some(size);
+                size += 1;
             }
         }
-        for i in 0..n {
-            let pivot = rows[i][i];
-            rows[i].iter_mut().for_each(|v| *v /= pivot);
-            let lead = rows[i].clone();
-            for (k, row) in rows.iter_mut().enumerate() {
-                let by = row[i];
-                if k != i && by != 0.0 {
-                    row.iter_mut().zip(&lead).for_each(|(v, l)| *v -= by * l);
+        let mut rows = vec![vec![0.0; size]; size];
+        let mut sums = vec![[0.0; 3]; size];
+        // side가 -0.5면 매듭의 앞쪽, 0.5면 뒤쪽 기울기를 이루는 미지수
+        let parts = |i: usize, side: f64| {
+            std::iter::once((i, 1.0)).chain(bends[i].map(|bend| (bend, side)))
+        };
+        for a in 0..spans {
+            let b = (a + 1) % n;
+            let h = self.knots[a + 1] - self.knots[a];
+            let rise = sub(values[b], values[a]);
+            for (own, other) in [((a, 0.5), (b, -0.5)), ((b, -0.5), (a, 0.5))] {
+                for (row, weight) in parts(own.0, own.1) {
+                    for (col, k) in parts(own.0, own.1) {
+                        rows[row][col] += weight * k * 2.0 / h;
+                    }
+                    for (col, k) in parts(other.0, other.1) {
+                        rows[row][col] += weight * k / h;
+                    }
+                    sums[row] = add(sums[row], rise, weight * 3.0 / (h * h));
+                }
+            }
+            for i in [a, b] {
+                if let Some(bend) = bends[i] {
+                    rows[bend][bend] += (1.0 - sharp[i]) / sharp[i] / h;
                 }
             }
         }
-        Self {
-            knots,
-            slopes: rows.into_iter().map(|row| row[n..].to_vec()).collect(),
+        for i in 0..size {
+            for k in i + 1..size {
+                let by = rows[k][i] / rows[i][i];
+                if by != 0.0 {
+                    let (lead, rest) = rows.split_at_mut(k);
+                    for (v, l) in rest[0][i..].iter_mut().zip(&lead[i][i..]) {
+                        *v -= by * l;
+                    }
+                    sums[k] = add(sums[k], sums[i], -by);
+                }
+            }
         }
+        for i in (0..size).rev() {
+            for k in i + 1..size {
+                sums[i] = add(sums[i], sums[k], -rows[i][k]);
+            }
+            sums[i] = sums[i].map(|v| v / rows[i][i]);
+        }
+        [-0.5, 0.5].map(|side| {
+            (0..n)
+                .map(|i| bends[i].map_or(sums[i], |bend| add(sums[i], sums[bend], side)))
+                .collect()
+        })
     }
 
-    fn slopes(&self, values: &[V]) -> Vec<V> {
-        let slope = |row: &Vec<f64>| {
-            row.iter()
-                .zip(values)
-                .fold([0.0; 3], |sum, (k, v)| add(sum, *v, *k))
+    /// 값과 기울기. 매듭 위에서는 `before`면 앞 구간의 끝을, 아니면 뒤 구간의 처음을 읽는다.
+    pub(crate) fn at(&self, values: &[V], slopes: &Slopes, x: f64, before: bool) -> (V, V) {
+        let spans = self.knots.len() - 1;
+        let (i, x) = if before && self.closed && x <= self.knots[0] {
+            (spans - 1, self.knots[spans])
+        } else {
+            let passed = |k: &f64| if before { *k < x } else { *k <= x };
+            (self.knots.partition_point(passed).clamp(1, spans) - 1, x)
         };
-        self.slopes.iter().map(slope).collect()
-    }
-
-    /// 값과 기울기
-    fn at(&self, values: &[V], slopes: &[V], x: f64) -> (V, V) {
-        let i = self
-            .knots
-            .partition_point(|k| *k <= x)
-            .clamp(1, self.knots.len() - 1)
-            - 1;
         let h = self.knots[i + 1] - self.knots[i];
         let t = (x - self.knots[i]) / h;
         let j = (i + 1) % values.len();
-        let (a, b, ma, mb) = (values[i], values[j], slopes[i], slopes[j]);
+        let (a, b, ma, mb) = (values[i], values[j], slopes[1][i], slopes[0][j]);
         let (t2, t3) = (t * t, t * t * t);
         (
             [0, 1, 2].map(|c| {
@@ -151,17 +203,34 @@ impl Spline {
     }
 
     /// 매듭 사이를 고르게 나눈 자리. 닫힌 곡선이면 처음으로 돌아온 끝은 뺀다.
-    fn samples(&self, steps: &[usize], closed: bool) -> Vec<f64> {
+    pub(crate) fn samples(&self, steps: &[usize]) -> Vec<f64> {
         let mut out: Vec<f64> = (0..steps.len())
             .flat_map(|i| {
                 let (from, to) = (self.knots[i], self.knots[i + 1]);
                 (0..steps[i]).map(move |s| from + (to - from) * s as f64 / steps[i] as f64)
             })
             .collect();
-        if !closed {
+        if !self.closed {
             out.push(self.knots[self.knots.len() - 1]);
         }
         out
+    }
+
+    /// 매듭에서 정한 날을 `x`에서 읽는다. 옆 매듭으로 가며 부드럽게 바뀐다.
+    fn fading(&self, sharp: &[f64], x: f64) -> f64 {
+        let i = self
+            .knots
+            .partition_point(|k| *k <= x)
+            .clamp(1, self.knots.len() - 1)
+            - 1;
+        let t = (x - self.knots[i]) / (self.knots[i + 1] - self.knots[i]);
+        let (a, b) = (sharp[i], sharp[(i + 1) % sharp.len()]);
+        let now = a + (b - a) * t * t * (3.0 - 2.0 * t);
+        if now < 1e-6 {
+            0.0
+        } else {
+            now
+        }
     }
 }
 
@@ -174,18 +243,33 @@ fn distance(a: V, b: V) -> f64 {
 struct Column<'a> {
     up: &'a Spline,
     points: Vec<V>,
-    rises: Vec<V>,
-    /// 둘레 방향 기울기와 그것의 세로 변화
-    arounds: Vec<V>,
-    twists: Vec<V>,
+    rises: Slopes,
+    /// 둘레 방향 기울기와 그것의 세로 변화. 세로로 날이 선 줄이면 날의 양쪽을 따로 담는다.
+    arounds: Vec<(Vec<V>, Slopes)>,
 }
 
 impl Column<'_> {
     /// 겉면의 점과 위쪽 방향, 바깥 방향. 바닥보다 아래는 벽을 곧게 늘여 읽는다.
+    ///
+    /// 바깥 방향의 길이는 양쪽 벽을 1만큼 들였을 때 만나는 자리까지의 거리다. 날이 없으면 1이다.
     fn at(&self, v: f64) -> Option<(V, V, V)> {
-        let (p, rise) = self.up.at(&self.points, &self.rises, v.max(0.0));
-        let (around, _) = self.up.at(&self.arounds, &self.twists, v.max(0.0));
-        let out = unit(cross(around, rise))?;
+        let within = v.max(0.0);
+        let (mut p, mut rise, mut sum) = ([0.0; 3], [0.0; 3], [0.0; 3]);
+        let mut faces = Vec::with_capacity(4);
+        for before in [false, true] {
+            let (at, up) = self.up.at(&self.points, &self.rises, within, before);
+            p = at;
+            rise = add(rise, up, 0.5);
+            for (around, twists) in &self.arounds {
+                let (side, _) = self.up.at(around, twists, within, before);
+                let face = unit(cross(side, up))?;
+                sum = add(sum, face, 1.0);
+                faces.push(face);
+            }
+        }
+        let out = unit(sum)?;
+        let least = faces.iter().map(|face| dot(out, *face)).fold(1.0, f64::min);
+        let out = out.map(|c| c / least.max(1.0 / MITER));
         Some((add(p, rise, v.min(0.0)), rise, out))
     }
 }
@@ -197,6 +281,7 @@ pub fn freeform(spec: &FreeformSpec) -> Result<Freeform, GeometryError> {
         rim,
         floor,
         corner,
+        edges,
     } = *spec;
     positive(wall, "벽 두께")?;
     positive(rim, "입구 두께")?;
@@ -209,6 +294,20 @@ pub fn freeform(spec: &FreeformSpec) -> Result<Freeform, GeometryError> {
     }
     if rings[0].iter().any(|p| p[1].abs() > 1e-6) {
         return Err(failed("맨 아래 고리의 점은 높이가 0이어야 합니다"));
+    }
+    let mut levels = vec![vec![0.0; columns]; rings.len()];
+    let mut uprights = levels.clone();
+    for edge in edges {
+        let sound = |sharp: f64| (0.0..=1.0).contains(&sharp);
+        if edge.ring >= rings.len()
+            || edge.point >= columns
+            || !sound(edge.level)
+            || !sound(edge.upright)
+        {
+            return Err(failed("없는 점에 날을 세울 수 없습니다"));
+        }
+        levels[edge.ring][edge.point] = edge.level;
+        uprights[edge.ring][edge.point] = edge.upright;
     }
     // 간격의 제곱근으로 매듭을 놓아야 점이 고르지 않아도 곡선이 부풀지 않는다.
     let mean = |lengths: &dyn Fn(usize) -> f64, count: usize| -> f64 {
@@ -235,27 +334,48 @@ pub fn freeform(spec: &FreeformSpec) -> Result<Freeform, GeometryError> {
     };
     let around = Spline::new(&around_gaps, true);
     let up = Spline::new(&up_gaps, false);
-    let ring_slopes: Vec<Vec<V>> = rings.iter().map(|ring| around.slopes(ring)).collect();
+    let ring_slopes: Vec<Slopes> = rings
+        .iter()
+        .zip(&uprights)
+        .map(|(ring, sharp)| around.slopes(ring, sharp))
+        .collect();
     let lines: Vec<Column> = around
-        .samples(&steps(&around_gaps), true)
+        .samples(&steps(&around_gaps))
         .into_iter()
         .map(|u| {
-            let (points, arounds): (Vec<V>, Vec<V>) = rings
+            let read = |before: bool| -> (Vec<V>, Vec<V>) {
+                rings
+                    .iter()
+                    .zip(&ring_slopes)
+                    .map(|(ring, slopes)| around.at(ring, slopes, u, before))
+                    .unzip()
+            };
+            let sharp: Vec<f64> = levels.iter().map(|ring| around.fading(ring, u)).collect();
+            let edged = around.knots[..columns]
                 .iter()
-                .zip(&ring_slopes)
-                .map(|(ring, slopes)| around.at(ring, slopes, u))
-                .unzip();
+                .position(|knot| *knot == u)
+                .is_some_and(|j| uprights.iter().any(|ring| ring[j] > 0.0));
+            let (points, after) = read(false);
+            let mut arounds = vec![after];
+            if edged {
+                arounds.push(read(true).1);
+            }
             Column {
-                rises: up.slopes(&points),
-                twists: up.slopes(&arounds),
+                rises: up.slopes(&points, &sharp),
+                arounds: arounds
+                    .into_iter()
+                    .map(|line| {
+                        let twists = up.slopes(&line, &sharp);
+                        (line, twists)
+                    })
+                    .collect(),
                 up: &up,
                 points,
-                arounds,
             }
         })
         .collect();
 
-    let heights = up.samples(&steps(&up_gaps), false);
+    let heights = up.samples(&steps(&up_gaps));
     let top = heights[heights.len() - 1];
     let kinked = || failed(KINKED);
     let grid = |at: &dyn Fn(&Column, usize) -> Option<V>, rows: usize| -> Option<Vec<Vec<V>>> {
@@ -305,11 +425,24 @@ pub fn freeform(spec: &FreeformSpec) -> Result<Freeform, GeometryError> {
     }
     let least = THINNEST * wall.min(rim).min(floor);
     let skin = Skin::new(&outer);
+    let seams: Vec<bool> = lines.iter().map(|line| line.arounds.len() > 1).collect();
     let mut refused = failed(NARROW);
-    for soft in SOFT {
+    let free = vec![false; lines.len()];
+    // 날의 안쪽을 고정하면 펴지지 않는 모양이 있어, 안 되면 풀고 다시 편다.
+    let pinned = seams.contains(&true).then_some((SOFT[0], &seams));
+    for (soft, seams) in pinned.into_iter().chain(SOFT.map(|soft| (soft, &free))) {
         let mut inner = inner.clone();
-        let creased = unfold_creases(&mut inner, &depths, &skin, &outer[outer.len() - 1], soft);
-        match closed(&outer, inner, &lines, top, corner, least) {
+        let creased = unfold_creases(
+            &mut inner,
+            &depths,
+            &skin,
+            &outer[outer.len() - 1],
+            seams,
+            soft,
+        );
+        let ends = |inner, highest| closed(&outer, inner, &lines, top, [corner, highest], least);
+        // 모서리에서는 벽이 비스듬히 두꺼워도 입술이 그만큼 솟지 않게 한다. 안 되면 둥근 입술로 둔다.
+        match ends(inner.clone(), rim / 2.0).or_else(|_| ends(inner, f64::INFINITY)) {
             Err(reason) if creased => refused = reason,
             made => return made,
         }
@@ -323,7 +456,7 @@ fn closed(
     mut inner: Vec<Vec<V>>,
     lines: &[Column],
     top: f64,
-    corner: f64,
+    [corner, highest]: [f64; 2],
     least: f64,
 ) -> Result<Freeform, GeometryError> {
     let kinked = || failed(KINKED);
@@ -355,7 +488,7 @@ fn closed(
     let mut lip = vec![Vec::new(); LIP_STEPS - 1];
     for (j, rise) in rises.iter().enumerate() {
         let across = sub(rings[edge][j], brim[j]).map(|c| c / 2.0);
-        let half = dot(across, across).sqrt();
+        let half = dot(across, across).sqrt().min(highest);
         let along = unit(across).ok_or_else(kinked)?;
         let above = unit(add(*rise, along, -dot(*rise, along))).ok_or_else(kinked)?;
         let center = add(brim[j], across, 1.0);
@@ -429,12 +562,15 @@ fn foot(
 /// 두께보다 급하게 휜 곳에서는 안쪽 면이 스스로 접힌다. 접힌 자리를 매끈한 막으로 갈아 끼운 뒤,
 /// 겉면에서 두께만큼 떨어질 때까지 고르며 밀어낸다. 접힌 자리가 없으면 `false`.
 ///
+/// `seams`는 세로로 날이 선 줄이다. 두께가 맞으면 움직이지 않아 안쪽 구석도 또렷하다.
+///
 /// 흙에서도 그런 구석의 안쪽은 겉보다 둥글고 벽은 두꺼워진다.
 fn unfold_creases(
     inner: &mut [Vec<V>],
     depths: &[Vec<f64>],
     skin: &Skin,
     edge: &[V],
+    seams: &[bool],
     soft: f64,
 ) -> bool {
     let (rows, n) = (inner.len(), inner[0].len());
@@ -444,6 +580,9 @@ fn unfold_creases(
         .collect();
     let mut loose: Vec<Vec<bool>> = (0..rows)
         .map(|i| {
+            let around: f64 = (0..n)
+                .map(|j| distance(inner[i][j], inner[i][(j + 1) % n]))
+                .sum();
             (0..n)
                 .map(|j| {
                     let mut faces = [i.saturating_sub(1), i.min(rows - 2)].into_iter();
@@ -452,7 +591,11 @@ fn unfold_creases(
                     let step = sub(edge[k], edge[j]);
                     let pinched = i + 1 == rows
                         && dot(sub(inner[i][k], inner[i][j]), step) < PINCHED * dot(step, step);
+                    // 날의 안쪽 점과 거의 겹친 옆 점은 날 모양의 조각을 남긴다.
+                    let crowded = (seams[j] || seams[k])
+                        && distance(inner[i][j], inner[i][k]) < CROWDED * around / n as f64;
                     pinched
+                        || crowded
                         || held[i][j].gap < depths[i][j] * 0.95
                         || faces.any(|i| {
                             let face = cross(
@@ -482,7 +625,7 @@ fn unfold_creases(
     }
     let spots: Vec<(usize, usize)> = (0..rows)
         .flat_map(|i| (0..n).map(move |j| (i, j)))
-        .filter(|&(i, j)| loose[i][j])
+        .filter(|&(i, j)| loose[i][j] && !(seams[j] && held[i][j].gap >= depths[i][j] * 0.95))
         .collect();
     let middle = |inner: &[Vec<V>], i: usize, j: usize| {
         let sides = add(inner[i][(j + 1) % n], inner[i][(j + n - 1) % n], 1.0);
@@ -686,6 +829,7 @@ mod tests {
             rim: 6.0,
             floor: 7.0,
             corner: 6.0,
+            edges: &[],
         }
     }
 
@@ -706,20 +850,52 @@ mod tests {
             let values: Vec<V> = (0..count)
                 .map(|i| [(i * i) as f64, (7 * i % 5) as f64, -(i as f64)])
                 .collect();
-            let slopes = line.slopes(&values);
-            for (i, value) in values.iter().enumerate() {
-                assert!(distance(line.at(&values, &slopes, line.knots[i]).0, *value) < 1e-9);
-            }
-            // 매듭의 양쪽에서 기울기와 휘는 정도가 같다.
-            for knot in &line.knots[1..4] {
-                let slope = |x: f64| line.at(&values, &slopes, x).1;
+            let smooth = line.slopes(&values, &vec![0.0; count]);
+            assert_eq!(smooth[0], smooth[1]);
+            // 매듭의 양쪽에서 잰 기울기와 휘는 정도
+            let sides = |slopes: &Slopes, knot: f64| {
+                let slope = |x: f64| line.at(&values, slopes, x, x < knot).1;
                 let e = 1e-5;
                 let bend = |a: f64, b: f64| sub(slope(b), slope(a)).map(|c| c / (b - a));
-                let gap = distance(
-                    bend(knot - 2.0 * e, knot - e),
-                    bend(knot + e, knot + 2.0 * e),
+                (
+                    distance(
+                        line.at(&values, slopes, knot, true).1,
+                        line.at(&values, slopes, knot, false).1,
+                    ),
+                    [
+                        bend(knot - 2.0 * e, knot - e),
+                        bend(knot + e, knot + 2.0 * e),
+                    ],
+                )
+            };
+            for (i, value) in values.iter().enumerate() {
+                assert!(distance(line.at(&values, &smooth, line.knots[i], false).0, *value) < 1e-9);
+            }
+            for knot in &line.knots[1..4] {
+                let (turn, [before, after]) = sides(&smooth, *knot);
+                assert!(
+                    turn < 1e-9 && distance(before, after) < 1e-3,
+                    "{closed} {knot}"
                 );
-                assert!(gap < 1e-3, "{closed} {knot} {gap}");
+            }
+            // 날을 세울수록 더 꺾이고, 다 세우면 날의 양쪽이 휘지 않는다.
+            let mut last = 0.0;
+            for sharp in [1e-5, 0.3, 0.7, 1.0] {
+                let mut edges = vec![0.0; count];
+                edges[2] = sharp;
+                let slopes = line.slopes(&values, &edges);
+                assert!(
+                    distance(line.at(&values, &slopes, line.knots[2], false).0, values[2]) < 1e-9
+                );
+                let (turn, bends) = sides(&slopes, line.knots[2]);
+                assert!(turn > last, "{sharp}: {turn}");
+                if sharp < 0.1 {
+                    assert!(turn < 1e-3, "{turn}");
+                }
+                if sharp == 1.0 {
+                    assert!(bends.iter().all(|b| dot(*b, *b).sqrt() < 1e-3), "{bends:?}");
+                }
+                last = turn;
             }
         }
     }
@@ -778,6 +954,78 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn edges_make_flat_facets_and_keep_the_wall() {
+        let made = rings(8, &[0.0, 25.0, 50.0, 80.0], |i, a| {
+            // 네모난 그릇의 모서리 네 점과 변 가운데 네 점
+            let r = [34.0, 46.0, 50.0, 48.0][i];
+            r / a.cos().abs().max(a.sin().abs())
+        });
+        let mut last = f64::INFINITY;
+        for sharp in [0.0, 0.5, 1.0] {
+            let edges: Vec<Edge> = (0..4)
+                .flat_map(|ring| {
+                    [1, 3, 5, 7].map(|point| Edge {
+                        ring,
+                        point,
+                        level: 0.0,
+                        upright: sharp,
+                    })
+                })
+                .collect();
+            let case = format!("모서리 {sharp}");
+            let mesh = checked(
+                &FreeformSpec {
+                    edges: &edges,
+                    ..spec(&made)
+                },
+                &case,
+            );
+            let thin = thinnest(&mesh).unwrap().0;
+            assert!(thin > 0.9 * 6.0, "{case}: {thin}");
+            // 다 세우면 변이 곧아 바깥 너비가 준 값과 같다.
+            let (lo, hi) = mesh.bounds().unwrap();
+            let wide = hi[0] - lo[0];
+            assert!(wide <= last + 1e-9, "{case}: {wide} {last}");
+            last = wide;
+        }
+        assert!((last - 100.0).abs() < 0.6, "{last}");
+    }
+
+    #[test]
+    fn level_edges_fade_along_the_ring() {
+        let made = rings(8, &[0.0, 30.0, 45.0, 80.0], |i, _| {
+            [30.0, 58.0, 60.0, 34.0][i]
+        });
+        let all: Vec<Edge> = (0..8)
+            .map(|point| Edge {
+                ring: 2,
+                point,
+                level: 1.0,
+                upright: 0.0,
+            })
+            .collect();
+        let half = &all[..4];
+        for (edges, case) in [(&all[..], "어깨 전체"), (half, "어깨 절반")] {
+            let mesh = checked(
+                &FreeformSpec {
+                    edges,
+                    ..spec(&made)
+                },
+                case,
+            );
+            assert!(thinnest(&mesh).unwrap().0 > 0.9 * 6.0, "{case}");
+        }
+        let both: Vec<Edge> = all.iter().map(|e| Edge { upright: 1.0, ..*e }).collect();
+        checked(
+            &FreeformSpec {
+                edges: &both,
+                ..spec(&made)
+            },
+            "가로세로",
+        );
     }
 
     #[test]

@@ -8,6 +8,7 @@ mod model;
 mod mold;
 mod photo;
 mod pierce;
+mod retrace;
 mod sculpt;
 mod surface;
 mod wheel;
@@ -26,6 +27,7 @@ pub use wheel::{
     fit_wheel, keep_wheel_sizes, wheel_drawings, wheel_section, Belly, WheelMeasure, WheelSection,
 };
 
+pub use retrace::into_freeform;
 pub use sculpt::{check_shape, sculptor, ShapeCheck};
 pub use surface::{build_glazed, build_surface, check_object, inspect_object};
 

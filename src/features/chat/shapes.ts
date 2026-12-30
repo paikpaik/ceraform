@@ -143,7 +143,13 @@ export function overlay(generator: Generator, patch: Args): Generator {
     }
     return next;
   };
-  const next = merge(generator as unknown as Args, patch, "") as unknown as Generator;
+  // 날은 세우지 않았으면 값에 없다.
+  const base = generator.type === "freeform" ? { ...generator, edges: generator.edges ?? [] } : generator;
+  const next = merge(base as unknown as Args, patch, "") as unknown as Generator;
+  if (next.type === "freeform" && generator.type === "freeform") {
+    const same = next.rings.length === generator.rings.length && next.rings[0]?.length === generator.rings[0].length;
+    return same || "edges" in patch ? next : { ...next, edges: [] };
+  }
   if (next.type === "coil" && generator.type === "coil") return settleCoil(generator, next);
   if (next.type !== "tray" || generator.type !== "tray") return next;
   return settle(generator, next.dividers && !next.dividers.cuts?.length ? { ...next, dividers: null } : next);

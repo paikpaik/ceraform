@@ -67,7 +67,7 @@ impl Corner {
         [0, 1].map(|i| self.at[i] + (a[i] + b[i]) * k)
     }
 
-    fn radius_at(&self, d: f64) -> f64 {
+    pub fn radius_at(&self, d: f64) -> f64 {
         if self.radius == 0.0 {
             0.0
         } else {
@@ -95,6 +95,17 @@ impl Corner {
             let m = [n[0] * c - n[1] * s, n[0] * s + n[1] * c];
             out.push([0, 1].map(|k| center[k] + side * radius * m[k]));
         }
+    }
+
+    /// `d`만큼 옮긴 둘레의 둥근 부분에서 처음(0)과 끝(1) 사이의 자리.
+    pub fn on_arc(&self, d: f64, part: f64) -> P {
+        let radius = self.radius_at(d);
+        let side = self.turn.signum();
+        let center = self.moved(d - side * radius);
+        let n = self.normals[0];
+        let (s, c) = (self.turn * part).sin_cos();
+        let m = [n[0] * c - n[1] * s, n[0] * s + n[1] * c];
+        [0, 1].map(|k| center[k] + side * radius * m[k])
     }
 
     pub fn steps(&self) -> usize {

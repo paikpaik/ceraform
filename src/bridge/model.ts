@@ -70,6 +70,19 @@ export interface Freeform {
   floorMm: number;
   /** 안쪽 바닥과 벽 사이를 둥글리는 크기. */
   cornerMm: number;
+  /** 날을 세운 점. 없으면 모두 매끈하다. */
+  edges?: PointEdge[];
+}
+
+/** 한 점에 세운 날. 0은 매끈하고 1은 완전히 꺾인다. 옆 점으로 가며 사라진다. */
+export interface PointEdge {
+  /** 바닥에서부터 0으로 센 고리. */
+  ring: number;
+  point: number;
+  /** 고리를 따라가는 가로 날. */
+  level: number;
+  /** 세로줄을 따라가는 세로 날. */
+  upright: number;
 }
 
 /** 옆에서 본 코일 한 줄. center는 path와 같은 좌표다. */

@@ -420,6 +420,16 @@ const TOOLS: Record<string, Tool> = {
     return { report: await summary(object, document), notice: `${object.name} ${operation === "union" ? "합치기" : "빼기"}` };
   },
 
+  async continue_as_points(args, studio) {
+    const { target, generator } = await change(studio, async (doc) => {
+      const found = findTarget(findObject(doc, textArg(args, "object"), studio.selectedIds), textArg(args, "part"));
+      const target = foundationOf(found);
+      const generator = await api.intoFreeform(target.part.generator);
+      return { target, generator, edit: { type: "replaceObject", object: changed(target, { generator }) } };
+    });
+    return { report: { name: target.part.name, shape: tidy(await describe(generator)) }, notice: `${target.part.name}을(를) 점으로 옮기기` };
+  },
+
   async separate_object(args, studio) {
     const { before, document } = await change(studio, async (doc) => {
       const { id } = findObject(doc, textArg(args, "object"), studio.selectedIds);
