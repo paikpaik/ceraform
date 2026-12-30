@@ -1,3 +1,4 @@
+use crate::feet::{detach, feet_drop};
 use crate::lid::fit_lid;
 use crate::pierce::{pierce, Spot};
 use crate::sculpt::{check, new_id, to_sculpted};
@@ -40,6 +41,11 @@ pub enum Edit {
     JoinObjects {
         ids: Vec<String>,
         operation: BooleanOperation,
+    },
+    /// 객체에 파트 하나를 바로 붙인다. 굽이나 다리면 그 높이만큼 객체를 들어 올린다.
+    AddPart {
+        id: String,
+        part: Part,
     },
     /// 합친 객체를 원본 파트로 되돌린다.
     SeparateObject {
@@ -308,6 +314,23 @@ fn edit_project(project: &mut Project, edit: Edit) -> Result<Option<String>, App
             project.objects.remove(index);
         }
         Edit::JoinObjects { ids, operation } => return join(project, &ids, operation).map(Some),
+        Edit::AddPart { id, part } => {
+            let index = index_of(project, &id)?;
+            let mut object = project.objects[index].clone();
+            let before = feet_drop(&object.generator);
+            let (trim_inside, mut parts) =
+                unwrap(&object.name, object.generator, BooleanOperation::Union);
+            parts.push(part);
+            object.generator = Generator::Boolean {
+                operation: BooleanOperation::Union,
+                trim_inside,
+                parts,
+            };
+            let lift = feet_drop(&object.generator) - before;
+            object.transform = raised(&object.transform, lift);
+            validate_object(&object)?;
+            project.objects[index] = object;
+        }
         Edit::SeparateObject { id } => {
             let index = index_of(project, &id)?;
             let object = project.objects.remove(index);
@@ -315,7 +338,11 @@ fn edit_project(project: &mut Project, edit: Edit) -> Result<Option<String>, App
                 return Err(AppError::Invalid("합친 객체만 분리할 수 있습니다".into()));
             };
             let mut first = None;
-            for (i, part) in parts.into_iter().enumerate() {
+            let body = parts[0].clone();
+            for (i, mut part) in parts.into_iter().enumerate() {
+                if i > 0 && matches!(part.generator, Generator::Feet { .. }) {
+                    part.transform = detach(&mut part.generator, &body)?;
+                }
                 let restored = SceneObject {
                     id: Uuid::new_v4().to_string(),
                     name: unique_name(project, &part.name),
@@ -415,29 +442,42 @@ fn join(
         let found = project.objects.iter().find(|o| &o.id == id);
         chosen.push(found.ok_or(AppError::ObjectNotFound)?.clone());
     }
+    // 굽을 먼저 골랐어도 기물에 굽을 붙인다.
+    if let Some(body) = chosen
+        .iter()
+        .position(|o| !matches!(o.generator, Generator::Feet { .. }))
+    {
+        chosen[..=body].rotate_right(1);
+    }
     let mut rest = chosen.into_iter();
-    let base = rest.next().expect("두 개 이상임을 확인했다");
-    let (trim_inside, mut parts) = match base.generator {
-        Generator::Boolean {
-            operation: existing,
-            trim_inside,
-            parts,
-        } if existing == operation => (trim_inside, parts),
-        generator => (
-            true,
-            vec![Part {
-                name: base.name.clone(),
-                transform: Transform::IDENTITY,
-                generator,
-            }],
-        ),
-    };
+    let mut base = rest.next().expect("두 개 이상임을 확인했다");
+    let (trim_inside, mut parts) = unwrap(&base.name, base.generator, operation);
     let to_base = base.transform.inverse();
-    parts.extend(rest.map(|object| Part {
-        transform: to_base.compose(&object.transform),
-        name: object.name,
-        generator: object.generator,
-    }));
+    let mut lift = 0.0;
+    let mut added = Vec::new();
+    for mut object in rest {
+        let mut transform = to_base.compose(&object.transform);
+        if let Generator::Feet { plan, .. } = &mut object.generator {
+            // 기물을 굽 위로 옮긴다. 붙은 굽은 기물의 바닥을 따라간다.
+            lift = transform.position[1];
+            transform = Transform::IDENTITY;
+            *plan = None;
+        }
+        added.push(Part {
+            name: object.name,
+            transform,
+            generator: object.generator,
+        });
+    }
+    if lift.abs() > 1e-6 {
+        base.transform = raised(&base.transform, lift);
+        for part in &mut added {
+            if !matches!(part.generator, Generator::Feet { .. }) {
+                part.transform.position[1] -= lift;
+            }
+        }
+    }
+    parts.extend(added);
 
     project
         .objects
@@ -463,6 +503,33 @@ fn join(
         textures: base.textures,
     };
     insert(project, index, joined)
+}
+
+/// 같은 연산으로 합친 객체면 파트를 꺼내고, 아니면 객체를 첫 파트로 삼는다.
+fn unwrap(name: &str, generator: Generator, operation: BooleanOperation) -> (bool, Vec<Part>) {
+    match generator {
+        Generator::Boolean {
+            operation: existing,
+            trim_inside,
+            parts,
+        } if existing == operation => (trim_inside, parts),
+        generator => (
+            true,
+            vec![Part {
+                name: name.into(),
+                transform: Transform::IDENTITY,
+                generator,
+            }],
+        ),
+    }
+}
+
+/// 객체 자신의 위쪽으로 옮긴 자리
+fn raised(transform: &Transform, up: f64) -> Transform {
+    transform.compose(&Transform {
+        position: [0.0, up, 0.0],
+        ..Transform::IDENTITY
+    })
 }
 
 fn insert(project: &mut Project, index: usize, object: SceneObject) -> Result<String, AppError> {

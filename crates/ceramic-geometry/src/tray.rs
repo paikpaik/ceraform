@@ -166,39 +166,8 @@ fn creep(r: f64, up: f64) -> f64 {
 impl Tray {
     /// 치수를 모두 `k`배 한다. 성형 크기를 구할 때 쓴다.
     pub fn scaled(&self, k: f64) -> Self {
-        let plan = match self.plan {
-            Plan::Polygon {
-                sides,
-                diameter,
-                corner,
-            } => Plan::Polygon {
-                sides,
-                diameter: diameter * k,
-                corner: corner * k,
-            },
-            Plan::Rectangle {
-                width,
-                depth,
-                corner,
-            } => Plan::Rectangle {
-                width: width * k,
-                depth: depth * k,
-                corner: corner * k,
-            },
-            Plan::Ellipse { width, depth } => Plan::Ellipse {
-                width: width * k,
-                depth: depth * k,
-            },
-            Plan::Drawn {
-                ref outline,
-                corner,
-            } => Plan::Drawn {
-                outline: outline.iter().map(|p| p.map(|v| v * k)).collect(),
-                corner: corner * k,
-            },
-        };
         Self {
-            plan,
+            plan: self.plan.scaled(k),
             height: self.height * k,
             lean_deg: self.lean_deg,
             wall: self.wall * k,

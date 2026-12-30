@@ -55,7 +55,8 @@ export function TemplatePanel({ id, revision, generator, options, onChange, onEx
   if (!result) return null;
   const failed = "reason" in result;
   // 각진 판 기물의 모서리는 면 수에 맞춘 각도로만 자른다.
-  const hasSeam = shape === "cylinder" || shape === "box" || (generator.type === "tray" && isBent(generator));
+  const around = generator.type === "tray" || (generator.type === "feet" && generator.form.type === "ring") ? generator.plan : null;
+  const hasSeam = shape === "cylinder" || shape === "box" || (around ? isBent(around) : false);
   return (
     <div className="template">
       <h3>재단 템플릿 (1:1)</h3>

@@ -98,6 +98,7 @@ function touched(edit: Edit): string[] {
       return edit.ids;
     case "fitLid":
       return edit.lid === null ? [edit.vessel] : [edit.vessel, edit.lid];
+    case "addPart":
     case "duplicateObject":
     case "deleteObject":
     case "separateObject":
@@ -133,6 +134,10 @@ const NAMES: Record<string, string> = {
   foot: "굽",
   lip: "입술",
   smoothed: "코일 다듬기",
+  form: "종류와 크기",
+  insetMm: "안으로 들인 거리",
+  flareMm: "붙는 자리 퍼짐",
+  turnDeg: "돌린 각도",
 };
 
 const mm = (value: number) => String(Math.round(value * 10) / 10);
@@ -174,7 +179,7 @@ async function shapeChanges(old: Generator, now: Generator): Promise<string[]> {
   }
   for (const key of Object.keys(b)) {
     if (key === "outer" || key === "photo" || same(a[key], b[key])) continue;
-    const label = NAMES[key] ?? "모양";
+    const label = now.type === "feet" && key === "leanDeg" ? "벌어진 각도" : (NAMES[key] ?? "모양");
     const [x, y] = [a[key], b[key]];
     changes.push(typeof x === "number" && typeof y === "number" ? step(label, x, y, key.endsWith("Deg") ? "도" : " mm") : `${label}을(를) 고침`);
   }

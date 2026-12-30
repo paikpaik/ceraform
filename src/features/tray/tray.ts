@@ -3,7 +3,7 @@ import type { Cut, Dividers, Plan, Point, Tray } from "../../bridge/model";
 const round = (value: number) => Math.round(value * 10) / 10;
 
 /** 판을 휘어 두르는 벽인지. 아니면 변마다 한 장씩 잘라 모서리에서 맞댄다. */
-export const isBent = ({ plan }: Tray) => plan.type === "ellipse" || plan.cornerMm > 0;
+export const isBent = (plan: Plan) => plan.type === "ellipse" || plan.cornerMm > 0;
 
 /** 입구 바깥 둘레의 크기 [너비, 깊이]. */
 export function planSize(plan: Plan): [number, number] {

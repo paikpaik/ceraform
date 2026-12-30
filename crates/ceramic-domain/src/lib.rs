@@ -17,12 +17,13 @@ pub use texture::{Motif, Pattern, Texture, TextureLay, TextureSide, MAX_TEXTURES
 
 use serde::{Deserialize, Serialize};
 
-/// 2: 조각 메시 추가. 3: 볼, 물대, 뚜껑 추가. 4: 물레 추가. 5: 물레에 사진 추가. 6: 유약과 소성 색 추가. 7: 유약 배합, 소성, 점토 열팽창 추가. 8: 석고 몰드 추가. 9: 판 기물 추가. 10: 손잡이 단면 추가. 11: 표면 문양 추가. 앞 버전과 겹치는 부분은 같은 형식이다.
-pub const SCHEMA_VERSION: u32 = 11;
+/// 2: 조각 메시 추가. 3: 볼, 물대, 뚜껑 추가. 4: 물레 추가. 5: 물레에 사진 추가. 6: 유약과 소성 색 추가. 7: 유약 배합, 소성, 점토 열팽창 추가. 8: 석고 몰드 추가. 9: 판 기물 추가. 10: 손잡이 단면 추가. 11: 표면 문양 추가. 12: 붙이는 굽과 다리 추가. 앞 버전과 겹치는 부분은 같은 형식이다.
+pub const SCHEMA_VERSION: u32 = 12;
 
 const MAX_LEAN_DEG: f64 = 60.0;
 const MAX_SIDES: u32 = 24;
 const MAX_CUTS: usize = 8;
+const MAX_FEET: u32 = 24;
 pub const MAX_DIMENSION_MM: f64 = 10_000.0;
 const MAX_POINTS: usize = 500;
 const MAX_NAME_CHARS: usize = 100;
@@ -244,6 +245,24 @@ pub enum Generator {
         /// 꼭지 지름
         knob_mm: Option<f64>,
     },
+    /// 기물 밑에 붙이는 굽이나 다리. 기물에 합치면 그 바닥을 재서 맞춘다.
+    ///
+    /// 기물의 바닥이 y=0이고 땅은 `height_mm` 아래에 있다.
+    Feet {
+        /// 붙을 바닥의 둘레. 기물에 붙어 있는 동안에는 비워 두고, 떼어 낼 때 잰 값을 채운다.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        plan: Option<Plan>,
+        form: FeetForm,
+        height_mm: f64,
+        /// 바닥 둘레에서 안으로 들인 거리. 음수면 밖으로 내민다.
+        inset_mm: f64,
+        /// 아래로 갈수록 바깥으로 벌어지는 각도
+        lean_deg: f64,
+        /// 기물과 만나는 자리를 둥글리는 반지름
+        flare_mm: f64,
+        /// 다리나 따낸 자리를 둘레를 따라 돌리는 각도
+        turn_deg: f64,
+    },
     /// 여러 파트를 하나로 합치거나 첫 파트에서 나머지를 뺀 형상. 원본 파트를 그대로 담아 둔다.
     Boolean {
         operation: BooleanOperation,
@@ -276,6 +295,50 @@ pub enum HandleSection {
     Groove,
     /// 안쪽은 평평하고 바깥은 둥근 모양
     Half,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum FeetForm {
+    /// 둘레를 따라 두른 굽
+    Ring {
+        width_mm: f64,
+        notches: Option<Notches>,
+    },
+    Legs {
+        shape: LegShape,
+        count: u32,
+        /// 기물에 붙는 쪽의 굵기. 판이면 폭이다.
+        width_mm: f64,
+        /// 땅에 닿는 쪽의 굵기나 폭. 공에는 쓰지 않는다.
+        tip_mm: f64,
+        /// 판의 두께
+        thickness_mm: f64,
+    },
+}
+
+/// 굽의 땅 쪽을 따낸 자리. 둘레에 고르게 놓인다.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Notches {
+    pub count: u32,
+    pub width_mm: f64,
+    pub height_mm: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LegShape {
+    /// 둥근 기둥
+    Round,
+    /// 둘레를 따라 놓인 납작한 판
+    Slab,
+    /// 눌러 붙인 공
+    Ball,
 }
 
 /// 위에서 본 판 기물의 둘레. `corner_mm`은 모서리를 둥글리는 반지름이다.
@@ -520,6 +583,36 @@ impl Transform {
     }
 }
 
+impl Plan {
+    /// `(점, 모서리 둥글기, 치수)`
+    #[allow(clippy::type_complexity)]
+    fn measures(&self) -> Result<(&[[f64; 2]], f64, Vec<f64>), Invalid> {
+        Ok(match self {
+            Self::Polygon {
+                sides,
+                diameter_mm,
+                corner_mm,
+            } => {
+                ensure(
+                    (3..=MAX_SIDES).contains(sides),
+                    "면 수는 3에서 24 사이여야 합니다",
+                )?;
+                (&[], *corner_mm, vec![*diameter_mm])
+            }
+            Self::Rectangle {
+                width_mm,
+                depth_mm,
+                corner_mm,
+            } => (&[], *corner_mm, vec![*width_mm, *depth_mm]),
+            Self::Ellipse { width_mm, depth_mm } => (&[], 0.0, vec![*width_mm, *depth_mm]),
+            Self::Drawn { outline, corner_mm } => {
+                ensure(outline.len() >= 3, "윤곽 점이 3개 이상 필요합니다")?;
+                (outline, *corner_mm, Vec::new())
+            }
+        })
+    }
+}
+
 impl Generator {
     /// 이 형상과 안에 든 형상이 쓰는 조각 메시를 모두 모은다.
     pub fn sculpts(&self) -> Vec<&SculptMesh> {
@@ -597,29 +690,7 @@ impl Generator {
                     (-MAX_LEAN_DEG..=MAX_LEAN_DEG).contains(lean_deg),
                     "벽 기울기는 -60도에서 60도 사이여야 합니다",
                 )?;
-                let (points, corner, mut sizes): (&[[f64; 2]], _, _) = match plan {
-                    Plan::Polygon {
-                        sides,
-                        diameter_mm,
-                        corner_mm,
-                    } => {
-                        ensure(
-                            (3..=MAX_SIDES).contains(sides),
-                            "면 수는 3에서 24 사이여야 합니다",
-                        )?;
-                        (&[], *corner_mm, vec![*diameter_mm])
-                    }
-                    Plan::Rectangle {
-                        width_mm,
-                        depth_mm,
-                        corner_mm,
-                    } => (&[], *corner_mm, vec![*width_mm, *depth_mm]),
-                    Plan::Ellipse { width_mm, depth_mm } => (&[], 0.0, vec![*width_mm, *depth_mm]),
-                    Plan::Drawn { outline, corner_mm } => {
-                        ensure(outline.len() >= 3, "윤곽 점이 3개 이상 필요합니다")?;
-                        (outline, *corner_mm, Vec::new())
-                    }
-                };
+                let (points, corner, mut sizes) = plan.measures()?;
                 let mut rounds = vec![corner, *lip_mm, *fillet_mm, *edge_mm];
                 sizes.extend([*height_mm, *wall_mm, *floor_mm]);
                 if let Some(dividers) = dividers {
@@ -729,6 +800,60 @@ impl Generator {
                 let mut sizes = vec![w, d, *overhang_mm, *thickness_mm, *flange_mm];
                 sizes.extend(*knob_mm);
                 (&[], sizes)
+            }
+            Self::Feet {
+                plan,
+                form,
+                height_mm,
+                inset_mm,
+                lean_deg,
+                flare_mm,
+                turn_deg,
+            } => {
+                ensure(
+                    (-MAX_LEAN_DEG..=MAX_LEAN_DEG).contains(lean_deg),
+                    "굽과 다리의 기울기는 -60도에서 60도 사이여야 합니다",
+                )?;
+                ensure(
+                    inset_mm.abs() <= MAX_DIMENSION_MM && turn_deg.abs() <= 360.0,
+                    "굽과 다리의 자리가 올바르지 않습니다",
+                )?;
+                let (points, corner, mut sizes) = plan
+                    .as_ref()
+                    .map_or(Ok((&[][..], 0.0, Vec::new())), Plan::measures)?;
+                ensure(
+                    [corner, *flare_mm]
+                        .iter()
+                        .all(|r| (0.0..=MAX_DIMENSION_MM).contains(r)),
+                    "둥글기는 0 이상이어야 합니다",
+                )?;
+                sizes.push(*height_mm);
+                match *form {
+                    FeetForm::Ring { width_mm, notches } => {
+                        sizes.push(width_mm);
+                        if let Some(n) = notches {
+                            ensure(
+                                (1..=MAX_FEET).contains(&n.count),
+                                "따낼 자리는 1곳에서 24곳 사이여야 합니다",
+                            )?;
+                            sizes.extend([n.width_mm, n.height_mm]);
+                        }
+                    }
+                    FeetForm::Legs {
+                        count,
+                        width_mm,
+                        tip_mm,
+                        thickness_mm,
+                        ..
+                    } => {
+                        ensure(
+                            (2..=MAX_FEET).contains(&count),
+                            "다리는 2개에서 24개 사이여야 합니다",
+                        )?;
+                        sizes.extend([width_mm, tip_mm, thickness_mm]);
+                    }
+                }
+                (points, sizes)
             }
             // 메시는 만들 때 검사를 마쳤다.
             Self::Sculpted { source, .. } => {

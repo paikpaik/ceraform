@@ -23,6 +23,8 @@ pub enum Area {
 const RAYS: usize = 24;
 /// 고르지 않은 입구를 스치거나 틈으로 빠져나가도 되는 광선 수
 const STRAY: usize = 3;
+/// 굽의 따낸 자리로 빠져나가도 되는 광선 수. 굽 바깥에서는 절반이 빠져나간다.
+const NOTCHED: usize = 9;
 const LIFT_MM: f64 = 0.1;
 const CONTACT_MM: f64 = 0.25;
 
@@ -33,6 +35,9 @@ pub fn areas(mesh: &TriangleMesh, body: &TriangleMesh) -> Vec<Area> {
     let Some((lo, _)) = mesh.bounds() else {
         return Vec::new();
     };
+    let floor = body.bounds().map_or(lo[1], |(lo, _)| lo[1]);
+    // 굽이나 다리로 바닥이 땅에서 떠 있는지
+    let raised = floor > lo[1] + CONTACT_MM;
     let around: Vec<V> = (0..RAYS)
         .map(|i| {
             let (s, c) = (TAU * (i as f64 + 0.37) / RAYS as f64).sin_cos();
@@ -70,9 +75,24 @@ pub fn areas(mesh: &TriangleMesh, body: &TriangleMesh) -> Vec<Area> {
             } else {
                 Area::Under
             }
-        } else if surrounded(&whole, from, 0) {
-            // 물대 속
-            Area::Inside
+        } else if raised && n[1] < -0.7 && from[1] < floor + CONTACT_MM && from[1] > floor - 1.0 {
+            // 다리 사이로 보이는 바닥
+            Area::Under
+        } else if surrounded(
+            &whole,
+            from,
+            if raised && from[1] < floor {
+                NOTCHED
+            } else {
+                0
+            },
+        ) {
+            // 물대 속이거나 붙인 굽의 안쪽
+            if hits(&whole, from, [0.0, -1.0, 0.0]) {
+                Area::Inside
+            } else {
+                Area::Under
+            }
         } else {
             Area::Outside
         }

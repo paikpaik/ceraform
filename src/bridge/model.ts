@@ -15,6 +15,7 @@ export type Generator =
   | Tray
   /** 지름은 바깥에서 잰 값. strainerMm은 거름망 구멍 지름이며 없으면 통째로 뚫는다. */
   | { type: "spout"; path: Point[]; baseMm: number; tipMm: number; wallMm: number; strainerMm: number | null }
+  | Feet
   | {
       type: "lid";
       opening: Opening;
@@ -38,6 +39,33 @@ export interface Handle {
   section: "oval" | "strap" | "groove" | "half";
   flareMm: number;
 }
+
+/** 기물 밑에 붙이는 굽이나 다리. 붙어 있는 동안에는 기물의 바닥을 따라가고, 떼어 내면 plan에 바닥 둘레가 남는다. */
+export interface Feet {
+  type: "feet";
+  plan?: Plan;
+  form: FeetForm;
+  heightMm: number;
+  /** 바닥 둘레에서 안으로 들인 거리. 음수면 밖으로 내민다. */
+  insetMm: number;
+  /** 아래로 갈수록 바깥으로 벌어지는 각도. */
+  leanDeg: number;
+  flareMm: number;
+  turnDeg: number;
+}
+
+export type FeetForm =
+  /** 둘레를 따라 두른 굽. notches는 땅 쪽을 따낸 자리다. */
+  | { type: "ring"; widthMm: number; notches: { count: number; widthMm: number; heightMm: number } | null }
+  /** widthMm은 기물 쪽, tipMm은 땅 쪽의 굵기나 폭. thicknessMm은 판에만 쓴다. */
+  | {
+      type: "legs";
+      shape: "round" | "slab" | "ball";
+      count: number;
+      widthMm: number;
+      tipMm: number;
+      thicknessMm: number;
+    };
 
 /** 위에서 본 판 기물의 입구 둘레. */
 export type Plan =
@@ -154,7 +182,7 @@ export type Opening =
 export type BooleanOperation = "union" | "difference";
 
 /** 합친 객체 안에 보존된 원본. 배치는 합친 객체 기준이다. */
-export type Part = Omit<SceneObject, "id" | "coats" | "firing" | "mold">;
+export type Part = Omit<SceneObject, "id" | "coats" | "firing" | "mold" | "textures">;
 
 export interface Transform {
   position: Vec3;
@@ -398,6 +426,8 @@ export type Edit =
   | { type: "duplicateObject"; id: string }
   | { type: "deleteObject"; id: string }
   | { type: "joinObjects"; ids: string[]; operation: BooleanOperation }
+  /** 굽이나 다리면 그 높이만큼 객체를 들어 올린다. */
+  | { type: "addPart"; id: string; part: Part }
   | { type: "separateObject"; id: string }
   | { type: "prepareSculpt"; id: string; detailMm: number }
   /** 자리는 객체 자신의 축 기준이다. */
@@ -430,6 +460,8 @@ export interface Inspection {
   coils: { diameterMm: number; lengthsMm: number[] } | null;
   /** 사방이 막힌 빈 공간의 수. */
   trappedVoids: number;
+  /** 이만큼 기울면 넘어진다. 붙인 굽과 다리가 없으면 null. */
+  tipsAtDeg: number | null;
 }
 
 export type SculptTool = "pinch" | "push" | "pull" | "build" | "paddle" | "smooth";
