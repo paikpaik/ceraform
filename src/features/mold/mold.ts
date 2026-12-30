@@ -56,6 +56,7 @@ export function moldScene(object: SceneObject, mold: Mold, report: MoldReport, c
     id: Object.values(shape).join("/"),
     transform,
     coats: [],
+    textures: [],
     piece: { mold, clay, shape },
   });
   if (view === "form") {
@@ -84,6 +85,7 @@ export function moldScene(object: SceneObject, mold: Mold, report: MoldReport, c
       generator: bodyOf(object.generator),
       transform: at(0, hasBase ? floorMm : 0),
       coats: [],
+      textures: [],
       scale: formingScale(clay),
     });
   }

@@ -8,12 +8,13 @@ mod mold;
 mod photo;
 mod pierce;
 mod sculpt;
+mod surface;
 mod wheel;
 
 pub use document::{Document, DocumentView, Edit};
 pub use model::{
-    build_glazed, build_mesh, export_mesh, inspect, tray_view, unfold, Basis, CoilPlan, Inspection,
-    SeamChoice, Size, TrayCell, TrayView,
+    build_mesh, export_mesh, inspect, tray_view, unfold, Basis, CoilPlan, Inspection, SeamChoice,
+    Size, TrayCell, TrayView,
 };
 
 pub use mold::{
@@ -25,6 +26,7 @@ pub use wheel::{
 };
 
 pub use sculpt::{check_shape, sculptor, ShapeCheck};
+pub use surface::{build_glazed, build_surface, check_object, inspect_object};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum AppError {

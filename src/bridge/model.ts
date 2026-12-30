@@ -172,7 +172,39 @@ export interface SceneObject {
   firing: Firing | null;
   /** 이 기물을 떠내는 석고 몰드. */
   mold: Mold | null;
+  /** 몸통 표면에 차례로 새기는 문양. */
+  textures: Texture[];
 }
+
+/** 표면에 찍거나 긋거나 눌러 남기는 문양. */
+export interface Texture {
+  pattern: Pattern;
+  depthMm: number;
+  side: "outside" | "inside";
+  /** 옆면을 따라 두르거나 위에서 덮는다. */
+  lay: "around" | "over";
+  /** 두를 때 아래에서 띄우는 거리. 둥근 기물의 안쪽은 바닥 가운데에서 잰다. */
+  lowMm: number;
+  /** 두를 때는 입구, 덮을 때는 가장자리에서 띄우는 거리. */
+  highMm: number;
+}
+
+export type Pattern =
+  | {
+      type: "stamp";
+      motif: Motif;
+      sizeMm: number;
+      columns: number;
+      rows: number;
+      stagger: boolean;
+      turnDeg: number;
+      raised: boolean;
+    }
+  | { type: "comb"; angleDeg: number; spacingMm: number; waveMm: number; wavelengthMm: number; loose: number }
+  | { type: "cloth"; angleDeg: number; spacingMm: number; loose: number };
+
+/** `pixels`는 96×96칸의 눌리는 정도를 두 자리 16진수로 이어 쓴 것. */
+export type Motif = { type: "dot" | "ring" | "square" | "flower" | "leaf" } | { type: "image"; pixels: string };
 
 /** 석고 몰드의 설정. 치수는 수축을 적용하지 않은 실제 크기다. */
 export interface Mold {

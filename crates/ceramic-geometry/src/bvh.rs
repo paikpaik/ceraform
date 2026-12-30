@@ -150,6 +150,35 @@ impl Bvh {
         }
         best
     }
+
+    /// 변 `[a, b]`가 뚫고 지나가는 삼각형. 두 끝점 가운데 하나라도 함께 쓰는 삼각형은 보지 않는다.
+    pub fn pierced(&self, positions: &[V], indices: &[[u32; 3]], [a, b]: [u32; 2]) -> Option<u32> {
+        let (p, q) = (positions[a as usize], positions[b as usize]);
+        let lo = [0, 1, 2].map(|k| p[k].min(q[k]));
+        let hi = [0, 1, 2].map(|k| p[k].max(q[k]));
+        let mut stack = vec![0];
+        while let Some(i) = stack.pop() {
+            let node: &Node = self.nodes.get(i)?;
+            if (0..3).any(|k| node.lo[k] > hi[k] || node.hi[k] < lo[k]) {
+                continue;
+            }
+            if node.count == 0 {
+                stack.extend([i + 1, node.start as usize]);
+                continue;
+            }
+            for &t in &self.order[node.start as usize..(node.start + node.count) as usize] {
+                let corners = indices[t as usize];
+                if corners.contains(&a) || corners.contains(&b) {
+                    continue;
+                }
+                let triangle = corners.map(|v| positions[v as usize]);
+                if hit(triangle, p, sub(q, p)).is_some_and(|t| t < 1.0) {
+                    return Some(t);
+                }
+            }
+        }
+        None
+    }
 }
 
 fn hit([a, b, c]: [V; 3], origin: V, direction: V) -> Option<f64> {

@@ -1,6 +1,6 @@
 import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
 import { generateMesh, moldMesh } from "../../bridge/commands";
-import type { Brush, Generator } from "../../bridge/model";
+import type { Brush, Generator, Texture } from "../../bridge/model";
 import type { Kiln } from "../glaze/glazes";
 import { IconButton } from "../../components/IconButton";
 import type { Measured } from "./measure";
@@ -8,7 +8,7 @@ import { MeasurePanel } from "./MeasurePanel";
 import { createScene, type GizmoMode, type Shown, type PierceTarget, type SceneEvents, type ViewAngle, type ViewportScene } from "./scene";
 
 /** 유약은 어느 면이 안쪽인지도 알아야 그릴 수 있다. */
-const jobOf = ({ generator, coats, piece }: Shown) => JSON.stringify([generator, coats.length > 0, piece]);
+const jobOf = ({ generator, textures, coats, piece }: Shown) => JSON.stringify([generator, textures, coats.length > 0, piece]);
 
 /** 한 객체의 형상 계산. 형상은 JSON으로 비교한다. */
 interface ShapeJob {
@@ -133,10 +133,10 @@ export function Viewport(props: ViewportProps) {
       while (jobs.get(id) === job && job.done !== job.wanted) {
         const wanted = job.wanted;
         try {
-          const [generator, glazed, piece] = JSON.parse(wanted) as [Generator, boolean, Shown["piece"] | null];
+          const [generator, textures, glazed, piece] = JSON.parse(wanted) as [Generator, Texture[], boolean, Shown["piece"] | null];
           const mesh = piece
             ? await moldMesh(generator, piece.mold, piece.clay, piece.shape)
-            : await generateMesh(generator, glazed);
+            : await generateMesh(generator, textures, glazed);
           if (jobs.get(id) !== job) return;
           scene.current?.setGeometry(id, mesh);
           onShapeError(null);

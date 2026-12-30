@@ -2,11 +2,13 @@ use crate::dialogs;
 use crate::state::AppState;
 use crate::transfer::encode_mesh;
 use ceramic_application::{
-    build_glazed, build_mesh, export_mesh, inspect, unfold, wheel_drawings, Basis, Document,
+    build_glazed, build_surface, export_mesh, unfold, wheel_drawings, Basis, Document,
     DocumentView, Edit, Inspection, MoldOutput, MoldReport, MoldShape, SeamChoice, ShapeCheck,
     TrayView, WheelMeasure, WheelSection,
 };
-use ceramic_domain::{Clay, Firing, Generator, Glaze, Invalid, Material, Mold, SceneObject};
+use ceramic_domain::{
+    Clay, Firing, Generator, Glaze, Invalid, Material, Mold, SceneObject, Texture,
+};
 use ceramic_geometry::{Drawing, Outline, Piece, TriangleMesh};
 use ceramic_io::{Paper, TemplateInfo};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -137,14 +139,18 @@ pub fn redo(state: State<AppState>, expected_revision: u64) -> Result<DocumentVi
 /// 문서를 바꾸지 않고 파라미터만으로 메시를 만든다. 편집 중 미리보기에도 쓴다.
 /// 형식은 `transfer::encode_mesh` 참고. `areas`면 끝에 삼각형마다 `Area`를 1바이트씩 붙인다.
 #[tauri::command(async)]
-pub fn generate_mesh(generator: Generator, areas: bool) -> Result<Response> {
+pub fn generate_mesh(
+    generator: Generator,
+    textures: Vec<Texture>,
+    areas: bool,
+) -> Result<Response> {
     let bytes = if areas {
-        let (mesh, areas) = build_glazed(&generator).map_err(text)?;
+        let (mesh, areas) = build_glazed(&generator, &textures).map_err(text)?;
         let mut bytes = encode_mesh(&mesh);
         bytes.extend(areas.into_iter().map(|area| area as u8));
         bytes
     } else {
-        encode_mesh(&build_mesh(&generator).map_err(text)?)
+        encode_mesh(&build_surface(&generator, &textures).map_err(text)?)
     };
     Ok(Response::new(bytes))
 }
@@ -175,24 +181,19 @@ pub fn keep_wheel_sizes(before: Generator, after: Generator) -> Result<Generator
 
 #[tauri::command(async)]
 pub fn inspect_object(state: State<AppState>, id: String) -> Result<Inspection> {
-    let (generator, clay) = {
+    let (object, clay) = {
         let document = state.document();
-        let object = document.object(&id).map_err(text)?;
-        (object.generator.clone(), document.project().clay.clone())
+        let object = document.object(&id).map_err(text)?.clone();
+        (object, document.project().clay.clone())
     };
-    inspect(&generator, &clay).map_err(text)
+    ceramic_application::inspect_object(&object, &clay).map_err(text)
 }
 
 /// 벽 두께와 자기교차 점검. 큰 메시는 1초 넘게 걸릴 수 있다.
 #[tauri::command(async)]
 pub fn check_shape(state: State<AppState>, id: String) -> Result<ShapeCheck> {
-    let generator = state
-        .document()
-        .object(&id)
-        .map_err(text)?
-        .generator
-        .clone();
-    ceramic_application::check_shape(&generator).map_err(text)
+    let object = state.document().object(&id).map_err(text)?.clone();
+    ceramic_application::check_object(&object).map_err(text)
 }
 
 #[derive(Clone, Copy, Deserialize)]

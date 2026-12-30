@@ -31,6 +31,7 @@ import { ProfileEditor } from "../features/profile/ProfileEditor";
 import { WheelEditor } from "../features/profile/WheelEditor";
 import { DEFAULT_BRUSH, SculptPanel, SculptStart } from "../features/sculpt/SculptPanel";
 import { ShapeCheck } from "../features/sculpt/ShapeCheck";
+import { TexturePanel } from "../features/texture/TexturePanel";
 import { TrayEditor } from "../features/tray/TrayEditor";
 import { Viewport, type ViewportHandle } from "../features/viewport/Viewport";
 import { Leftovers } from "./Leftovers";
@@ -57,7 +58,7 @@ export function App() {
   const [sculptOn, setSculptOn] = useState(false);
   const [drill, setDrill] = useState<Drill>(DEFAULT_DRILL);
   const [drillOn, setDrillOn] = useState(false);
-  const [preview, setPreview] = useState<({ id: string } & Partial<Pick<SceneObject, "generator" | "coats" | "mold">>) | null>(null);
+  const [preview, setPreview] = useState<({ id: string } & Partial<Pick<SceneObject, "generator" | "coats" | "mold" | "textures">>) | null>(null);
   const [bedMm, setBedMm] = useState(rememberedBed);
   const [moldView, setMoldView] = useState<{ id: string; view: MoldView } | null>(null);
   const [colorPreview, setColorPreview] = useState<string | null>(null);
@@ -76,7 +77,10 @@ export function App() {
   const photoInput = useRef<HTMLInputElement>(null);
   const viewport = useRef<ViewportHandle>(null);
 
-  const objects = doc?.project.objects ?? NO_OBJECTS;
+  // 보냈지만 아직 답을 받지 못한 객체. 다음 편집이 옛 값 위에 쌓여 앞선 편집을 지우지 않게, 문서보다 앞세운다.
+  const [sent, setSent] = useState<Record<string, SceneObject>>({});
+  const saved = doc?.project.objects ?? NO_OBJECTS;
+  const objects = useMemo(() => saved.map((object) => sent[object.id] ?? object), [saved, sent]);
   // 고른 순서를 지킨다. 실행 취소로 사라진 객체는 빠진다.
   const chosen = selectedIds.flatMap((id) => objects.find((object) => object.id === id) ?? []);
   const selected = chosen.length === 1 ? chosen[0] : null;
@@ -101,10 +105,11 @@ export function App() {
   const moldResult = useMold(molded?.id ?? null, molded?.generator ?? null, molded?.mold ?? null, clayNow, bedMm);
   const moldNow = moldResult.report;
   const viewing = moldNow && molded?.mold && moldView?.id === molded.id ? moldView.view : null;
-  const shown = useMemo(
-    () => (viewing ? moldScene(molded!, molded!.mold!, moldNow!, clayNow!, viewing, bedMm) : drafted),
-    [viewing, molded, moldNow, clayNow, drafted, bedMm],
-  );
+  const shown = useMemo(() => {
+    if (viewing) return moldScene(molded!, molded!.mold!, moldNow!, clayNow!, viewing, bedMm);
+    // 빚는 것은 문양 아래의 흙이다.
+    return drafted.map((o) => (o.id === sculptId && o.textures.length ? { ...o, textures: [] } : o));
+  }, [viewing, molded, moldNow, clayNow, drafted, bedMm, sculptId]);
 
   const act = useCallback(
     async (action: Action) => {
@@ -193,9 +198,15 @@ export function App() {
   );
 
   const replace = async (object: SceneObject) => {
-    await edit({ type: "replaceObject", object });
-    // 거부되면 미리보기를 걷어내 마지막 정상 모델로 돌아간다.
+    setSent((old) => ({ ...old, [object.id]: object }));
     setPreview(null);
+    await edit({ type: "replaceObject", object });
+    // 거부되면 문서에 남은 마지막 정상 모델로 돌아간다.
+    setSent((old) => {
+      if (old[object.id] !== object) return old;
+      const { [object.id]: _, ...rest } = old;
+      return rest;
+    });
   };
   const select = async (request: Promise<string | null | undefined>) => {
     const id = await request;
@@ -508,6 +519,16 @@ export function App() {
                 />
               </Section>
             )}
+            <TexturePanel
+              key={`${selected.id}/문양`}
+              generator={selected.generator}
+              textures={selected.textures}
+              hidden={sculptId !== null}
+              molded={selected.mold !== null}
+              onPreview={(textures) => setPreview(textures && { id: selected.id, textures })}
+              onCommit={(textures) => void replace({ ...selected, textures })}
+              onError={setError}
+            />
             <GlazePanel
               key={selected.id}
               object={selected}

@@ -3,6 +3,8 @@ import type { Coat, DocumentView, Edit, Generator, Point, Project, SceneObject, 
 import { DEFAULT_LAYER, type Kiln } from "../glaze/glazes";
 import { firingText } from "../glaze/firing";
 import { coatReport, coatsFrom, firingFrom, firingReport, glazeFrom, glazeReport, layerFrom, type Shelf } from "./coats";
+import { textureReport, texturesFrom } from "./textures";
+import { textureName } from "../texture/texture";
 import { bedFrom, moldFrom, moldSummary, viewFrom } from "./molds";
 import { canMold, moldScene, type MoldView } from "../mold/mold";
 import type { Shown, ViewAngle } from "../viewport/scene";
@@ -147,6 +149,7 @@ const summary = async (object: SceneObject, doc: DocumentView) =>
     ...(object.coats.length && { glaze: object.coats.map((coat) => coatReport(coat, kilnOf(doc, object))) }),
     ...(object.firing && { ownFiring: firingReport(object.firing) }),
     ...(object.mold && { mold: object.mold }),
+    ...(object.textures.length && { textures: object.textures.map(textureReport) }),
   });
 
 /** 크게 바뀌는 치수를 하나씩 맞추면 옆선이 불룩해지므로, 먼저 전체를 비율대로 늘이거나 줄인다. */
@@ -501,6 +504,20 @@ const TOOLS: Record<string, Tool> = {
     return {
       report: tidy({ name: object.name, firing: firing ? firingReport(firing) : "프로젝트의 소성을 따릅니다" }),
       notice: firing ? `${object.name}만 ${firingText(firing)}` : `${object.name}을(를) 프로젝트 소성으로`,
+    };
+  },
+
+  async set_texture(args, studio) {
+    const { textures } = args;
+    if (!Array.isArray(textures)) throw new Error("textures에 새길 문양을 순서대로 주세요. 모두 없애려면 []");
+    const { object, next } = await change(studio, async (doc) => {
+      const object = findObject(doc, textArg(args, "object"), studio.selectedIds);
+      const next = texturesFrom(textures, object.generator, object.textures);
+      return { object, next, edit: { type: "replaceObject", object: { ...object, textures: next } } };
+    });
+    return {
+      report: tidy({ name: object.name, textures: next.map(textureReport) }),
+      notice: next.length ? `${object.name}에 ${next.map(textureName).join(", ")} 새기기` : `${object.name}의 문양 없애기`,
     };
   },
 

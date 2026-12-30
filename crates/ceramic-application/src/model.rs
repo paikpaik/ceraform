@@ -1,6 +1,7 @@
-use crate::join::{join_mesh, placed};
+use crate::join::join_mesh;
 use crate::lid::body;
 use crate::sculpt::triangles;
+use crate::surface::build_surface;
 use crate::wheel::{section_of, thrown_of};
 use crate::AppError;
 use ceramic_domain::{
@@ -247,18 +248,6 @@ pub fn tray_view(generator: &Generator) -> Result<TrayView, AppError> {
     })
 }
 
-/// `build_mesh`와, 유약을 입힐 때 쓰는 삼각형마다의 구분.
-pub fn build_glazed(generator: &Generator) -> Result<(TriangleMesh, Vec<geo::Area>), AppError> {
-    let mesh = build_mesh(generator)?;
-    let (pot, placement) = body(generator);
-    let areas = if std::ptr::eq(pot, generator) {
-        geo::areas(&mesh, &mesh)
-    } else {
-        geo::areas(&mesh, &placed(build_mesh(pot)?, &placement))
-    };
-    Ok((mesh, areas))
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Basis {
@@ -314,15 +303,19 @@ pub struct CoilPlan {
     pub lengths_mm: Vec<f64>,
 }
 
+pub(crate) fn size_of(mesh: &TriangleMesh, scale: f64) -> Size {
+    let (lo, hi) = mesh.bounds().expect("검증된 메시는 비어 있지 않다");
+    Size {
+        width: (hi[0] - lo[0]) * scale,
+        height: (hi[1] - lo[1]) * scale,
+        depth: (hi[2] - lo[2]) * scale,
+    }
+}
+
 pub fn inspect(generator: &Generator, clay: &Clay) -> Result<Inspection, AppError> {
     let mesh = build_mesh(generator)?;
     let (lo, hi) = mesh.bounds().expect("검증된 메시는 비어 있지 않다");
     let k = clay.forming_scale();
-    let size = |scale: f64| Size {
-        width: (hi[0] - lo[0]) * scale,
-        height: (hi[1] - lo[1]) * scale,
-        depth: (hi[2] - lo[2]) * scale,
-    };
     let finished_volume_cm3 = mesh.volume() / 1000.0;
     let forming_volume_cm3 = finished_volume_cm3 * k.powi(3);
     let trapped_voids = mesh.shell_volumes().iter().filter(|&&v| v < 0.0).count();
@@ -358,8 +351,8 @@ pub fn inspect(generator: &Generator, clay: &Clay) -> Result<Inspection, AppErro
     };
     let clay_volume_cm3 = clay_volume(generator, &mesh)? / 1000.0 * k.powi(3);
     Ok(Inspection {
-        finished: size(1.0),
-        forming: size(k),
+        finished: size_of(&mesh, 1.0),
+        forming: size_of(&mesh, k),
         finished_volume_cm3,
         forming_volume_cm3,
         clay_volume_cm3,
@@ -598,7 +591,7 @@ pub fn export_mesh(
     basis: Basis,
     clay: &Clay,
 ) -> Result<TriangleMesh, AppError> {
-    let mut mesh = build_mesh(&object.generator)?;
+    let mut mesh = build_surface(&object.generator, &object.textures)?;
     let scale = basis.scale(clay);
     for p in &mut mesh.positions {
         let [x, y, z] = object.transform.apply(*p).map(|v| v * scale);

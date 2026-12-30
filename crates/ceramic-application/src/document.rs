@@ -1,7 +1,7 @@
 use crate::lid::fit_lid;
 use crate::pierce::{pierce, Spot};
 use crate::sculpt::{check, new_id, to_sculpted};
-use crate::{build_mesh, AppError};
+use crate::{build_surface, AppError};
 use ceramic_domain::{
     validate_name, BooleanOperation, Clay, DimensionBasis, Firing, Generator, Invalid, Part,
     Project, SceneObject, SculptMesh, Transform, Units, SCHEMA_VERSION,
@@ -286,6 +286,7 @@ fn edit_project(project: &mut Project, edit: Edit) -> Result<Option<String>, App
                 coats: Vec::new(),
                 firing: None,
                 mold: None,
+                textures: Vec::new(),
             };
             return insert(project, project.objects.len(), object).map(Some);
         }
@@ -322,8 +323,13 @@ fn edit_project(project: &mut Project, edit: Edit) -> Result<Option<String>, App
                     generator: part.generator,
                     coats: object.coats.clone(),
                     firing: object.firing.clone(),
-                    // 몰드는 몸통인 첫 파트의 것이다.
+                    // 몰드와 문양은 몸통인 첫 파트의 것이다.
                     mold: object.mold.filter(|_| i == 0),
+                    textures: if i == 0 {
+                        object.textures.clone()
+                    } else {
+                        Vec::new()
+                    },
                 };
                 let id = insert(project, index + i, restored)?;
                 first.get_or_insert(id);
@@ -362,6 +368,7 @@ fn edit_project(project: &mut Project, edit: Edit) -> Result<Option<String>, App
                     coats: Vec::new(),
                     firing: None,
                     mold: None,
+                    textures: Vec::new(),
                 };
                 return insert(project, index + 1, object).map(Some);
             };
@@ -453,6 +460,7 @@ fn join(
         coats: base.coats,
         firing: base.firing,
         mold: base.mold,
+        textures: base.textures,
     };
     insert(project, index, joined)
 }
@@ -487,7 +495,7 @@ fn unique_name(project: &Project, name: &str) -> String {
 
 fn validate_object(object: &SceneObject) -> Result<(), AppError> {
     object.validate()?;
-    build_mesh(&object.generator)?;
+    build_surface(&object.generator, &object.textures)?;
     Ok(())
 }
 

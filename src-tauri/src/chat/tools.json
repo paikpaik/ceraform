@@ -834,6 +834,153 @@
     }
   },
   {
+    "name": "set_texture",
+    "title": "표면 문양 새기기",
+    "description": "기물 몸통에 도장, 빗질, 천 자국을 실제 형상으로 새깁니다. 준 목록이 지금 문양을 모두 대신하므로 남길 문양도 함께 주세요. []이면 모두 없앱니다. 생략한 값은 기물 크기에 맞춘 기본값입니다. 치수를 바꿔도 문양은 따라가고, 손잡이와 구멍 둘레는 매끈하게 남습니다.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "object": {
+          "type": "string",
+          "description": "객체 이름이나 ID. 생략하면 사용자가 고른 객체"
+        },
+        "textures": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "stamp",
+                  "comb",
+                  "cloth"
+                ],
+                "description": "stamp 도장, comb 빗질, cloth 천이나 삼베 자국"
+              },
+              "where": {
+                "type": "string",
+                "enum": [
+                  "outside",
+                  "inside",
+                  "floor",
+                  "top"
+                ],
+                "description": "outside 겉 둘레(판은 옆면), inside 안쪽 벽, floor 안쪽 바닥, top 판이나 뚜껑의 윗면. 생략하면 그 기물의 대표 면"
+              },
+              "depthMm": {
+                "type": "number",
+                "minimum": 0.1,
+                "maximum": 10,
+                "description": "누르거나 돋우는 깊이. 기본은 도장 1, 빗질 0.8, 천 0.5. 벽 두께의 40%보다 깊게는 눌리지 않습니다"
+              },
+              "lowMm": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000,
+                "description": "outside와 inside에서 아래로부터 띄우는 거리. 둥근 기물의 inside는 바닥 가운데에서 표면을 따라 잽니다"
+              },
+              "highMm": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000,
+                "description": "입구(floor와 top은 가장자리)에서 띄우는 거리"
+              },
+              "motif": {
+                "type": "string",
+                "enum": [
+                  "dot",
+                  "ring",
+                  "square",
+                  "flower",
+                  "leaf",
+                  "image"
+                ],
+                "description": "도장 모양. image는 사용자가 이미 넣은 그림 도장을 그대로 둘 때만 씁니다"
+              },
+              "sizeMm": {
+                "type": "number",
+                "minimum": 2,
+                "maximum": 300,
+                "description": "도장 크기"
+              },
+              "columns": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1500,
+                "description": "도장의 한 바퀴 개수. floor와 top에서는 가로 개수"
+              },
+              "rows": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1500,
+                "description": "도장의 줄 수. columns와 곱해 1500까지"
+              },
+              "stagger": {
+                "type": "boolean",
+                "description": "도장을 줄마다 엇갈립니다"
+              },
+              "turnDeg": {
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180,
+                "description": "도장을 돌리는 각도"
+              },
+              "raised": {
+                "type": "boolean",
+                "description": "true면 누르지 않고 돋웁니다"
+              },
+              "spacingMm": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 100,
+                "description": "빗살이나 올 사이의 간격"
+              },
+              "angleDeg": {
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180,
+                "description": "빗질이나 천의 방향. 0은 가로로 두르고 90은 세로입니다"
+              },
+              "waveMm": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100,
+                "description": "빗질 물결의 높낮이. 0이면 곧습니다"
+              },
+              "wavelengthMm": {
+                "type": "number",
+                "minimum": 5,
+                "maximum": 1000,
+                "description": "빗질 물결 하나의 길이"
+              },
+              "loose": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "빗질과 천의 손맛. 0이면 기계처럼 고르고 1이면 많이 흔들립니다"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "textures"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
     "name": "set_mold",
     "title": "석고 몰드 만들기",
     "description": "둥근 기물을 흙물로 떠낼 분할 석고 몰드를 만들거나 고칩니다. 준 값만 바뀌고, 처음이면 나머지는 기본값입니다. 기물이나 점토를 고치면 몰드도 따라 바뀝니다. 파트 크기, 흙물과 석고의 양, 거푸집 조각을 돌려줍니다.",
