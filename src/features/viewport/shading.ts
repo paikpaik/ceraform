@@ -2,13 +2,19 @@ import * as THREE from "three";
 import type { MeshData } from "../../bridge/mesh";
 
 /** 이보다 크게 꺾인 모서리는 또렷하게 남긴다. */
-const CREASE = Math.cos(THREE.MathUtils.degToRad(32));
+const CREASE = 32;
+/** 문양의 비탈은 매끈하게 잇는다. 여덟모로 꺾인 벽은 여전히 또렷하다. */
+const PATTERNED_CREASE = 44;
 
 /**
  * 곡면은 매끈하게, 꺾인 모서리는 또렷하게 보이는 형상.
  * 모서리에서 법선을 나누려고 삼각형마다 정점을 따로 둔다.
  */
-export function creasedGeometry({ positions, indices, areas }: MeshData): THREE.BufferGeometry {
+export function creasedGeometry(
+  { positions, indices, areas }: MeshData,
+  patterned = false,
+): THREE.BufferGeometry {
+  const crease = Math.cos(THREE.MathUtils.degToRad(patterned ? PATTERNED_CREASE : CREASE));
   const corners = indices.length;
   const faces = corners / 3;
   // 넓이에 비례하는 면 법선과 그 단위 벡터
@@ -47,7 +53,7 @@ export function creasedGeometry({ positions, indices, areas }: MeshData): THREE.
     for (let at = count[v]; at < count[v + 1]; at++) {
       const g = around[at];
       const same =
-        unit[3 * f] * unit[3 * g] + unit[3 * f + 1] * unit[3 * g + 1] + unit[3 * f + 2] * unit[3 * g + 2] > CREASE;
+        unit[3 * f] * unit[3 * g] + unit[3 * f + 1] * unit[3 * g + 1] + unit[3 * f + 2] * unit[3 * g + 2] > crease;
       for (let k = 0; k < 3; k++) {
         if (same) normal[3 * i + k] += weighted[3 * g + k];
         outward[3 * i + k] += weighted[3 * g + k];

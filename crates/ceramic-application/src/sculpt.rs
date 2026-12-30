@@ -62,12 +62,15 @@ pub struct ShapeCheck {
 }
 
 pub fn check_shape(generator: &Generator) -> Result<ShapeCheck, AppError> {
-    let mesh = build_mesh(generator)?;
-    let thin = geo::thinnest(&mesh);
+    check_mesh(&build_mesh(generator)?)
+}
+
+pub(crate) fn check_mesh(mesh: &TriangleMesh) -> Result<ShapeCheck, AppError> {
+    let thin = geo::thinnest(mesh);
     let floor = mesh.bounds().map_or(0.0, |(lo, _)| lo[1]);
     Ok(ShapeCheck {
         thinnest_mm: thin.map(|t| t.0),
         thinnest_height_mm: thin.map(|t| t.1[1] - floor),
-        self_intersecting: geo::self_intersects(&mesh)?,
+        self_intersecting: geo::self_intersects(mesh)?,
     })
 }

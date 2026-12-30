@@ -481,6 +481,7 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
         mesh.material.stencilWrite = selectedIds.includes(id);
         mesh.material.paint(object, piece ? { ...kiln, clay: { ...kiln.clay, firedColor: PIECE_COLORS[piece.shape.kind] } } : kiln);
         mesh.userData.sculpted = generator.type === "sculpted";
+        mesh.userData.patterned = object.textures.length > 0;
         mesh.position.fromArray(transform.position);
         mesh.quaternion.fromArray(transform.rotationQuaternion);
         mesh.scale.setScalar(scale);
@@ -498,7 +499,7 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
       measure.forget(mesh);
       const wasVisible = isVisible(bounds());
       mesh.geometry.dispose();
-      mesh.geometry = mesh.userData.sculpted ? sculptGeometry(data) : creasedGeometry(data);
+      mesh.geometry = mesh.userData.sculpted ? sculptGeometry(data) : creasedGeometry(data, mesh.userData.patterned);
       (mesh.children[0] as THREE.Mesh).geometry = mesh.geometry;
       mesh.visible = true;
       mesh.geometry.computeBoundingBox();

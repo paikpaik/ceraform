@@ -25,6 +25,7 @@ import type {
   TemplateFormat,
   TemplateOptions,
   Tray,
+  Texture,
   TrayView,
   Wheel,
   WheelMeasure,
@@ -107,8 +108,8 @@ export const undo = (expectedRevision: number) => invoke<DocumentView>("undo", {
 export const redo = (expectedRevision: number) => invoke<DocumentView>("redo", { expectedRevision });
 
 /** areas면 유약을 입힐 자리의 구분도 함께 받는다. */
-export const generateMesh = async (generator: Generator, areas = false): Promise<MeshData> =>
-  decodeMesh(await invoke<ArrayBuffer>("generate_mesh", { generator, areas }));
+export const generateMesh = async (generator: Generator, textures: Texture[] = [], areas = false): Promise<MeshData> =>
+  decodeMesh(await invoke<ArrayBuffer>("generate_mesh", { generator, textures, areas }));
 export const wheelSection = (generator: Wheel) => invoke<WheelSection>("wheel_section", { generator });
 export const trayView = (generator: Tray) => invoke<TrayView>("tray_view", { generator });
 /** 잰 치수가 value가 되도록 고친 기물. */

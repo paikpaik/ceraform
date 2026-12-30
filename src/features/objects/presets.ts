@@ -21,7 +21,7 @@ export type WheelKind = keyof typeof WHEEL_TEMPLATES;
 const at = (position: Vec3): Transform => ({ position, rotationQuaternion: [0, 0, 0, 1] });
 
 /** 합치거나 조각한 형상이면 기준이 되는 처음 형상. 기준 파트의 배치는 합친 객체와 같다. */
-const foundation = (generator: Generator): Generator => {
+export const foundation = (generator: Generator): Generator => {
   if (generator.type === "boolean") return foundation(generator.parts[0].generator);
   return generator.type === "sculpted" ? foundation(generator.source) : generator;
 };
@@ -112,7 +112,7 @@ function radiusAt(line: Point[], y: number): number {
   return a[0] + ((y - a[1]) / (b[1] - a[1])) * (b[0] - a[0]);
 }
 
-function bodyOf(generator: Generator): Body | null {
+export function bodyOf(generator: Generator): Body | null {
   const shape = foundation(generator);
   switch (shape.type) {
     case "cylinder":
@@ -231,7 +231,7 @@ function spoutFor(target: SceneObject | null): { transform: Transform; generator
 }
 
 /** 객체 자신의 축 기준 X 방향 범위. 회전은 따지지 않는다. */
-function spanX(generator: Generator): [number, number] {
+export function spanX(generator: Generator): [number, number] {
   switch (generator.type) {
     case "box":
       return [-generator.widthMm / 2, generator.widthMm / 2];

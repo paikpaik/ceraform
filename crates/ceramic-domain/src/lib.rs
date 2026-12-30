@@ -4,6 +4,7 @@ mod glaze;
 mod mold;
 mod photo;
 mod sculpt;
+mod texture;
 
 pub use glaze::{
     Atmosphere, Coat, CoatArea, Cooling, Firing, Glaze, Ingredient, Layer, Look, Makeup, Material,
@@ -12,11 +13,12 @@ pub use glaze::{
 pub use mold::{Mold, MoldOutside};
 pub use photo::{Photo, PhotoImage};
 pub use sculpt::SculptMesh;
+pub use texture::{Motif, Pattern, Texture, TextureLay, TextureSide, MAX_TEXTURES, STAMP_PIXELS};
 
 use serde::{Deserialize, Serialize};
 
-/// 2: 조각 메시 추가. 3: 볼, 물대, 뚜껑 추가. 4: 물레 추가. 5: 물레에 사진 추가. 6: 유약과 소성 색 추가. 7: 유약 배합, 소성, 점토 열팽창 추가. 8: 석고 몰드 추가. 앞 버전과 겹치는 부분은 같은 형식이다.
-pub const SCHEMA_VERSION: u32 = 10;
+/// 2: 조각 메시 추가. 3: 볼, 물대, 뚜껑 추가. 4: 물레 추가. 5: 물레에 사진 추가. 6: 유약과 소성 색 추가. 7: 유약 배합, 소성, 점토 열팽창 추가. 8: 석고 몰드 추가. 9: 판 기물 추가. 10: 손잡이 단면 추가. 11: 표면 문양 추가. 앞 버전과 겹치는 부분은 같은 형식이다.
+pub const SCHEMA_VERSION: u32 = 11;
 
 const MAX_LEAN_DEG: f64 = 60.0;
 const MAX_SIDES: u32 = 24;
@@ -105,6 +107,9 @@ pub struct SceneObject {
     /// 이 기물을 떠내는 석고 몰드
     #[serde(default)]
     pub mold: Option<Mold>,
+    /// 몸통 표면에 차례로 새기는 문양
+    #[serde(default)]
+    pub textures: Vec<Texture>,
 }
 
 impl SceneObject {
@@ -114,6 +119,7 @@ impl SceneObject {
         self.transform.validate()?;
         self.firing.as_ref().map_or(Ok(()), Firing::validate)?;
         self.mold.as_ref().map_or(Ok(()), Mold::validate)?;
+        texture::validate_textures(&self.textures)?;
         glaze::validate_coats(&self.coats)
     }
 }

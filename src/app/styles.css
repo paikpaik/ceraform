@@ -191,6 +191,12 @@ input[type="checkbox"]:checked::after { transform: translateX(12px); }
 .glazes button > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .glazes .swatch { width: 28px; height: 28px; }
 .glazes button[aria-pressed="true"] { border-color: transparent; }
+.motifs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; margin-bottom: 8px; }
+.motifs button { min-height: 38px; padding: 0; border-color: transparent; color: var(--ink-soft); }
+.motifs button[aria-pressed="true"] { color: var(--cobalt); }
+.motif { display: block; width: 24px; height: 24px; }
+.kinds { margin: 0 0 10px; }
+.kinds > button { gap: 5px; padding: 0 4px; }
 .subhead { margin: 12px 0 6px; }
 .fine { margin: 10px 0 0; }
 .fine summary { min-height: 28px; line-height: 28px; color: var(--ink-soft); }

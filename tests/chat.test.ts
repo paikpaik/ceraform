@@ -13,6 +13,7 @@ const box = (id: string, heightMm: number, x = 0) =>
     coats: [],
     firing: null,
     mold: null,
+    textures: [],
   }) as unknown as SceneObject;
 const doc = (revision: number, objects: SceneObject[], projectId = "p") =>
   ({ revision, project: { projectId, name: "시험", clay: { name: "백자" }, firing: { name: "환원" }, objects } as unknown as Project }) as DocumentView;
