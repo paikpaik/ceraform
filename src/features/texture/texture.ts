@@ -1,4 +1,5 @@
 import type { Generator, Motif, Pattern, Point, Texture } from "../../bridge/model";
+import { thinnestOf } from "../coil/coil";
 import { bodyOf, foundation, spanX } from "../objects/presets";
 import { planSize } from "../tray/tray";
 
@@ -76,7 +77,7 @@ export function thicknessOf(generator: Generator): number | null {
     case "cylinder":
       return shape.wallMm;
     case "coil":
-      return shape.coilMm;
+      return thinnestOf(shape);
     case "extrusion":
     case "lid":
       return shape.thicknessMm;
@@ -96,6 +97,10 @@ function footprint(generator: Generator): Point {
   }
   if (shape.type === "tray" && shape.plan.type !== "drawn") return planSize(shape.plan);
   const [from, to] = spanX(shape);
+  if (shape.type === "coil" && shape.plan) {
+    const [width, depth] = planSize(shape.plan);
+    return [to - from, to - from + depth - width];
+  }
   return [to - from, to - from];
 }
 
@@ -116,8 +121,9 @@ function fitted(generator: Generator, where: Where) {
   }
   const height = bodyOf(generator)?.height ?? (shape.type === "extrusion" || shape.type === "lid" ? shape.thicknessMm : 60);
   const edge = height < 25 ? 0 : Math.round(clamp(height * 0.12, 3, 12));
-  const round = !["box", "tray", "extrusion"].includes(shape.type);
-  const around = round ? Math.PI * width : 2 * (width + depth);
+  const slab = shape.type === "coil" && shape.plan !== null;
+  const round = !slab && !["box", "tray", "extrusion"].includes(shape.type);
+  const around = round ? Math.PI * width : slab ? (Math.PI * (width + depth)) / 2 : 2 * (width + depth);
   const sizeMm = Math.round(clamp(height * 0.18, 4, 22));
   return {
     // 둥근 기물의 안쪽은 바닥 가운데에서부터 잰다.

@@ -1,6 +1,7 @@
 import { NumberField } from "../../components/NumberField";
 import { Segmented } from "../../components/Segmented";
 import type { Generator, Handle, Opening } from "../../bridge/model";
+import { CoilFields } from "../coil/CoilFields";
 import { FeetFields } from "../feet/FeetFields";
 import { tapered } from "../objects/presets";
 import { TrayFields } from "../tray/TrayFields";
@@ -130,13 +131,7 @@ export function ShapeFields({ generator, onCommit, onPreview }: ShapeFieldsProps
       );
     }
     case "coil":
-      return (
-        <>
-          {field("코일 지름", g.coilMm, (coilMm) => ({ ...g, coilMm }))}
-          {field("바닥 두께", g.baseMm, (baseMm) => ({ ...g, baseMm }))}
-          {toggle("코일 자국 다듬기", g.smoothed, (smoothed) => ({ ...g, smoothed }))}
-        </>
-      );
+      return <CoilFields coil={g} onCommit={onCommit} onPreview={onPreview} />;
     case "box":
     case "cylinder": {
       // 속을 비울 때 안쪽이 남도록 두께를 고른다.

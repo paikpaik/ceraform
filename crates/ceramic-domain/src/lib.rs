@@ -17,13 +17,14 @@ pub use texture::{Motif, Pattern, Texture, TextureLay, TextureSide, MAX_TEXTURES
 
 use serde::{Deserialize, Serialize};
 
-/// 2: 조각 메시 추가. 3: 볼, 물대, 뚜껑 추가. 4: 물레 추가. 5: 물레에 사진 추가. 6: 유약과 소성 색 추가. 7: 유약 배합, 소성, 점토 열팽창 추가. 8: 석고 몰드 추가. 9: 판 기물 추가. 10: 손잡이 단면 추가. 11: 표면 문양 추가. 12: 붙이는 굽과 다리 추가. 앞 버전과 겹치는 부분은 같은 형식이다.
-pub const SCHEMA_VERSION: u32 = 12;
+/// 2: 조각 메시 추가. 3: 볼, 물대, 뚜껑 추가. 4: 물레 추가. 5: 물레에 사진 추가. 6: 유약과 소성 색 추가. 7: 유약 배합, 소성, 점토 열팽창 추가. 8: 석고 몰드 추가. 9: 판 기물 추가. 10: 손잡이 단면 추가. 11: 표면 문양 추가. 12: 붙이는 굽과 다리 추가. 13: 코일의 바닥 모양과 줄마다 굵기 추가. 앞 버전과 겹치는 부분은 같은 형식이다.
+pub const SCHEMA_VERSION: u32 = 13;
 
 const MAX_LEAN_DEG: f64 = 60.0;
 const MAX_SIDES: u32 = 24;
 const MAX_CUTS: usize = 8;
 const MAX_FEET: u32 = 24;
+const MAX_COILS: u32 = 100;
 pub const MAX_DIMENSION_MM: f64 = 10_000.0;
 const MAX_POINTS: usize = 500;
 const MAX_NAME_CHARS: usize = 100;
@@ -192,8 +193,18 @@ pub enum Generator {
     },
     /// 판 바닥 위에 벽 중심선 `[반지름, 높이]`를 따라 코일을 쌓은 기물.
     Coil {
+        /// 첫 줄의 중심이 지나는 둘레. 없으면 둥글다. 있으면 `path`의 반지름은 첫 점에서 안팎으로 옮긴 거리로만 쓰인다.
+        #[serde(default)]
+        plan: Option<Plan>,
         path: Vec<[f64; 2]>,
+        /// 첫 줄의 굵기
         coil_mm: f64,
+        /// 맨 윗줄의 굵기. 사이의 줄은 고르게 바뀐다. 없으면 모두 같다.
+        #[serde(default)]
+        tip_mm: Option<f64>,
+        /// 굵기를 따로 정한 줄
+        #[serde(default)]
+        rows: Vec<CoilRow>,
         base_mm: f64,
         /// 코일 자국을 매끈하게 다듬었는지 여부.
         smoothed: bool,
@@ -339,6 +350,15 @@ pub enum LegShape {
     Slab,
     /// 눌러 붙인 공
     Ball,
+}
+
+/// 굵기를 따로 정한 코일 한 줄. 기물이 낮아져 없어진 줄의 값은 쓰지 않고 남겨 둔다.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoilRow {
+    /// 아래에서부터 1로 센 번호
+    pub row: u32,
+    pub coil_mm: f64,
 }
 
 /// 위에서 본 판 기물의 둘레. `corner_mm`은 모서리를 둥글리는 반지름이다.
@@ -732,11 +752,35 @@ impl Generator {
                 (path, sizes)
             }
             Self::Coil {
+                plan,
                 path,
                 coil_mm,
+                tip_mm,
+                rows,
                 base_mm,
                 ..
-            } => (path, vec![*coil_mm, *base_mm]),
+            } => {
+                let mut sizes = vec![*coil_mm, *base_mm];
+                sizes.extend(*tip_mm);
+                sizes.extend(rows.iter().map(|r| r.coil_mm));
+                let mut numbers: Vec<_> = rows.iter().map(|r| r.row).collect();
+                numbers.sort_unstable();
+                ensure(
+                    numbers.iter().all(|n| (1..=MAX_COILS).contains(n))
+                        && numbers.windows(2).all(|w| w[0] != w[1]),
+                    "굵기를 따로 정할 줄은 1에서 100 사이의 서로 다른 번호여야 합니다",
+                )?;
+                if let Some(plan) = plan {
+                    let (points, corner, plan_sizes) = plan.measures()?;
+                    check_points(points)?;
+                    ensure(
+                        (0.0..=MAX_DIMENSION_MM).contains(&corner),
+                        "둥글기는 0 이상이어야 합니다",
+                    )?;
+                    sizes.extend(plan_sizes);
+                }
+                (path, sizes)
+            }
             Self::Bowl {
                 diameter_mm,
                 height_mm,

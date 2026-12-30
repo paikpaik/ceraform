@@ -74,6 +74,9 @@ fn every_section_joins_every_vessel() {
         },
         // 줄마다 벽이 울퉁불퉁한 코일
         Generator::Coil {
+            plan: None,
+            tip_mm: None,
+            rows: Vec::new(),
             path: vec![[36.0, 0.0], [38.0, 45.0], [36.0, 90.0]],
             coil_mm: 8.0,
             base_mm: 6.0,
@@ -81,6 +84,9 @@ fn every_section_joins_every_vessel() {
         },
         // 허리가 들어간 기물
         Generator::Coil {
+            plan: None,
+            tip_mm: None,
+            rows: Vec::new(),
             path: vec![[46.0, 0.0], [36.0, 45.0], [46.0, 90.0]],
             coil_mm: 8.0,
             base_mm: 6.0,

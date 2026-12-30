@@ -1,5 +1,6 @@
-import type { Generator, Point, SceneObject, Transform, Vec3, Wheel } from "../../bridge/model";
+import type { Generator, Plan, Point, SceneObject, Transform, Vec3, Wheel } from "../../bridge/model";
 import type { IconName } from "../../components/Icon";
+import { firstOf, leftOf } from "../coil/coil";
 import { planSize } from "../tray/tray";
 import { smoothSpans, spanAt } from "../profile/curve";
 
@@ -93,6 +94,7 @@ export function isVessel(generator: Generator): boolean {
 /** 입구에 맞는 뚜껑을 만들 수 있는 형상인지. 판 기물은 원이거나 각진 사각형이어야 한다. */
 export function takesLid(generator: Generator): boolean {
   const shape = foundation(generator);
+  if (shape.type === "coil" && shape.plan) return shape.plan.type === "ellipse" && shape.plan.widthMm === shape.plan.depthMm;
   if (shape.type !== "tray") return isVessel(generator);
   const { plan } = shape;
   return plan.type === "ellipse" ? plan.widthMm === plan.depthMm : plan.type === "rectangle" && plan.cornerMm === 0;
@@ -102,6 +104,8 @@ export function takesLid(generator: Generator): boolean {
 interface Body {
   height: number;
   wallAt(y: number): number;
+  /** 좌우가 다른 바닥에서 -X 쪽 벽이 +X 쪽보다 더 떨어진 거리. */
+  left?: number;
 }
 
 /** 곡선이 높이 y를 지나는 곳의 반지름. */
@@ -143,10 +147,12 @@ export function bodyOf(generator: Generator): Body | null {
       };
     }
     case "coil": {
-      const { path, coilMm } = shape;
+      const { path, coilMm, tipMm } = shape;
+      const first = firstOf(shape) / 2;
       return {
-        height: path[path.length - 1][1] - path[0][1] + coilMm,
-        wallAt: (y) => radiusAt(path, y - coilMm / 2 + path[0][1]),
+        height: path[path.length - 1][1] - path[0][1] + first + (tipMm ?? coilMm) / 2,
+        wallAt: (y) => radiusAt(path, y - first + path[0][1]),
+        left: shape.plan?.type === "drawn" ? leftOf(shape.plan) : 0,
       };
     }
     case "wheel": {
@@ -208,6 +214,7 @@ function spoutFor(target: SceneObject | null): { transform: Transform; generator
   const body = (target && bodyOf(target.generator)) ?? { height: 90, wallAt: () => 0 };
   const root = body.height * 0.4;
   const start = body.wallAt(root);
+  const left = start + (body.left ?? 0);
   // 배가 부른 기물에서는 가장 넓은 곳을 비껴 올라간다.
   const belly = Math.max(...[0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1].map((t) => body.wallAt(body.height * t))) - start;
   const up = body.height - root + 4;
@@ -215,7 +222,7 @@ function spoutFor(target: SceneObject | null): { transform: Transform; generator
   const base = Math.min(36, Math.max(18, body.height * 0.33));
   const [x, y, z] = target?.transform.position ?? [0, 0, 0];
   return {
-    transform: { position: [round(x - start), round(y + root), z], rotationQuaternion: [0, 1, 0, 0] },
+    transform: { position: [round(x - left), round(y + root), z], rotationQuaternion: [0, 1, 0, 0] },
     generator: {
       type: "spout",
       path: [
@@ -232,6 +239,12 @@ function spoutFor(target: SceneObject | null): { transform: Transform; generator
   };
 }
 
+function spanOf(plan: Plan): [number, number] {
+  if (plan.type !== "drawn") return [-planSize(plan)[0] / 2, planSize(plan)[0] / 2];
+  const xs = plan.outline.map((p) => p[0]);
+  return [Math.min(...xs), Math.max(...xs)];
+}
+
 /** 객체 자신의 축 기준 X 방향 범위. 회전은 따지지 않는다. */
 export function spanX(generator: Generator): [number, number] {
   switch (generator.type) {
@@ -240,10 +253,7 @@ export function spanX(generator: Generator): [number, number] {
     case "cylinder":
       return [-generator.diameterMm / 2, generator.diameterMm / 2];
     case "tray": {
-      const { plan } = generator;
-      if (plan.type !== "drawn") return [-planSize(plan)[0] / 2, planSize(plan)[0] / 2];
-      const xs = plan.outline.map((p) => p[0]);
-      return [Math.min(...xs), Math.max(...xs)];
+      return spanOf(generator.plan);
     }
     case "bowl":
       return [-generator.diameterMm / 2, generator.diameterMm / 2];
@@ -253,8 +263,12 @@ export function spanX(generator: Generator): [number, number] {
       return [-half, half];
     }
     case "coil": {
-      const outer = Math.max(...generator.path.map((p) => p[0])) + generator.coilMm / 2;
-      return [-outer, outer];
+      const { path, plan } = generator;
+      const outer = Math.max(...path.map((p) => p[0])) + Math.max(generator.coilMm, generator.tipMm ?? 0) / 2;
+      if (!plan) return [-outer, outer];
+      const grown = outer - path[0][0];
+      const [from, to] = spanOf(plan);
+      return [from - grown, to + grown];
     }
     case "wheel": {
       const outer = Math.max(...generator.outer.map((p) => p[0]));
@@ -323,8 +337,11 @@ const DEFAULTS: Record<BasicKind, Generator> = {
   bowl: { type: "bowl", diameterMm: 120, heightMm: 60, footMm: 45, wallMm: 6 },
   coil: {
     type: "coil",
+    plan: null,
     path: [[38, 0], [50, 35], [46, 75], [32, 100]],
     coilMm: 9,
+    tipMm: null,
+    rows: [],
     baseMm: 7,
     smoothed: false,
   },

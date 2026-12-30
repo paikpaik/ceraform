@@ -5,10 +5,10 @@ import { smoothPath, smoothSpans, spanAt } from "./curve";
 
 interface ProfileEditorProps {
   /**
-   * outline: 위에서 본 닫힌 윤곽(아래가 +Z), path와 spout: 옆에서 본 열린 경로(위가 +Y),
+   * outline과 base: 위에서 본 닫힌 윤곽(아래가 +Z), path와 spout: 옆에서 본 열린 경로(위가 +Y),
    * wall: 회전축에서 잰 [반지름, 높이] 벽 중심선, outer와 inner: 물레 기물의 바깥 선과 안쪽 선
    */
-  kind: "outline" | "path" | "spout" | "wall" | "outer" | "inner";
+  kind: "outline" | "base" | "path" | "spout" | "wall" | "outer" | "inner";
   points: Point[];
   /** 배경에 그릴 기물의 단면. 회전축의 양쪽에 그린다. */
   section?: Point[];
@@ -27,6 +27,7 @@ interface ProfileEditorProps {
 
 const TEXT = {
   outline: { title: "판 윤곽 (위에서 본 모습)", label: "판 윤곽 편집기", axes: ["X", "Z"] },
+  base: { title: "바닥 둘레 (첫 줄의 가운데)", label: "바닥 둘레 편집기", axes: ["X", "Z"] },
   spout: { title: "물대 경로 (왼쪽 끝이 뿌리)", label: "물대 경로 편집기", axes: ["X", "Y"] },
   path: { title: "손잡이 경로 (옆에서 본 모습)", label: "손잡이 경로 편집기", axes: ["X", "Y"] },
   outer: { title: "바깥 선 (굽 깎기 전)", label: "바깥 선 편집기", axes: ["반지름", "높이"] },
@@ -54,22 +55,18 @@ export function ProfileEditor(props: ProfileEditorProps) {
   const [drag, setDrag] = useState<{ index: number; points: Point[] } | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
 
-  const closed = kind === "outline";
+  const closed = kind === "outline" || kind === "base";
   // 화면의 아래쪽이 +이므로 옆모습은 위아래를 뒤집어 그린다.
   const flip = closed ? 1 : -1;
   const toView = ([x, y]: Point): Point => [x, y * flip];
   const shown = (drag?.points ?? points).map(toView);
   // 끌고 있는 동안에는 보기 범위를 고정해 점이 손에서 벗어나지 않게 한다.
-  // 벽은 회전축(x=0)에서 떨어진 거리가 중요하므로 축도 함께 보여 준다.
-  const wheel = kind === "outer" || kind === "inner";
+  // 벽은 축(x=0)에서 떨어진 거리가 중요하므로 축의 양쪽을 함께 보여 준다.
+  const turned = kind === "outer" || kind === "inner" || kind === "wall";
   const around = [...points, ...extent];
-  const reference: Point[] = wheel
-    ? [...around, ...around.map(([x, y]): Point => [-x, y])]
-    : kind === "wall"
-      ? [...points, [0, points[0][1]]]
-      : points;
-  const frame = frameOf(reference.map(toView), wheel ? 0.14 : 0.2, wheel ? 0.1 : 0);
-  const unit = Math.max(frame.width / 520, frame.height / (wheel ? 290 : 180));
+  const reference: Point[] = turned ? [...around, ...around.map(([x, y]): Point => [-x, y])] : points;
+  const frame = frameOf(reference.map(toView), turned ? 0.14 : 0.2, turned ? 0.1 : 0);
+  const unit = Math.max(frame.width / 520, frame.height / (turned ? 290 : 180));
   const minimum = closed ? 3 : 2;
   const active = selected !== null && selected < points.length ? selected : null;
 
@@ -123,7 +120,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
     onCommit(points.map((p, i) => (i !== active ? p : constrain(axis ? [p[0], value] : [value, p[1]], i))));
 
   return (
-    <section className={wheel ? "profile tall" : "profile"}>
+    <section className={turned ? "profile tall" : "profile"}>
       <svg
         ref={svg}
         tabIndex={0}

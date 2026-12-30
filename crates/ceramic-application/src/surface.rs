@@ -150,6 +150,18 @@ pub(crate) fn origin(generator: &Generator) -> (&Generator, Transform) {
 fn canvas(plain: &Generator) -> Result<Canvas, AppError> {
     let slab = |lean: f64, hollow| Ok(Canvas::Slab { lean, hollow });
     match *plain {
+        // 벽을 편 것처럼 둘레를 따라 새긴다. 기울기는 바닥에서 입구까지로 어림한다.
+        Generator::Coil {
+            plan: Some(_),
+            ref path,
+            coil_mm,
+            base_mm,
+            ..
+        } => {
+            let (first, last) = (path[0], path[path.len() - 1]);
+            let lean = (last[0] - first[0]).atan2(last[1] - first[1]).to_degrees();
+            slab(lean, Some([base_mm, coil_mm]))
+        }
         Generator::Wheel { .. }
         | Generator::Bowl { .. }
         | Generator::Coil { .. }

@@ -20,6 +20,9 @@ const BOWL: Generator = Generator::Bowl {
 
 fn coil() -> Generator {
     Generator::Coil {
+        plan: None,
+        tip_mm: None,
+        rows: Vec::new(),
         path: vec![[38.0, 0.0], [50.0, 35.0], [46.0, 75.0], [38.0, 95.0]],
         coil_mm: 9.0,
         base_mm: 7.0,

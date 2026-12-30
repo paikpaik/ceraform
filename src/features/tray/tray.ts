@@ -24,7 +24,7 @@ export function planSize(plan: Plan): [number, number] {
 }
 
 /** 둥글리기 전의 꼭짓점. 타원은 여덟 점으로 어림한다. */
-function cornersOf(plan: Plan): Point[] {
+export function cornersOf(plan: Plan): Point[] {
   switch (plan.type) {
     case "drawn":
       return plan.outline;

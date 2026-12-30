@@ -7,6 +7,7 @@ import { Section } from "../components/Section";
 import { TextField } from "../components/TextField";
 import { ChatDock } from "../features/chat/ChatDock";
 import { useChat } from "../features/chat/useChat";
+import { CoilEditor } from "../features/coil/CoilEditor";
 import { carved, feetFor, feetName, grounded, takesFeet } from "../features/feet/feet";
 import { FiringPanel } from "../features/glaze/FiringPanel";
 import { GlazePanel } from "../features/glaze/GlazePanel";
@@ -45,7 +46,7 @@ export type Action = "new" | "open" | "save" | "saveAs" | "undo" | "redo";
 
 const NO_OBJECTS: SceneObject[] = [];
 
-const PATH_KINDS = { sweep: "path", spout: "spout", coil: "wall" } as const;
+const PATH_KINDS = { sweep: "path", spout: "spout" } as const;
 
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && target.closest("input, select, textarea") !== null;
@@ -340,7 +341,7 @@ export function App() {
   const profile =
     generator?.type === "extrusion"
       ? { kind: "outline" as const, points: generator.outline, with: (outline: Point[]) => ({ ...generator, outline }) }
-      : generator?.type === "sweep" || generator?.type === "spout" || generator?.type === "coil"
+      : generator?.type === "sweep" || generator?.type === "spout"
         ? { kind: PATH_KINDS[generator.type], points: generator.path, with: (path: Point[]) => ({ ...generator, path }) }
         : null;
   const previewShape = (next: Generator | null) => {
@@ -419,6 +420,15 @@ export function App() {
             key={`${selected.id}/${partPath}`}
             tray={generator}
             shown={previewed?.type === "tray" ? previewed : generator}
+            onPreview={previewShape}
+            onCommit={(next) => commit({ generator: next })}
+          />
+        )}
+        {!viewing && selected && generator?.type === "coil" && (
+          <CoilEditor
+            key={`${selected.id}/${partPath}`}
+            coil={generator}
+            shown={previewed?.type === "coil" ? previewed : generator}
             onPreview={previewShape}
             onCommit={(next) => commit({ generator: next })}
           />

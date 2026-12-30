@@ -121,6 +121,8 @@ const NAMES: Record<string, string> = {
   baseMm: "바닥 두께",
   footMm: "바닥 지름",
   coilMm: "코일 굵기",
+  tipMm: "끝 굵기",
+  rows: "줄마다 굵기",
   cornerMm: "안쪽 바닥 둥글기",
   plan: "바닥 모양",
   lipMm: "입구 둥글기",

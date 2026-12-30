@@ -9,7 +9,7 @@ export type Generator =
   | { type: "box"; widthMm: number; depthMm: number; heightMm: number; wallMm: number | null }
   | { type: "cylinder"; diameterMm: number; heightMm: number; wallMm: number | null }
   | Handle
-  | { type: "coil"; path: Point[]; coilMm: number; baseMm: number; smoothed: boolean }
+  | Coil
   | { type: "bowl"; diameterMm: number; heightMm: number; footMm: number; wallMm: number }
   | Wheel
   | Tray
@@ -38,6 +38,28 @@ export interface Handle {
   end: { widthMm: number; thicknessMm: number } | null;
   section: "oval" | "strap" | "groove" | "half";
   flareMm: number;
+}
+
+/** 코일을 쌓은 기물. path는 벽 중심선 [반지름, 높이]다. */
+export interface Coil {
+  type: "coil";
+  /** 첫 줄의 중심이 지나는 둘레. 없으면 둥글고, 있으면 path의 첫 점은 가운데에서 +X 쪽 벽까지의 거리다. */
+  plan: Plan | null;
+  path: Point[];
+  /** 첫 줄의 굵기. */
+  coilMm: number;
+  /** 맨 윗줄의 굵기. 사이는 고르게 바뀐다. null이면 모두 같다. */
+  tipMm: number | null;
+  /** 굵기를 따로 정한 줄. 번호는 아래에서부터 1로 센다. */
+  rows: { row: number; coilMm: number }[];
+  baseMm: number;
+  smoothed: boolean;
+}
+
+/** 옆에서 본 코일 한 줄. center는 path와 같은 좌표다. */
+export interface CoilRowView {
+  center: Point;
+  diameterMm: number;
 }
 
 /** 기물 밑에 붙이는 굽이나 다리. 붙어 있는 동안에는 기물의 바닥을 따라가고, 떼어 내면 plan에 바닥 둘레가 남는다. */
@@ -457,7 +479,7 @@ export interface Inspection {
   capacityMl: number | null;
   /** 입구보다 낮은 곳에서 넘치면 바닥에서 잰 그 높이. */
   spillsAtMm: number | null;
-  coils: { diameterMm: number; lengthsMm: number[] } | null;
+  coils: { diametersMm: number[]; lengthsMm: number[] } | null;
   /** 사방이 막힌 빈 공간의 수. */
   trappedVoids: number;
   /** 이만큼 기울면 넘어진다. 붙인 굽과 다리가 없으면 null. */

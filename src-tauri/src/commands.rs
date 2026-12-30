@@ -2,7 +2,7 @@ use crate::dialogs;
 use crate::state::AppState;
 use crate::transfer::encode_mesh;
 use ceramic_application::{
-    build_glazed, build_surface, export_mesh, unfold, wheel_drawings, Basis, Document,
+    build_glazed, build_surface, export_mesh, unfold, wheel_drawings, Basis, CoilRowView, Document,
     DocumentView, Edit, Inspection, MoldOutput, MoldReport, MoldShape, SeamChoice, ShapeCheck,
     TrayView, WheelMeasure, WheelSection,
 };
@@ -165,6 +165,11 @@ pub fn wheel_section(generator: Generator) -> Result<WheelSection> {
 #[tauri::command(async)]
 pub fn tray_view(generator: Generator) -> Result<TrayView> {
     ceramic_application::tray_view(&generator).map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn coil_view(generator: Generator) -> Result<Vec<CoilRowView>> {
+    ceramic_application::coil_view(&generator).map_err(text)
 }
 
 /// 잰 치수가 `value`가 되도록 고친 물레 기물.
