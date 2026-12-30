@@ -3,7 +3,7 @@
 use ceramic_application::{
     export_mesh, inspect, unfold, AppError, Basis, Document, Edit, SeamChoice,
 };
-use ceramic_domain::{Clay, Generator, Transform};
+use ceramic_domain::{Clay, Generator, Smoothing, Transform};
 use std::path::PathBuf;
 
 fn at(position: [f64; 3]) -> Transform {
@@ -237,7 +237,7 @@ fn coil_vessel_reports_coils_in_forming_size() {
         path: vec![[40.0, 0.0], [40.0, 80.0]],
         coil_mm: 10.0,
         base_mm: 8.0,
-        smoothed: false,
+        smoothed: Smoothing::None,
     };
     let clay = Clay::example();
     let report = inspect(&generator, &clay).unwrap();

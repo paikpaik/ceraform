@@ -3,7 +3,7 @@
 use ceramic_application::{
     build_mesh, export_mesh, inspect, AppError, Basis, Document, Edit, Inspection,
 };
-use ceramic_domain::{BooleanOperation, Clay, Generator, Opening, Transform};
+use ceramic_domain::{BooleanOperation, Clay, Generator, Opening, Smoothing, Transform};
 use ceramic_geometry::{boolean, BooleanOp, TriangleMesh};
 
 const POT: Generator = Generator::Cylinder {
@@ -26,7 +26,7 @@ fn coil() -> Generator {
         path: vec![[38.0, 0.0], [50.0, 35.0], [46.0, 75.0], [38.0, 95.0]],
         coil_mm: 9.0,
         base_mm: 7.0,
-        smoothed: false,
+        smoothed: Smoothing::None,
     }
 }
 

@@ -2,7 +2,7 @@
 
 use ceramic_application::{build_mesh, Document, Edit};
 use ceramic_domain::{
-    BooleanOperation, Generator, HandleEnd, HandleSection, Part, Plan, Transform,
+    BooleanOperation, Generator, HandleEnd, HandleSection, Part, Plan, Smoothing, Transform,
 };
 
 fn at(x: f64, y: f64) -> Transform {
@@ -80,7 +80,7 @@ fn every_section_joins_every_vessel() {
             path: vec![[36.0, 0.0], [38.0, 45.0], [36.0, 90.0]],
             coil_mm: 8.0,
             base_mm: 6.0,
-            smoothed: false,
+            smoothed: Smoothing::None,
         },
         // 허리가 들어간 기물
         Generator::Coil {
@@ -90,7 +90,7 @@ fn every_section_joins_every_vessel() {
             path: vec![[46.0, 0.0], [36.0, 45.0], [46.0, 90.0]],
             coil_mm: 8.0,
             base_mm: 6.0,
-            smoothed: true,
+            smoothed: Smoothing::Both,
         },
     ];
     let sections = [

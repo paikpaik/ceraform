@@ -135,7 +135,7 @@ const NAMES: Record<string, string> = {
   inner: "안쪽 선",
   foot: "굽",
   lip: "입술",
-  smoothed: "코일 다듬기",
+  smoothed: "코일 자국 다듬기",
   form: "종류와 크기",
   insetMm: "안으로 들인 거리",
   flareMm: "붙는 자리 퍼짐",

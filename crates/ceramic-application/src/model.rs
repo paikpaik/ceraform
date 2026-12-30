@@ -168,7 +168,10 @@ pub(crate) fn coil_of(
         tip: *tip_mm,
         rows: &rows,
         base: *base_mm,
-        smoothed: *smoothed,
+        smoothed: geo::Smoothed {
+            outside: smoothed.outside(),
+            inside: smoothed.inside(),
+        },
     }))
 }
 

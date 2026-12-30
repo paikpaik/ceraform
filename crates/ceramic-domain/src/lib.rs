@@ -17,8 +17,8 @@ pub use texture::{Motif, Pattern, Texture, TextureLay, TextureSide, MAX_TEXTURES
 
 use serde::{Deserialize, Serialize};
 
-/// 2: 조각 메시 추가. 3: 볼, 물대, 뚜껑 추가. 4: 물레 추가. 5: 물레에 사진 추가. 6: 유약과 소성 색 추가. 7: 유약 배합, 소성, 점토 열팽창 추가. 8: 석고 몰드 추가. 9: 판 기물 추가. 10: 손잡이 단면 추가. 11: 표면 문양 추가. 12: 붙이는 굽과 다리 추가. 13: 코일의 바닥 모양과 줄마다 굵기 추가. 앞 버전과 겹치는 부분은 같은 형식이다.
-pub const SCHEMA_VERSION: u32 = 13;
+/// 2: 조각 메시 추가. 3: 볼, 물대, 뚜껑 추가. 4: 물레 추가. 5: 물레에 사진 추가. 6: 유약과 소성 색 추가. 7: 유약 배합, 소성, 점토 열팽창 추가. 8: 석고 몰드 추가. 9: 판 기물 추가. 10: 손잡이 단면 추가. 11: 표면 문양 추가. 12: 붙이는 굽과 다리 추가. 13: 코일의 바닥 모양과 줄마다 굵기 추가. 14: 코일 자국을 다듬는 면 추가. 앞 버전과 겹치는 부분은 같은 형식이다.
+pub const SCHEMA_VERSION: u32 = 14;
 
 const MAX_LEAN_DEG: f64 = 60.0;
 const MAX_SIDES: u32 = 24;
@@ -206,8 +206,7 @@ pub enum Generator {
         #[serde(default)]
         rows: Vec<CoilRow>,
         base_mm: f64,
-        /// 코일 자국을 매끈하게 다듬었는지 여부.
-        smoothed: bool,
+        smoothed: Smoothing,
     },
     /// 둥근 바닥에서 벽이 이어지는 볼. `foot_mm`은 바닥에 닿는 평평한 부분의 지름이며 0이면 끝까지 둥글다.
     Bowl {
@@ -350,6 +349,60 @@ pub enum LegShape {
     Slab,
     /// 눌러 붙인 공
     Ball,
+}
+
+/// 코일 자국을 매끈하게 다듬은 면. 버전 13까지는 안팎을 함께 다듬었는지만 참과 거짓으로 적었다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", from = "SmoothingValue")]
+pub enum Smoothing {
+    None,
+    Outside,
+    Inside,
+    Both,
+}
+
+impl Smoothing {
+    pub fn outside(self) -> bool {
+        matches!(self, Self::Outside | Self::Both)
+    }
+
+    pub fn inside(self) -> bool {
+        matches!(self, Self::Inside | Self::Both)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(
+    untagged,
+    expecting = "smoothed는 none, outside, inside, both 가운데 하나여야 합니다"
+)]
+enum SmoothingValue {
+    Together(bool),
+    Side(SmoothingSide),
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum SmoothingSide {
+    None,
+    Outside,
+    Inside,
+    Both,
+}
+
+impl From<SmoothingValue> for Smoothing {
+    fn from(value: SmoothingValue) -> Self {
+        match value {
+            SmoothingValue::Together(false) | SmoothingValue::Side(SmoothingSide::None) => {
+                Self::None
+            }
+            SmoothingValue::Together(true) | SmoothingValue::Side(SmoothingSide::Both) => {
+                Self::Both
+            }
+            SmoothingValue::Side(SmoothingSide::Outside) => Self::Outside,
+            SmoothingValue::Side(SmoothingSide::Inside) => Self::Inside,
+        }
+    }
 }
 
 /// 굵기를 따로 정한 코일 한 줄. 기물이 낮아져 없어진 줄의 값은 쓰지 않고 남겨 둔다.

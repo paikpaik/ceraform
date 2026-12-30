@@ -31,8 +31,14 @@ pub struct CoilSpec<'a> {
     /// 따로 정한 줄의 `(아래에서부터 0으로 센 번호, 지름)`. 없는 줄의 번호는 쓰지 않는다.
     pub rows: &'a [(usize, f64)],
     pub base: f64,
-    /// 코일 사이의 골에 맞춰 벽을 매끈하게 다듬는다.
-    pub smoothed: bool,
+    pub smoothed: Smoothed,
+}
+
+/// 코일 사이의 골에 맞춰 매끈하게 다듬은 면
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Smoothed {
+    pub outside: bool,
+    pub inside: bool,
 }
 
 /// 쌓은 코일 한 줄.
@@ -134,21 +140,24 @@ pub fn coil_vessel(spec: &CoilSpec) -> Result<CoilVessel, GeometryError> {
     };
     let mut profile = vec![[axis, 0.0]];
     let last = centers.len() - 1;
-    if smoothed {
-        let half = (joints[0].0[0] - joints[0].1[0]) / 2.0;
+    let half = (joints[0].0[0] - joints[0].1[0]) / 2.0;
+    if smoothed.outside {
         profile.push([first[0] + half, 0.0]);
         profile.extend(joints.iter().map(|j| j.0));
-        arc(&mut profile, centers[last], radii[last], joints[last - 1].1)?;
+    } else {
+        profile.push([first[0], 0.0]);
+        for (i, joint) in joints.iter().enumerate() {
+            arc(&mut profile, centers[i], radii[i], joint.0)?;
+        }
+    }
+    // 맨 윗줄은 어느 쪽을 다듬어도 둥근 입술로 남는다.
+    arc(&mut profile, centers[last], radii[last], joints[last - 1].1)?;
+    if smoothed.inside {
         profile.extend(joints[..last - 1].iter().rev().map(|j| j.1));
         profile.push([first[0] - half, base]);
     } else {
-        profile.push([first[0], 0.0]);
-        let round = || centers.iter().zip(&radii);
-        for ((center, r), joint) in round().zip(&joints) {
-            arc(&mut profile, *center, *r, joint.0)?;
-        }
-        for ((center, r), joint) in round().skip(1).zip(&joints).rev() {
-            arc(&mut profile, *center, *r, joint.1)?;
+        for i in (1..last).rev() {
+            arc(&mut profile, centers[i], radii[i], joints[i - 1].1)?;
         }
         let r = radii[0];
         let floor = first[0] - (r * r - (base - r).powi(2)).sqrt();
@@ -378,9 +387,16 @@ mod tests {
     use super::*;
     use crate::self_intersects;
 
+    const fn finish(outside: bool, inside: bool) -> Smoothed {
+        Smoothed { outside, inside }
+    }
+    const BARE: Smoothed = finish(false, false);
+    const BOTH: Smoothed = finish(true, true);
+    const FINISHES: [Smoothed; 4] = [BARE, finish(true, false), finish(false, true), BOTH];
+
     const VASE: [P; 4] = [[38.0, 0.0], [50.0, 35.0], [46.0, 75.0], [32.0, 100.0]];
 
-    fn round<'a>(path: &'a [P], coil: f64, base: f64, smoothed: bool) -> CoilSpec<'a> {
+    fn round<'a>(path: &'a [P], coil: f64, base: f64, smoothed: Smoothed) -> CoilSpec<'a> {
         CoilSpec {
             plan: None,
             path,
@@ -396,7 +412,7 @@ mod tests {
         path: &[P],
         coil: f64,
         base: f64,
-        smoothed: bool,
+        smoothed: Smoothed,
     ) -> Result<CoilVessel, GeometryError> {
         coil_vessel(&round(path, coil, base, smoothed))
     }
@@ -407,7 +423,7 @@ mod tests {
             width: 76.0,
             depth: 76.0,
         };
-        for smoothed in [false, true] {
+        for smoothed in FINISHES {
             let turned = build(&VASE, 9.0, 7.0, smoothed).unwrap();
             let laid = coil_vessel(&CoilSpec {
                 plan: Some(&plan),
@@ -466,8 +482,8 @@ mod tests {
         for plan in &plans {
             for path in &paths {
                 for (tip, rows) in [(None, &[][..]), (Some(6.0), &[][..]), (None, &accent[..])] {
-                    for smoothed in [false, true] {
-                        let case = format!("{plan:?} {path:?} {tip:?} {rows:?} {smoothed}");
+                    for smoothed in FINISHES {
+                        let case = format!("{plan:?} {path:?} {tip:?} {rows:?} {smoothed:?}");
                         let spec = CoilSpec {
                             plan: Some(plan),
                             tip,
@@ -491,7 +507,7 @@ mod tests {
         let spec = CoilSpec {
             tip: Some(6.0),
             rows: &[(2, 14.0)],
-            ..round(&VASE, 10.0, 7.0, false)
+            ..round(&VASE, 10.0, 7.0, BARE)
         };
         let rows = coil_vessel(&spec).unwrap().rows;
         assert!((rows[0].diameter - 10.0).abs() < 1e-9);
@@ -514,7 +530,7 @@ mod tests {
 
     #[test]
     fn vessels_are_closed_single_solids() {
-        for smoothed in [false, true] {
+        for smoothed in FINISHES {
             let vessel = build(&VASE, 9.0, 7.0, smoothed).unwrap();
             let mesh = vessel.mesh(128).unwrap();
             assert_eq!(mesh.validate(), Ok(()));
@@ -528,7 +544,7 @@ mod tests {
     #[test]
     fn straight_wall_has_expected_coils_and_volumes() {
         // 간격 8mm로 11줄
-        let vessel = build(&[[40.0, 0.0], [40.0, 80.0]], 10.0, 8.0, false).unwrap();
+        let vessel = build(&[[40.0, 0.0], [40.0, 80.0]], 10.0, 8.0, BARE).unwrap();
         assert_eq!(vessel.rows.len(), 11);
         assert!(vessel
             .rows
@@ -566,7 +582,7 @@ mod tests {
             let vessel = build(&VASE, 9.0, 7.0, smoothed).unwrap();
             vessel.mesh(128).unwrap().volume()
         };
-        let ratio = volume(true) / volume(false);
+        let ratio = volume(BOTH) / volume(BARE);
         assert!(ratio > 0.7 && ratio < 0.95, "{ratio}");
     }
 
@@ -575,7 +591,7 @@ mod tests {
         let straight = [[40.0, 0.0], [40.0, 80.0]];
         let hair = CoilSpec {
             rows: &[(4, 0.5)],
-            ..round(&straight, 14.0, 6.0, false)
+            ..round(&straight, 14.0, 6.0, BARE)
         };
         assert!(coil_vessel(&hair).is_err());
         let narrow = Plan::Ellipse {
@@ -584,7 +600,7 @@ mod tests {
         };
         let inward = CoilSpec {
             plan: Some(&narrow),
-            ..round(&[[100.0, 0.0], [70.0, 80.0]], 9.0, 6.0, false)
+            ..round(&[[100.0, 0.0], [70.0, 80.0]], 9.0, 6.0, BARE)
         };
         assert!(coil_vessel(&inward).is_err());
     }
@@ -592,12 +608,12 @@ mod tests {
     #[test]
     fn rejects_shapes_that_cannot_be_coiled() {
         let straight = [[40.0, 0.0], [40.0, 80.0]];
-        assert!(build(&straight, 0.0, 5.0, false).is_err());
-        assert!(build(&straight, 10.0, 12.0, false).is_err());
-        assert!(build(&straight, 0.5, 0.4, false).is_err());
-        assert!(build(&straight[..1], 10.0, 8.0, false).is_err());
+        assert!(build(&straight, 0.0, 5.0, BARE).is_err());
+        assert!(build(&straight, 10.0, 12.0, BARE).is_err());
+        assert!(build(&straight, 0.5, 0.4, BARE).is_err());
+        assert!(build(&straight[..1], 10.0, 8.0, BARE).is_err());
         // 가운데로 모이거나 아래로 내려가는 벽
-        assert!(build(&[[40.0, 0.0], [2.0, 80.0]], 10.0, 8.0, false).is_err());
-        assert!(build(&[[40.0, 80.0], [40.0, 0.0]], 10.0, 8.0, false).is_err());
+        assert!(build(&[[40.0, 0.0], [2.0, 80.0]], 10.0, 8.0, BARE).is_err());
+        assert!(build(&[[40.0, 80.0], [40.0, 0.0]], 10.0, 8.0, BARE).is_err());
     }
 }

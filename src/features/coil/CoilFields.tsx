@@ -12,6 +12,13 @@ interface CoilFieldsProps {
 
 const BASES: { value: Plan["type"] | "circle"; label: string }[] = [{ value: "circle", label: "원" }, ...PLANS];
 
+const SMOOTHINGS: { value: Coil["smoothed"]; label: string }[] = [
+  { value: "none", label: "안 함" },
+  { value: "inside", label: "안" },
+  { value: "outside", label: "겉" },
+  { value: "both", label: "안팎" },
+];
+
 export function CoilFields({ coil, onCommit, onPreview }: CoilFieldsProps) {
   const field = (label: string, value: number, update: (value: number) => Coil) => (
     <NumberField
@@ -53,14 +60,12 @@ export function CoilFields({ coil, onCommit, onPreview }: CoilFieldsProps) {
         위로 갈수록 굵기 바꾸기
       </label>
       {field("바닥 두께", baseMm, (next) => ({ ...coil, baseMm: next }))}
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={smoothed}
-          onChange={(event) => onCommit({ ...coil, smoothed: event.target.checked })}
-        />
-        코일 자국 다듬기
-      </label>
+      <Segmented
+        label="자국 다듬기"
+        value={smoothed}
+        options={SMOOTHINGS}
+        onChange={(next) => onCommit({ ...coil, smoothed: next })}
+      />
     </>
   );
 }
