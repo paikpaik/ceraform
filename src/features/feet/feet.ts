@@ -1,4 +1,5 @@
 import type { Feet, FeetForm, Generator, Plan, SceneObject } from "../../bridge/model";
+import { ringSize } from "../freeform/freeform";
 import { foundation } from "../objects/presets";
 import { planSize } from "../tray/tray";
 
@@ -74,6 +75,10 @@ function baseOf(generator: Generator): { size: [number, number]; corners: number
         return { size: [w + shape.coilMm, d + shape.coilMm], corners: cornersIn(shape.plan) };
       }
       return circle(2 * shape.path[0][0] + shape.coilMm);
+    case "freeform": {
+      const size = (axis: 0 | 2) => ringSize(shape.rings, 0, axis);
+      return { size: [size(0), size(2)], corners: 0 };
+    }
     case "wheel":
       return circle(Math.max(2 * shape.outer[0][0], Math.max(...shape.outer.map((p) => p[0])) / 2));
     case "extrusion":

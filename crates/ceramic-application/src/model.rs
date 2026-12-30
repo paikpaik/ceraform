@@ -61,6 +61,7 @@ pub fn build_mesh(generator: &Generator) -> Result<TriangleMesh, AppError> {
             .expect("손잡이다")
             .and_then(|handle| handle.mesh()),
         Generator::Coil { .. } => coil_of(generator).expect("코일이다")?.mesh(RADIAL_SEGMENTS),
+        Generator::Freeform { .. } => freeform_of(generator).expect("자유형이다")?.mesh(),
         &Generator::Bowl {
             diameter_mm,
             height_mm,
@@ -172,6 +173,29 @@ pub(crate) fn coil_of(
             outside: smoothed.outside(),
             inside: smoothed.inside(),
         },
+    }))
+}
+
+/// 자유형 기물이면 점을 지나는 모양을 만든다.
+pub(crate) fn freeform_of(
+    generator: &Generator,
+) -> Option<Result<geo::Freeform, geo::GeometryError>> {
+    let Generator::Freeform {
+        rings,
+        wall_mm,
+        rim_mm,
+        floor_mm,
+        corner_mm,
+    } = generator
+    else {
+        return None;
+    };
+    Some(geo::freeform(&geo::FreeformSpec {
+        rings,
+        wall: *wall_mm,
+        rim: rim_mm.unwrap_or(*wall_mm),
+        floor: *floor_mm,
+        corner: *corner_mm,
     }))
 }
 
@@ -394,9 +418,15 @@ pub fn inspect(generator: &Generator, clay: &Clay) -> Result<Inspection, AppErro
     let spills_at_mm = match spill {
         Some(level) => {
             let (body, _) = body(generator);
-            let brim = Probe::new(&build_mesh(body)?)
-                .mouth(1.0, false)
-                .map_or(hi[1], |mouth| mouth.top);
+            let pot = build_mesh(body)?;
+            // 자유형의 입구는 일부러 높낮이를 준 것이므로 몸통만 있을 때 넘치는 높이에 견준다.
+            let brim = if matches!(foundation(body), Generator::Freeform { .. }) {
+                geo::water(&pot).level
+            } else {
+                Probe::new(&pot)
+                    .mouth(1.0, false)
+                    .map_or(hi[1], |mouth| mouth.top)
+            };
             // 손으로 빚은 입구의 자잘한 높낮이는 알리지 않는다.
             const UNEVEN_MM: f64 = 3.0;
             (level < brim - UNEVEN_MM).then_some(level - lo[1])
@@ -465,6 +495,8 @@ fn capacity(
             wall_mm: Some(wall),
         } => Some(PI * (diameter_mm / 2.0 - wall).powi(2) * (height_mm - wall)),
         Generator::Tray { .. } => Some(tray_of(generator).expect("판 기물이다").capacity()?),
+        // 입구의 높낮이가 다르므로 가장 낮은 곳까지 담긴다.
+        Generator::Freeform { .. } => Some(geo::water(mesh).volume),
         // 합치거나 깎거나 조각하면 입구와 안쪽이 달라질 수 있어 실제 모양에서 잰다.
         Generator::Boolean { .. } | Generator::Sculpted { .. } => {
             // 표면의 얕은 자국에 고이는 물은 용량으로 보지 않는다.
@@ -627,6 +659,7 @@ pub fn unfold(
         )),
         Generator::Sweep { .. }
         | Generator::Coil { .. }
+        | Generator::Freeform { .. }
         | Generator::Bowl { .. }
         | Generator::Wheel { .. }
         | Generator::Spout { .. } => Err(AppError::Invalid(

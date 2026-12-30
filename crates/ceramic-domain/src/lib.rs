@@ -17,8 +17,8 @@ pub use texture::{Motif, Pattern, Texture, TextureLay, TextureSide, MAX_TEXTURES
 
 use serde::{Deserialize, Serialize};
 
-/// 2: 조각 메시 추가. 3: 볼, 물대, 뚜껑 추가. 4: 물레 추가. 5: 물레에 사진 추가. 6: 유약과 소성 색 추가. 7: 유약 배합, 소성, 점토 열팽창 추가. 8: 석고 몰드 추가. 9: 판 기물 추가. 10: 손잡이 단면 추가. 11: 표면 문양 추가. 12: 붙이는 굽과 다리 추가. 13: 코일의 바닥 모양과 줄마다 굵기 추가. 14: 코일 자국을 다듬는 면 추가. 앞 버전과 겹치는 부분은 같은 형식이다.
-pub const SCHEMA_VERSION: u32 = 14;
+/// 2: 조각 메시 추가. 3: 볼, 물대, 뚜껑 추가. 4: 물레 추가. 5: 물레에 사진 추가. 6: 유약과 소성 색 추가. 7: 유약 배합, 소성, 점토 열팽창 추가. 8: 석고 몰드 추가. 9: 판 기물 추가. 10: 손잡이 단면 추가. 11: 표면 문양 추가. 12: 붙이는 굽과 다리 추가. 13: 코일의 바닥 모양과 줄마다 굵기 추가. 14: 코일 자국을 다듬는 면 추가. 15: 자유형 기물 추가. 앞 버전과 겹치는 부분은 같은 형식이다.
+pub const SCHEMA_VERSION: u32 = 15;
 
 const MAX_LEAN_DEG: f64 = 60.0;
 const MAX_SIDES: u32 = 24;
@@ -27,6 +27,8 @@ const MAX_FEET: u32 = 24;
 const MAX_COILS: u32 = 100;
 pub const MAX_DIMENSION_MM: f64 = 10_000.0;
 const MAX_POINTS: usize = 500;
+const MAX_RINGS: usize = 16;
+const MAX_RING_POINTS: usize = 32;
 const MAX_NAME_CHARS: usize = 100;
 const MAX_PARTS: usize = 50;
 const MAX_NESTING: usize = 8;
@@ -207,6 +209,21 @@ pub enum Generator {
         rows: Vec<CoilRow>,
         base_mm: f64,
         smoothed: Smoothing,
+    },
+    /// 고리마다 놓인 점을 매끈하게 지나는 겉면에서 두께만큼 들어간 기물. 둥글지 않아도 된다.
+    Freeform {
+        /// 바닥에서 입구까지의 고리마다 겉면이 지나는 점 `[x, y, z]`.
+        ///
+        /// 점은 위에서 볼 때 +X에서 시작해 반시계 방향으로 놓이고, 고리마다 개수가 같다. 맨 아래 고리는 y=0이다.
+        rings: Vec<Vec<[f64; 3]>>,
+        /// 벽에 직각으로 잰 바닥 쪽 두께
+        wall_mm: f64,
+        /// 입구 쪽 두께. 사이는 고르게 바뀐다. 없으면 `wall_mm`과 같다.
+        #[serde(default)]
+        rim_mm: Option<f64>,
+        floor_mm: f64,
+        /// 안쪽 바닥과 벽 사이를 둥글리는 크기
+        corner_mm: f64,
     },
     /// 둥근 바닥에서 벽이 이어지는 볼. `foot_mm`은 바닥에 닿는 평평한 부분의 지름이며 0이면 끝까지 둥글다.
     Bowl {
@@ -833,6 +850,34 @@ impl Generator {
                     sizes.extend(plan_sizes);
                 }
                 (path, sizes)
+            }
+            Self::Freeform {
+                rings,
+                wall_mm,
+                rim_mm,
+                floor_mm,
+                corner_mm,
+            } => {
+                ensure(
+                    (2..=MAX_RINGS).contains(&rings.len())
+                        && rings.iter().all(|r| r.len() <= MAX_RING_POINTS),
+                    "고리는 2개에서 16개, 고리마다 점은 32개까지 놓을 수 있습니다",
+                )?;
+                ensure(
+                    rings
+                        .iter()
+                        .flatten()
+                        .flatten()
+                        .all(|v| v.abs() <= MAX_DIMENSION_MM),
+                    "점의 자리가 올바르지 않습니다",
+                )?;
+                ensure(
+                    (0.0..=MAX_DIMENSION_MM).contains(corner_mm),
+                    "안쪽 바닥 둥글기는 0 이상이어야 합니다",
+                )?;
+                let mut sizes = vec![*wall_mm, *floor_mm];
+                sizes.extend(*rim_mm);
+                (&[], sizes)
             }
             Self::Bowl {
                 diameter_mm,

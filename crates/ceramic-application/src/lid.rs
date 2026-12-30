@@ -36,6 +36,11 @@ pub(crate) fn fit_lid(
                 ))
             }
         },
+        Generator::Freeform { .. } => {
+            return Err(AppError::Invalid(
+                "자유형 기물은 입구가 둥글거나 평평하지 않아 뚜껑을 맞출 수 없습니다".into(),
+            ))
+        }
         _ => false,
     };
     // 턱이 칸막이에 걸리지 않게 할 깊이

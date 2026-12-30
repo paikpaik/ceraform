@@ -9,6 +9,8 @@ import { ChatDock } from "../features/chat/ChatDock";
 import { useChat } from "../features/chat/useChat";
 import { CoilEditor } from "../features/coil/CoilEditor";
 import { carved, feetFor, feetName, grounded, takesFeet } from "../features/feet/feet";
+import { FreeformEditor } from "../features/freeform/FreeformEditor";
+import { gripIn, moved, type Grip } from "../features/freeform/freeform";
 import { FiringPanel } from "../features/glaze/FiringPanel";
 import { GlazePanel } from "../features/glaze/GlazePanel";
 import { ClayPanel } from "../features/inspector/ClayPanel";
@@ -46,6 +48,9 @@ export type Action = "new" | "open" | "save" | "saveAs" | "undo" | "redo";
 
 const NO_OBJECTS: SceneObject[] = [];
 
+/** 형태가 가장 잘 드러나는 배 언저리의 고리. */
+const FIRST_GRIP: Grip = { ring: 2, point: null };
+
 const PATH_KINDS = { sweep: "path", spout: "spout" } as const;
 
 const isTyping = (target: EventTarget | null) =>
@@ -60,6 +65,10 @@ export function App() {
   const [sculptOn, setSculptOn] = useState(false);
   const [drill, setDrill] = useState<Drill>(DEFAULT_DRILL);
   const [drillOn, setDrillOn] = useState(false);
+  // 자유형 기물에서 고른 고리와 점
+  const [grip, setGrip] = useState<Grip>(FIRST_GRIP);
+  const [wholeRing, setWholeRing] = useState(false);
+  const [shaping, setShaping] = useState(true);
   const [preview, setPreview] = useState<({ id: string } & Partial<Pick<SceneObject, "generator" | "transform" | "coats" | "mold" | "textures">>) | null>(null);
   const [bedMm, setBedMm] = useState(rememberedBed);
   const [moldView, setMoldView] = useState<{ id: string; view: MoldView } | null>(null);
@@ -218,6 +227,7 @@ export function App() {
   };
   const choose = (id: string | null, additive: boolean) => {
     setPartPath([]);
+    if (additive || id !== selected?.id) setGrip(FIRST_GRIP);
     if (additive || id !== selected?.id) setDrillOn(false);
     if (!additive) setSelectedIds(id ? [id] : []);
     else if (id) setSelectedIds((ids) => (ids.includes(id) ? ids.filter((old) => old !== id) : [...ids, id]));
@@ -353,6 +363,15 @@ export function App() {
   const previewing = preview && preview.id === selected?.id ? (preview.generator ?? null) : null;
   const previewed = previewing && part ? partAt(previewing, partPath)?.generator : previewing;
   const message = error ?? shapeError;
+  const freeform = !viewing && selected && generator?.type === "freeform" ? generator : null;
+  const reshaped = previewed?.type === "freeform" ? previewed : freeform;
+  const cage = !freeform || !reshaped || pierce ? null : {
+    id: selected!.id,
+    within: partPath.map((_, i) => partAt(selected!.generator, partPath.slice(0, i + 1))!.transform),
+    rings: reshaped.rings,
+    grip: gripIn(reshaped.rings, grip),
+    whole: wholeRing,
+  };
 
   return (
     <div className={chatOpen ? "layout talking" : "layout"}>
@@ -392,6 +411,16 @@ export function App() {
           sculpt={viewing ? null : sculpt}
           pierce={viewing ? null : pierce}
           onPierce={drillAt}
+          cage={cage}
+          shaping={shaping}
+          onShaping={setShaping}
+          onGrip={setGrip}
+          onReshape={(held, to, done) => {
+            if (!freeform || !to) return previewShape(null);
+            const next = { ...freeform, rings: moved(freeform.rings, held, to, wholeRing) };
+            if (done) commit({ generator: next });
+            else previewShape(next);
+          }}
           onStrokeEnd={endStroke}
           onError={setError}
           onShapeError={setShapeError}
@@ -429,6 +458,19 @@ export function App() {
             key={`${selected.id}/${partPath}`}
             coil={generator}
             shown={previewed?.type === "coil" ? previewed : generator}
+            onPreview={previewShape}
+            onCommit={(next) => commit({ generator: next })}
+          />
+        )}
+        {freeform && (
+          <FreeformEditor
+            key={`${selected!.id}/${partPath}`}
+            shape={freeform}
+            shown={reshaped!}
+            grip={grip}
+            whole={wholeRing}
+            onGrip={setGrip}
+            onWhole={setWholeRing}
             onPreview={previewShape}
             onCommit={(next) => commit({ generator: next })}
           />

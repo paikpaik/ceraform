@@ -1,7 +1,7 @@
 //! 기물의 바닥을 재서 굽과 다리 붙이기.
 
 use crate::join::placed;
-use crate::model::{plan_of, tray_of};
+use crate::model::{freeform_of, plan_of, tray_of};
 use crate::surface::origin;
 use crate::AppError;
 use ceramic_domain::{BooleanOperation, FeetForm, Generator, LegShape, Part, Plan, Transform};
@@ -131,6 +131,18 @@ pub(crate) fn bottom(plain: &Generator) -> Result<geo::Plan, AppError> {
             coil_mm,
             ..
         } => plan_of(plan).grown(coil_mm / 2.0)?,
+        Generator::Freeform { .. } => {
+            const POINTS: usize = 48;
+            let base = freeform_of(plain).expect("자유형이다")?.base();
+            geo::Plan::Drawn {
+                outline: base
+                    .iter()
+                    .step_by(base.len().div_ceil(POINTS))
+                    .copied()
+                    .collect(),
+                corner: 0.0,
+            }
+        }
         Generator::Coil { path, coil_mm, .. } => round(2.0 * path[0][0] + coil_mm),
         Generator::Wheel { foot: Some(_), .. } => {
             return Err(AppError::Invalid(

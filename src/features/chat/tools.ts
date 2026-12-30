@@ -74,6 +74,7 @@ const KINDS = {
   cylinder: "cylinder",
   coil: "coil",
   pinch: "bowl",
+  freeform: "freeform",
   handle: "sweep",
   spout: "spout",
 } as const;

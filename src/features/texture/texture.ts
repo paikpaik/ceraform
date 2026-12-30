@@ -1,5 +1,6 @@
 import type { Generator, Motif, Pattern, Point, Texture } from "../../bridge/model";
 import { thinnestOf } from "../coil/coil";
+import { ringSize, sizeOf } from "../freeform/freeform";
 import { bodyOf, foundation, spanX } from "../objects/presets";
 import { planSize } from "../tray/tray";
 
@@ -51,6 +52,7 @@ export function spotsOf(generator: Generator): Spot[] {
     case "bowl":
     case "coil":
     case "tray":
+    case "freeform":
       return HOLLOW;
     case "box":
     case "cylinder":
@@ -78,6 +80,8 @@ export function thicknessOf(generator: Generator): number | null {
       return shape.wallMm;
     case "coil":
       return thinnestOf(shape);
+    case "freeform":
+      return Math.min(shape.wallMm, shape.rimMm ?? shape.wallMm);
     case "extrusion":
     case "lid":
       return shape.thicknessMm;
@@ -90,6 +94,7 @@ export function thicknessOf(generator: Generator): number | null {
 function footprint(generator: Generator): Point {
   const shape = foundation(generator);
   if (shape.type === "box") return [shape.widthMm, shape.depthMm];
+  if (shape.type === "freeform") return [sizeOf(shape, 0), sizeOf(shape, 2)];
   const points = shape.type === "extrusion" ? shape.outline : shape.type === "tray" && shape.plan.type === "drawn" ? shape.plan.outline : null;
   if (points) {
     const size = (k: 0 | 1) => Math.max(...points.map((p) => p[k])) - Math.min(...points.map((p) => p[k]));
@@ -121,7 +126,7 @@ function fitted(generator: Generator, where: Where) {
   }
   const height = bodyOf(generator)?.height ?? (shape.type === "extrusion" || shape.type === "lid" ? shape.thicknessMm : 60);
   const edge = height < 25 ? 0 : Math.round(clamp(height * 0.12, 3, 12));
-  const slab = shape.type === "coil" && shape.plan !== null;
+  const slab = shape.type === "freeform" || (shape.type === "coil" && shape.plan !== null);
   const round = !slab && !["box", "tray", "extrusion"].includes(shape.type);
   const around = round ? Math.PI * width : slab ? (Math.PI * (width + depth)) / 2 : 2 * (width + depth);
   const sizeMm = Math.round(clamp(height * 0.18, 4, 22));
@@ -146,6 +151,8 @@ function floorRadius(generator: Generator): number {
       return Math.max(5, shape.path[0][0] - wall / 2);
     case "bowl":
       return Math.max(shape.footMm / 2, shape.diameterMm * 0.2);
+    case "freeform":
+      return Math.max(5, ringSize(shape.rings, 0, 0) / 2 - wall / 2);
     case "cylinder":
       return shape.diameterMm / 2 - wall;
     case "tray": {

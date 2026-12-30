@@ -151,6 +151,47 @@ impl Bvh {
         best
     }
 
+    /// `p`에서 가장 가까운 표면의 점과 삼각형 번호. `within`보다 먼 표면은 찾지 않는다.
+    pub fn nearest(
+        &self,
+        positions: &[V],
+        indices: &[[u32; 3]],
+        p: V,
+        within: f64,
+    ) -> Option<(V, u32)> {
+        let gap = |node: &Node| {
+            (0..3)
+                .map(|k| (node.lo[k] - p[k]).max(p[k] - node.hi[k]).max(0.0).powi(2))
+                .sum::<f64>()
+        };
+        let mut least = within * within;
+        let mut best = None;
+        let mut stack = Vec::with_capacity(64);
+        stack.push((0, gap(self.nodes.first()?)));
+        while let Some((i, near)) = stack.pop() {
+            if near >= least {
+                continue;
+            }
+            let node = &self.nodes[i];
+            if node.count == 0 {
+                let mut children = [i + 1, node.start as usize].map(|c| (c, gap(&self.nodes[c])));
+                children.sort_by(|a, b| b.1.total_cmp(&a.1));
+                stack.extend(children);
+                continue;
+            }
+            for &t in &self.order[node.start as usize..(node.start + node.count) as usize] {
+                let at = nearest_on(indices[t as usize].map(|v| positions[v as usize]), p);
+                let away = sub(at, p);
+                let distance = dot(away, away);
+                if distance < least {
+                    least = distance;
+                    best = Some((at, t));
+                }
+            }
+        }
+        best
+    }
+
     /// 변 `[a, b]`가 뚫고 지나가는 삼각형. 두 끝점 가운데 하나라도 함께 쓰는 삼각형은 보지 않는다.
     pub fn pierced(&self, positions: &[V], indices: &[[u32; 3]], [a, b]: [u32; 2]) -> Option<u32> {
         let (p, q) = (positions[a as usize], positions[b as usize]);
@@ -179,6 +220,38 @@ impl Bvh {
         }
         None
     }
+}
+
+/// 삼각형에서 `p`와 가장 가까운 점.
+fn nearest_on([a, b, c]: [V; 3], p: V) -> V {
+    let (ab, ac) = (sub(b, a), sub(c, a));
+    let n = cross(ab, ac);
+    let square = dot(n, n);
+    if square > 0.0 {
+        let ap = sub(p, a);
+        let v = dot(cross(ap, ac), n) / square;
+        let w = dot(cross(ab, ap), n) / square;
+        if v >= 0.0 && w >= 0.0 && v + w <= 1.0 {
+            return [0, 1, 2].map(|k| a[k] + v * ab[k] + w * ac[k]);
+        }
+    }
+    [(a, b), (b, c), (c, a)]
+        .map(|(from, to)| {
+            let along = sub(to, from);
+            let length = dot(along, along);
+            let t = if length > 0.0 {
+                (dot(sub(p, from), along) / length).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            [0, 1, 2].map(|k| from[k] + t * along[k])
+        })
+        .into_iter()
+        .min_by(|x, y| {
+            let gap = |q: &V| dot(sub(*q, p), sub(*q, p));
+            gap(x).total_cmp(&gap(y))
+        })
+        .expect("변은 세 개다")
 }
 
 fn hit([a, b, c]: [V; 3], origin: V, direction: V) -> Option<f64> {
