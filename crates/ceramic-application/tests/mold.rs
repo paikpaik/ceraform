@@ -99,8 +99,8 @@ fn round_vessels_make_sound_molds() {
         (plate(), 3),
         (bowl, 2),
         (cylinder, 2),
-        (coil(true), 2),
-        (coil(false), 2),
+        (coil(Smoothing::Both), 2),
+        (coil(Smoothing::None), 2),
     ];
     for (generator, parts) in cases {
         for outside in [MoldOutside::Block, MoldOutside::Round] {

@@ -14,7 +14,7 @@ const pot = (): Coil => ({
   tipMm: null,
   rows: [],
   baseMm: 8,
-  smoothed: false,
+  smoothed: "none",
 });
 const near = (a: number, b: number, within = 0.02) => assert.ok(Math.abs(a - b) <= within, `${a} ≠ ${b}`);
 const KINDS = ["rectangle", "polygon", "ellipse", "drawn"] as const;

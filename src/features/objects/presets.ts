@@ -343,7 +343,7 @@ const DEFAULTS: Record<BasicKind, Generator> = {
     tipMm: null,
     rows: [],
     baseMm: 7,
-    smoothed: false,
+    smoothed: "none",
   },
 };
 

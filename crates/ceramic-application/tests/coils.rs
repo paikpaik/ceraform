@@ -3,7 +3,9 @@
 use ceramic_application::{
     build_glazed, build_mesh, build_surface, coil_view, inspect, mold_report, Document, Edit,
 };
-use ceramic_domain::{BooleanOperation, Clay, Generator, Mold, Part, Texture, Transform};
+use ceramic_domain::{
+    BooleanOperation, Clay, Generator, Mold, Part, Smoothing, Texture, Transform,
+};
 use ceramic_geometry::{self_intersects, Area};
 
 fn shape(json: &str) -> Generator {
@@ -132,7 +134,7 @@ fn only_round_coils_take_molds_and_lids() {
     let smooth = |plan| {
         let mut body = coil(plan, "");
         if let Generator::Coil { smoothed, .. } = &mut body {
-            *smoothed = true;
+            *smoothed = Smoothing::Both;
         }
         body
     };
@@ -154,6 +156,35 @@ fn only_round_coils_take_molds_and_lids() {
     for plan in PLANS {
         assert!(lid(plan).is_err());
     }
+}
+
+#[test]
+fn each_side_is_smoothed_alone() {
+    let clay = Clay::example();
+    let finished = |plan: &str, value: &str| {
+        let text = serde_json::to_string(&coil(plan, SIZES[1])).unwrap();
+        shape(&text.replace(r#""smoothed":"none""#, &format!(r#""smoothed":{value}"#)))
+    };
+    for plan in ["null", PLANS[0], PLANS[3]] {
+        let measure = |value| inspect(&finished(plan, value), &clay).unwrap();
+        let [bare, outside, inside, both] =
+            [r#""none""#, r#""outside""#, r#""inside""#, r#""both""#].map(measure);
+        // 겉은 바깥 크기만, 안은 담기는 양만 바꾼다.
+        assert_eq!(outside.capacity_ml, bare.capacity_ml);
+        assert_eq!(inside.capacity_ml, both.capacity_ml);
+        assert!(inside.capacity_ml > bare.capacity_ml);
+        assert_eq!(inside.finished.width, bare.finished.width);
+        assert_eq!(outside.finished.width, both.finished.width);
+        assert!(outside.finished.width < bare.finished.width);
+        // 준비할 점토는 다듬기 전의 양이다.
+        assert_eq!(inside.clay_mass_g, bare.clay_mass_g);
+    }
+    assert_eq!(finished("null", "true"), finished("null", r#""both""#));
+    assert_eq!(finished("null", "false"), finished("null", r#""none""#));
+    let bad = serde_json::from_str::<Generator>(
+        r#"{"type":"coil","path":[[38,0],[46,60]],"coilMm":9,"baseMm":7,"smoothed":"top"}"#,
+    );
+    assert!(bad.unwrap_err().to_string().contains("inside"));
 }
 
 #[test]

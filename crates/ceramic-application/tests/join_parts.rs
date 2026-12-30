@@ -1,7 +1,7 @@
 //! M1-3 완료 기준: 컵과 손잡이를 닫힌 단일 솔리드로 출력.
 
 use ceramic_application::{build_mesh, export_mesh, inspect, AppError, Basis, Document, Edit};
-use ceramic_domain::{BooleanOperation, Clay, Generator, Transform};
+use ceramic_domain::{BooleanOperation, Clay, Generator, Smoothing, Transform};
 use std::f64::consts::FRAC_1_SQRT_2;
 
 const CUP: Generator = Generator::Cylinder {
@@ -36,7 +36,7 @@ fn coil() -> Generator {
         path: vec![[38.0, 0.0], [50.0, 35.0], [46.0, 75.0], [32.0, 100.0]],
         coil_mm: 9.0,
         base_mm: 7.0,
-        smoothed: false,
+        smoothed: Smoothing::None,
     }
 }
 

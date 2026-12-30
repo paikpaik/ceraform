@@ -53,7 +53,8 @@ export interface Coil {
   /** 굵기를 따로 정한 줄. 번호는 아래에서부터 1로 센다. */
   rows: { row: number; coilMm: number }[];
   baseMm: number;
-  smoothed: boolean;
+  /** 코일 자국을 매끈하게 다듬은 면. */
+  smoothed: "none" | "inside" | "outside" | "both";
 }
 
 /** 옆에서 본 코일 한 줄. center는 path와 같은 좌표다. */
