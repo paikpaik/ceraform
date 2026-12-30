@@ -1,3 +1,4 @@
+use crate::feet::{feet_drop, feet_of, tipping, NOT_ATTACHED};
 use crate::join::join_mesh;
 use crate::lid::body;
 use crate::sculpt::triangles;
@@ -5,7 +6,7 @@ use crate::surface::build_surface;
 use crate::wheel::{section_of, thrown_of};
 use crate::AppError;
 use ceramic_domain::{
-    BooleanOperation, Clay, Generator, HandleSection, Opening, Plan, SceneObject,
+    BooleanOperation, Clay, Generator, HandleSection, Opening, Part, Plan, SceneObject,
 };
 use ceramic_geometry as geo;
 use ceramic_geometry::{Outline, Piece, Probe, Seam, TriangleMesh};
@@ -100,6 +101,14 @@ pub fn build_mesh(generator: &Generator) -> Result<TriangleMesh, AppError> {
             knob: knob_mm,
         }
         .mesh(RADIAL_SEGMENTS),
+        Generator::Feet { plan, .. } => {
+            let plan = plan
+                .as_ref()
+                .ok_or_else(|| AppError::Invalid(NOT_ATTACHED.into()))?;
+            feet_of(generator)
+                .expect("굽이다")
+                .mesh(&plan_of(plan), None)
+        }
         Generator::Boolean { .. } | Generator::Sculpted { .. } => {
             unreachable!("위에서 처리했다")
         }
@@ -137,23 +146,8 @@ pub(crate) fn handle_of(generator: &Generator) -> Option<Result<geo::Handle, geo
     }))
 }
 
-/// 판 기물이면 계산에 쓰는 값으로 옮긴다.
-pub(crate) fn tray_of(generator: &Generator) -> Option<geo::Tray> {
-    let Generator::Tray {
-        plan,
-        height_mm,
-        lean_deg,
-        wall_mm,
-        floor_mm,
-        lip_mm,
-        fillet_mm,
-        edge_mm,
-        dividers,
-    } = generator
-    else {
-        return None;
-    };
-    let plan = match *plan {
+pub(crate) fn plan_of(plan: &Plan) -> geo::Plan {
+    match *plan {
         Plan::Polygon {
             sides,
             diameter_mm,
@@ -183,9 +177,27 @@ pub(crate) fn tray_of(generator: &Generator) -> Option<geo::Tray> {
             outline: outline.clone(),
             corner: corner_mm,
         },
+    }
+}
+
+/// 판 기물이면 계산에 쓰는 값으로 옮긴다.
+pub(crate) fn tray_of(generator: &Generator) -> Option<geo::Tray> {
+    let Generator::Tray {
+        plan,
+        height_mm,
+        lean_deg,
+        wall_mm,
+        floor_mm,
+        lip_mm,
+        fillet_mm,
+        edge_mm,
+        dividers,
+    } = generator
+    else {
+        return None;
     };
     Some(geo::Tray {
-        plan,
+        plan: plan_of(plan),
         height: *height_mm,
         lean_deg: *lean_deg,
         wall: *wall_mm,
@@ -292,6 +304,8 @@ pub struct Inspection {
     pub coils: Option<CoilPlan>,
     /// 사방이 막힌 빈 공간의 수. 공기구멍이 없으면 소성할 때 터질 수 있다.
     pub trapped_voids: usize,
+    /// 굽이나 다리로 섰을 때 이만큼 기울면 넘어진다. 붙인 굽과 다리가 없으면 `None`.
+    pub tips_at_deg: Option<f64>,
 }
 
 /// 성형할 때 준비할 코일. 치수는 모두 성형 크기(mm)다.
@@ -364,6 +378,7 @@ pub fn inspect(generator: &Generator, clay: &Clay) -> Result<Inspection, AppErro
             lengths_mm: v.radii.iter().map(|r| 2.0 * PI * r * k).collect(),
         }),
         trapped_voids,
+        tips_at_deg: (feet_drop(generator) > 0.0).then(|| tipping(&mesh)),
     })
 }
 
@@ -447,7 +462,9 @@ fn clay_volume(generator: &Generator, mesh: &TriangleMesh) -> Result<f64, AppErr
             operation, parts, ..
         } => {
             let mut clay = Vec::with_capacity(parts.len());
-            for part in parts {
+            // 굽과 다리는 붙은 모양 그대로 든다.
+            let shaped = |p: &&Part| !matches!(p.generator, Generator::Feet { .. });
+            for part in parts.iter().filter(shaped) {
                 let mesh = build_mesh(&part.generator)?;
                 clay.push((clay_volume(&part.generator, &mesh)?, mesh.volume()));
             }
@@ -560,6 +577,17 @@ pub fn unfold(
             let base = tray.unfold(Seam::Butt)?;
             let [w, d] = base[0].outline.bounds().1;
             Ok(tray.unfold(seam.for_cylinder(2.0 * w.min(d))?)?)
+        }
+        Generator::Feet { ref plan, .. } => {
+            let plan = plan_of(plan.as_ref().expect("위에서 만들어 보았다"));
+            let feet = feet_of(generator).expect("굽이다").scaled(k);
+            // 겹침은 굽 둘레보다 훨씬 짧아야 하므로 바깥 폭에 견준다.
+            let (lo, hi) = feet
+                .mesh(&plan.scaled(k), None)?
+                .bounds()
+                .expect("비어 있지 않다");
+            let narrow = (hi[0] - lo[0]).min(hi[2] - lo[2]);
+            Ok(feet.unfold(&plan.scaled(k), seam.for_cylinder(2.0 * narrow)?)?)
         }
         Generator::Box { .. } | Generator::Cylinder { .. } => Err(AppError::Invalid(
             "속이 찬 형상은 판으로 재단하지 않습니다. 속 비우기를 켜 주세요".into(),

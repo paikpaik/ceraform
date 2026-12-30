@@ -9,6 +9,7 @@ import { bedFrom, moldFrom, moldSummary, viewFrom } from "./molds";
 import { canMold, moldScene, type MoldView } from "../mold/mold";
 import type { Shown, ViewAngle } from "../viewport/scene";
 import { changesBetween, freshObjects, Ledger } from "./ledger";
+import { FEET_KINDS, feetFor, feetName, grounded } from "../feet/feet";
 import { withPart } from "../inspector/parts";
 import { besideAll, createShape, hasUnevenWall, isVessel } from "../objects/presets";
 import {
@@ -76,6 +77,7 @@ const KINDS = {
   handle: "sweep",
   spout: "spout",
 } as const;
+const ADDED = [...Object.keys(KINDS), "feet"];
 
 const MEASURES: [string, WheelMeasure, string][] = [
   ["heightMm", "height", "높이"],
@@ -187,6 +189,26 @@ async function resized(generator: Generator, sizes: Args, fresh = false): Promis
   return generator;
 }
 
+/** 굽과 다리는 기물의 바닥에 맞춰 만들어지므로 자리를 따로 잡지 않고 바로 붙인다. */
+const addFeet: Tool = async (args, studio) => {
+  if (vectorArg(args, "position")) throw new Error("굽과 다리는 기물의 바닥을 따라갑니다. 자리는 shape의 insetMm과 turnDeg로 정하세요");
+  const patch = recordArg(args, "shape") ?? {};
+  const { host, name, document } = await change(studio, async (doc) => {
+    const host = findObject(doc, textArg(args, "attachTo"), studio.selectedIds);
+    const form = recordArg(patch, "form") ?? {};
+    const kind = form.shape ?? (form.type === "legs" ? "round" : "ring");
+    const known = FEET_KINDS.find(({ value }) => value === kind);
+    if (!known) throw new Error(`form.shape는 ${FEET_KINDS.map((k) => k.value).filter((k) => k !== "ring").join(", ")} 가운데 하나입니다`);
+    const generator = overlay(feetFor(known.value, host.generator), patch);
+    const name = textArg(args, "name") ?? (generator.type === "feet" ? feetName(generator.form) : "굽");
+    const transform = { position: [0, 0, 0], rotationQuaternion: [0, 0, 0, 1] } as SceneObject["transform"];
+    return { host, name, edit: { type: "addPart", id: host.id, part: { name, transform, generator } } as Edit };
+  });
+  studio.select(host.id);
+  const object = document.project.objects.find((o) => o.id === host.id)!;
+  return { report: { added: await summary(object, document) }, notice: `${host.name}에 ${name} 붙이기` };
+};
+
 const TOOLS: Record<string, Tool> = {
   get_project: (_, studio) =>
     read(studio, async (doc) => {
@@ -256,8 +278,9 @@ const TOOLS: Record<string, Tool> = {
     }),
 
   async add_shape(args, studio) {
-    const kind = textArg(args, "kind") as keyof typeof KINDS | undefined;
-    if (!kind || !(kind in KINDS)) throw new Error(`kind는 ${Object.keys(KINDS).join(", ")} 가운데 하나입니다`);
+    const kind = textArg(args, "kind") as keyof typeof KINDS | "feet" | undefined;
+    if (!kind || !ADDED.includes(kind)) throw new Error(`kind는 ${ADDED.join(", ")} 가운데 하나입니다`);
+    if (kind === "feet") return addFeet(args, studio);
     const added = await change(studio, async (doc) => {
       const { objects } = doc.project;
       const attachTo = textArg(args, "attachTo");
@@ -378,7 +401,7 @@ const TOOLS: Record<string, Tool> = {
       if (!path.length) return { target, edit: { type: "deleteObject", id: object.id } as Edit };
       if (path[path.length - 1] === 0) throw new Error("바탕이 되는 첫 파트는 뺄 수 없습니다");
       const generator = withPart(object.generator, path, null);
-      return { target, edit: { type: "replaceObject", object: { ...object, generator } } as Edit };
+      return { target, edit: { type: "replaceObject", object: grounded(object, { ...object, generator }) } as Edit };
     });
     return { report: `${target.part.name}을(를) 지웠습니다. undo로 되돌릴 수 있습니다`, notice: `${target.part.name} 지우기` };
   },

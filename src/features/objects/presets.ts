@@ -3,7 +3,7 @@ import type { IconName } from "../../components/Icon";
 import { planSize } from "../tray/tray";
 import { smoothSpans, spanAt } from "../profile/curve";
 
-export type ShapeKind = Exclude<Generator["type"], "boolean" | "sculpted" | "lid" | "wheel">;
+export type ShapeKind = Exclude<Generator["type"], "boolean" | "sculpted" | "lid" | "wheel" | "feet">;
 
 export const SHAPE_LABELS: Record<ShapeKind, string> = {
   tray: "판 기물",
@@ -42,6 +42,7 @@ export function iconOf(generator: Generator): IconName {
     case "sweep":
     case "spout":
     case "lid":
+    case "feet":
       return generator.type;
     case "tray":
       return generator.dividers ? "divided" : "tray";
@@ -61,9 +62,10 @@ export function iconOf(generator: Generator): IconName {
 /** 뚜껑이거나 뚜껑에 구멍을 낸 것인지. */
 export const isLid = (generator: Generator) => foundation(generator).type === "lid";
 
-/** 손잡이나 물대를 붙일 가장 가까운 기물. */
+/** 손잡이, 물대, 떼어 낸 굽을 붙일 가장 가까운 기물. */
 export function hostFor(part: SceneObject, objects: SceneObject[]): SceneObject | null {
-  if (part.generator.type !== "sweep" && part.generator.type !== "spout") return null;
+  const { type } = part.generator;
+  if (type !== "sweep" && type !== "spout" && type !== "feet") return null;
   const [x, , z] = part.transform.position;
   const distance = ({ transform: { position } }: SceneObject) => Math.hypot(position[0] - x, position[2] - z);
   const vessels = objects.filter((object) => object !== part && isVessel(object.generator));
@@ -257,6 +259,10 @@ export function spanX(generator: Generator): [number, number] {
     case "wheel": {
       const outer = Math.max(...generator.outer.map((p) => p[0]));
       return [-outer, outer];
+    }
+    case "feet": {
+      const half = generator.plan ? planSize(generator.plan)[0] / 2 : 0;
+      return [-half, half];
     }
     case "sculpted":
       return spanX(generator.source);

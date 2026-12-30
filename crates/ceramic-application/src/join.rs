@@ -1,5 +1,6 @@
 //! 파트 합치기와 빼기.
 
+use crate::feet::{attached, ALREADY};
 use crate::model::{build_mesh, handle_of, tray_of, RADIAL_SEGMENTS};
 use crate::wheel::section_of;
 use crate::AppError;
@@ -49,6 +50,10 @@ fn compute(
             .map(|mesh| placed(mesh, &part.transform))
             .map_err(|e| named(part, e))
     };
+    let is_feet = |p: &&Part| matches!(p.generator, Generator::Feet { .. });
+    if parts[1..].iter().filter(is_feet).count() > 1 {
+        return invalid(ALREADY);
+    }
     let mut base = build(&parts[0])?;
     let mut spouts = Vec::new();
     let mut others: Option<TriangleMesh> = None;
@@ -64,6 +69,11 @@ fn compute(
                 let solid = placed(spout.solid(crossing.back), &part.transform);
                 spouts.push((part, spout.clone(), *strainer, crossing));
                 solid
+            }
+            None if matches!(part.generator, Generator::Feet { .. })
+                && operation == BooleanOperation::Union =>
+            {
+                attached(&part.generator, &parts[0], &base).map_err(|e| named(part, e))?
             }
             None => match handle_of(&part.generator) {
                 // 손잡이는 붙을 벽을 재서 그 모양대로 퍼지게 한다.

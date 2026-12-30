@@ -136,7 +136,7 @@ fn compute(generator: &Generator, textures: &[Texture]) -> Result<Textured, AppE
 }
 
 /// 합치거나 조각하기 전의 처음 몸통과 그 자리.
-fn origin(generator: &Generator) -> (&Generator, Transform) {
+pub(crate) fn origin(generator: &Generator) -> (&Generator, Transform) {
     match generator {
         Generator::Boolean { parts, .. } => {
             let (inner, transform) = origin(&parts[0].generator);
@@ -174,6 +174,9 @@ fn canvas(plain: &Generator) -> Result<Canvas, AppError> {
         )),
         Generator::Sweep { .. } | Generator::Spout { .. } => Err(AppError::Invalid(
             "손잡이와 물대에는 문양을 넣을 수 없습니다. 기물 몸통에 넣어 주세요".into(),
+        )),
+        Generator::Feet { .. } => Err(AppError::Invalid(
+            "굽과 다리에는 문양을 넣을 수 없습니다. 기물 몸통에 넣어 주세요".into(),
         )),
         Generator::Boolean { .. } | Generator::Sculpted { .. } => {
             unreachable!("처음 몸통까지 따라갔다")

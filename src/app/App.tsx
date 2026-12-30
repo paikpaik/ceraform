@@ -7,6 +7,7 @@ import { Section } from "../components/Section";
 import { TextField } from "../components/TextField";
 import { ChatDock } from "../features/chat/ChatDock";
 import { useChat } from "../features/chat/useChat";
+import { carved, feetFor, feetName, grounded, takesFeet } from "../features/feet/feet";
 import { FiringPanel } from "../features/glaze/FiringPanel";
 import { GlazePanel } from "../features/glaze/GlazePanel";
 import { ClayPanel } from "../features/inspector/ClayPanel";
@@ -58,7 +59,7 @@ export function App() {
   const [sculptOn, setSculptOn] = useState(false);
   const [drill, setDrill] = useState<Drill>(DEFAULT_DRILL);
   const [drillOn, setDrillOn] = useState(false);
-  const [preview, setPreview] = useState<({ id: string } & Partial<Pick<SceneObject, "generator" | "coats" | "mold" | "textures">>) | null>(null);
+  const [preview, setPreview] = useState<({ id: string } & Partial<Pick<SceneObject, "generator" | "transform" | "coats" | "mold" | "textures">>) | null>(null);
   const [bedMm, setBedMm] = useState(rememberedBed);
   const [moldView, setMoldView] = useState<{ id: string; view: MoldView } | null>(null);
   const [colorPreview, setColorPreview] = useState<string | null>(null);
@@ -197,7 +198,9 @@ export function App() {
     },
   );
 
-  const replace = async (object: SceneObject) => {
+  const replace = async (next: SceneObject) => {
+    const before = objects.find((o) => o.id === next.id);
+    const object = before ? grounded(before, next) : next;
     setSent((old) => ({ ...old, [object.id]: object }));
     setPreview(null);
     await edit({ type: "replaceObject", object });
@@ -224,7 +227,12 @@ export function App() {
       ? withPart(selected.generator, partPath, { ...part, ...next })
       : (next.generator ?? null);
   const commit = (next: Partial<Part>) => {
-    if (!selected) return;
+    if (!selected || !target) return;
+    const [old, now] = [target.generator, next.generator];
+    // 이름을 따로 짓지 않았으면 종류를 따라 바뀐다.
+    if (old.type === "feet" && now?.type === "feet" && target.name === feetName(old.form)) {
+      next = { ...next, name: feetName(now.form) };
+    }
     void replace(part ? { ...selected, generator: shapeWith(next)! } : { ...selected, ...next });
   };
   const prepareSculpt = async (id: string, detailMm: number) => {
@@ -234,6 +242,18 @@ export function App() {
     }
   };
   const fitLid = (vessel: string, lid: string | null) => edit({ type: "fitLid", vessel, lid });
+  const addFeet = async (vessel: SceneObject) => {
+    const feet = feetFor("ring", vessel.generator);
+    const part: Part = {
+      name: feetName(feet.form),
+      transform: { position: [0, 0, 0], rotationQuaternion: [0, 0, 0, 1] },
+      generator: feet,
+    };
+    if ((await edit({ type: "addPart", id: vessel.id, part })) === undefined) return;
+    // 종류와 치수를 바로 고를 수 있게 연다.
+    const { generator } = vessel;
+    setPartPath([generator.type === "boolean" && generator.operation === "union" ? generator.parts.length : 1]);
+  };
   const attach = (host: string, id: string) =>
     void select(edit({ type: "joinObjects", ids: [host, id], operation: "union" }));
   const drillAt = (id: string, point: Vec3, normal: Vec3) => {
@@ -325,7 +345,9 @@ export function App() {
         : null;
   const previewShape = (next: Generator | null) => {
     const shape = next && shapeWith({ generator: next });
-    setPreview(shape && selected ? { id: selected.id, generator: shape } : null);
+    if (!shape || !selected) return setPreview(null);
+    const { transform } = grounded(selected, { ...selected, generator: shape });
+    setPreview({ id: selected.id, generator: shape, transform });
   };
   const previewing = preview && preview.id === selected?.id ? (preview.generator ?? null) : null;
   const previewed = previewing && part ? partAt(previewing, partPath)?.generator : previewing;
@@ -500,6 +522,13 @@ export function App() {
                   맞는 뚜껑 만들기
                 </button>
               )}
+              {takesFeet(selected.generator) && (
+                <button className="wide" onClick={() => void addFeet(selected)}>
+                  <Icon name="feet" size={16} />
+                  굽이나 다리 붙이기
+                </button>
+              )}
+              {carved(selected.generator) && <p className="hint">깎은 굽을 끄면 굽이나 다리를 붙일 수 있습니다.</p>}
               <PiercePanel active={drillOn} drill={drill} onToggle={setDrillOn} onDrill={setDrill} />
               {!sculpted && <SculptStart onStart={(detailMm) => void prepareSculpt(selected.id, detailMm)} />}
             </Section>
@@ -538,8 +567,8 @@ export function App() {
               onFiring={(firing) => void replace({ ...selected, firing })}
               onError={setError}
             />
-            {/* 기준 파트는 합친 객체의 원점이므로 따로 옮기지 않는다. */}
-            {!(part && partPath[partPath.length - 1] === 0) && (
+            {/* 기준 파트는 합친 객체의 원점이고, 붙은 굽은 기물의 바닥을 따라간다. */}
+            {!(part && (partPath[partPath.length - 1] === 0 || part.generator.type === "feet")) && (
               <Section title="배치">
                 <PlacementFields transform={target.transform} onCommit={(transform) => commit({ transform })} />
               </Section>

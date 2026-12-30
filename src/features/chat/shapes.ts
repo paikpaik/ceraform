@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { generateMesh, trayView, wheelSection } from "../../bridge/commands";
-import type { DocumentView, Generator, Part, Plan, Point, Tray, SceneObject, Transform, Vec3 } from "../../bridge/model";
+import type { DocumentView, FeetForm, Generator, Part, Plan, Point, Tray, SceneObject, Transform, Vec3 } from "../../bridge/model";
+import { changeForm, FEET_KINDS, grounded, kindOf, notchesFor } from "../feet/feet";
 import { dividersFor, reshape, settle } from "../tray/tray";
 import { partAt, withPart, type PartPath } from "../inspector/parts";
 
@@ -89,7 +90,7 @@ export function foundationOf(target: Target): Target {
 export function changed({ object, path, part }: Target, next: Partial<Part>): SceneObject {
   if (!path.length) return { ...object, ...next };
   if (!partAt(object.generator, path)) return object;
-  return { ...object, generator: withPart(object.generator, path, { ...part, ...next }) };
+  return grounded(object, { ...object, generator: withPart(object.generator, path, { ...part, ...next }) });
 }
 
 /** 대화에서 바꾸면 안 되거나 다른 도구로 바꾸는 값. */
@@ -98,11 +99,24 @@ const FOOT = { diameterMm: 60, widthMm: 5, heightMm: 5 };
 
 const PLANS: Plan["type"][] = ["polygon", "rectangle", "ellipse", "drawn"];
 
+/** 굽에서 다리로, 다리에서 굽으로 바꿀 때 크기는 지금 것에서 어림한다. */
+function formFrom(now: FeetForm, wanted: Args): FeetForm {
+  const kind = wanted.type === "ring" ? "ring" : (wanted.shape ?? (now.type === "legs" ? now.shape : "round"));
+  const known = FEET_KINDS.find(({ value }) => value === kind);
+  if (!known || (wanted.type !== undefined && wanted.type !== "ring" && wanted.type !== "legs")) {
+    throw new Error("form은 {type: ring}이거나 {type: legs, shape: round | slab | ball}입니다");
+  }
+  if (wanted.type === undefined && wanted.shape === undefined) return now;
+  return known.value === kindOf(now) ? now : changeForm(now, known.value);
+}
+
 /** 값을 덮어쓸 바탕. 없던 굽과 칸막이는 기본값에서, 손잡이의 끝은 시작과 같은 크기에서, 다른 바닥 모양은 지금 크기에서 시작한다. */
 function startOf(key: string, now: unknown, wanted: unknown, whole: Args): unknown {
   if (now === null && key === "foot") return FOOT;
   if (now === null && key === "end") return { widthMm: whole.widthMm, thicknessMm: whole.thicknessMm };
   if (now === null && key === "dividers") return dividersFor(whole as unknown as Tray);
+  if (now === null && key === "notches") return notchesFor(8);
+  if (key === "form" && isRecord(wanted)) return formFrom(now as FeetForm, wanted);
   if (key === "plan" && isRecord(wanted)) {
     const type = PLANS.find((plan) => plan === wanted.type);
     if (wanted.type !== undefined && !type) throw new Error(`plan.type은 ${PLANS.join(", ")} 가운데 하나입니다`);

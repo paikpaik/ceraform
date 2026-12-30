@@ -2,6 +2,9 @@ import { useEffect, useState } from "react";
 import { inspectObject } from "../../bridge/commands";
 import type { Inspection, Size } from "../../bridge/model";
 
+/** 이보다 조금 기울어 넘어지면 알린다. 살짝 부딪히거나 고르지 않은 바닥에서도 위태로운 정도다. */
+const UNSTEADY_DEG = 12;
+
 const mm = (value: number) => value.toFixed(1);
 
 export function Measurements({ id, revision }: { id: string; revision: number }) {
@@ -34,6 +37,14 @@ export function Measurements({ id, revision }: { id: string; revision: number })
           주세요.
         </p>
       )}
+      {report.tipsAtDeg !== null && report.tipsAtDeg < UNSTEADY_DEG && (
+        <p role="alert">
+          {report.tipsAtDeg < 1
+            ? "무게중심이 다리 밖에 있어 서지 못합니다."
+            : `${Math.floor(report.tipsAtDeg)}°만 기울어도 넘어집니다.`}{" "}
+          다리를 바깥으로 옮기거나 벌리고, 두 개면 개수를 늘려 주세요.
+        </p>
+      )}
       <table>
         <thead>
           <tr>
@@ -59,6 +70,12 @@ export function Measurements({ id, revision }: { id: string; revision: number })
           <dt>젖은 점토</dt>
           <dd title={`${report.clayVolumeCm3.toFixed(1)} cm³`}>{Math.round(report.clayMassG)} g</dd>
         </div>
+        {report.tipsAtDeg !== null && (
+          <div>
+            <dt>넘어지는 기울기</dt>
+            <dd>{Math.floor(report.tipsAtDeg)}°</dd>
+          </div>
+        )}
         {coils && (
           <div>
             <dt>코일</dt>
