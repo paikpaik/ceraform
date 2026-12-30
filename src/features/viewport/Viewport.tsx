@@ -3,6 +3,7 @@ import { generateMesh, moldMesh } from "../../bridge/commands";
 import type { Brush, Generator, Texture } from "../../bridge/model";
 import type { Kiln } from "../glaze/glazes";
 import { IconButton } from "../../components/IconButton";
+import type { Cage } from "./cage";
 import type { Measured } from "./measure";
 import { MeasurePanel } from "./MeasurePanel";
 import { createScene, type GizmoMode, type Shown, type PierceTarget, type SceneEvents, type ViewAngle, type ViewportScene } from "./scene";
@@ -34,7 +35,7 @@ const settled = (jobs: Map<string, ShapeJob>, object: Shown) => {
 /** 형상 계산을 기다리는 시간. */
 const SETTLE_MS = 10_000;
 
-interface ViewportProps extends Pick<SceneEvents, "onSelect" | "onTransform" | "onPierce"> {
+interface ViewportProps extends Pick<SceneEvents, "onSelect" | "onTransform" | "onPierce" | "onGrip" | "onReshape"> {
   /** 미리보기 중인 형상이 반영된 목록. */
   objects: Shown[];
   /** 기물 대신 보고 있는 것. 바뀌면 화면을 다시 맞춘다. 이때 치수는 실제 크기이고 옮길 수 없다. */
@@ -46,6 +47,11 @@ interface ViewportProps extends Pick<SceneEvents, "onSelect" | "onTransform" | "
   sculpt: { id: string; brush: Brush } | null;
   /** 구멍을 낼 객체와 구멍 크기. */
   pierce: PierceTarget | null;
+  /** 자유형 기물에서 끌어 옮길 점과 고리. 고른 것이 자유형이 아니면 null. */
+  cage: Cage | null;
+  /** 점을 끄는 중이면 true, 객체를 통째로 옮기는 중이면 false. */
+  shaping: boolean;
+  onShaping(on: boolean): void;
   /** 획을 문서에 남긴다. 거부되면 false. */
   onStrokeEnd(): Promise<boolean>;
   onError(message: string): void;
@@ -60,7 +66,7 @@ const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && target.closest("input, select, textarea") !== null;
 
 export function Viewport(props: ViewportProps) {
-  const { objects, stage, selectedIds, kiln, sculpt, pierce, onSelect, onTransform, onPierce, onStrokeEnd, onError, onShapeError, children, ref } = props;
+  const { objects, stage, selectedIds, kiln, sculpt, pierce, cage, shaping, onSelect, onTransform, onPierce, onGrip, onReshape, onShaping, onStrokeEnd, onError, onShapeError, children, ref } = props;
   const container = useRef<HTMLDivElement>(null);
   const scene = useRef<ViewportScene | null>(null);
   const shapes = useRef(new Map<string, ShapeJob>());
@@ -73,6 +79,8 @@ export function Viewport(props: ViewportProps) {
     onSelect,
     onTransform,
     onPierce,
+    onGrip,
+    onReshape,
     canSculpt: (id) => {
       const job = shapes.current.get(id);
       return job !== undefined && !job.busy && !job.saving && job.done === job.wanted;
@@ -102,6 +110,8 @@ export function Viewport(props: ViewportProps) {
       onStrokeEnd: (id) => events.current.onStrokeEnd(id),
       onSculptError: (reason) => events.current.onSculptError(reason),
       onMeasure: (next) => events.current.onMeasure(next),
+      onGrip: (grip) => events.current.onGrip(grip),
+      onReshape: (grip, to, done) => events.current.onReshape(grip, to, done),
     });
     scene.current = created;
     shapes.current.clear();
@@ -115,6 +125,9 @@ export function Viewport(props: ViewportProps) {
   useEffect(() => scene.current!.setSculpt(sculpt), [sculpt]);
   useEffect(() => scene.current!.setPierce(pierce), [pierce]);
   useEffect(() => scene.current!.setMeasure(measuring), [measuring]);
+  const bars = shaping && !measuring ? cage : null;
+  useEffect(() => scene.current!.setCage(bars), [bars]);
+  const barred = bars !== null;
   useEffect(() => scene.current!.setOrthographic(flat), [flat]);
   const empty = objects.length === 0;
   useEffect(() => {
@@ -155,7 +168,7 @@ export function Viewport(props: ViewportProps) {
       job.wanted = jobOf(object);
       if (!job.busy) void pump(id, job);
     }
-  }, [objects, selectedIds, kiln, sculpt, pierce, measuring, redraw, onShapeError]);
+  }, [objects, selectedIds, kiln, sculpt, pierce, measuring, barred, redraw, onShapeError]);
 
   const stageKey = stage?.key ?? null;
   const spread = stage?.spread ?? false;
@@ -190,6 +203,7 @@ export function Viewport(props: ViewportProps) {
 
   const choose = (next: GizmoMode) => {
     setMode(next);
+    onShaping(false);
     scene.current?.setGizmo(next);
   };
   const fit = () => (spread ? scene.current?.lineUp() : scene.current?.fit());
@@ -199,6 +213,7 @@ export function Viewport(props: ViewportProps) {
   press.current = (key) => {
     if (key === "v" && movable) choose("translate");
     if (key === "r" && movable) choose("rotate");
+    if (key === "e" && movable && cage) onShaping(true);
     if (key === "m" && objects.length > 0) setMeasuring(!measuring);
     if (key === "escape") setMeasuring(false);
     if (key === "4") setFlat(!flat);
@@ -221,11 +236,21 @@ export function Viewport(props: ViewportProps) {
     <div className="viewport">
       <div ref={container} className="canvas" />
       <div className="viewport-tools left">
+        {cage && (
+          <IconButton
+            icon="points"
+            label="점 끌기"
+            keys="E"
+            pressed={movable && shaping}
+            disabled={!movable}
+            onClick={() => onShaping(true)}
+          />
+        )}
         <IconButton
           icon="move"
           label="이동"
           keys="V"
-          pressed={movable && mode === "translate"}
+          pressed={movable && !barred && mode === "translate"}
           disabled={!movable}
           onClick={() => choose("translate")}
         />
@@ -233,7 +258,7 @@ export function Viewport(props: ViewportProps) {
           icon="rotate"
           label="회전"
           keys="R"
-          pressed={movable && mode === "rotate"}
+          pressed={movable && !barred && mode === "rotate"}
           disabled={!movable}
           onClick={() => choose("rotate")}
         />

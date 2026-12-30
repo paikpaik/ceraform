@@ -162,6 +162,26 @@ fn canvas(plain: &Generator) -> Result<Canvas, AppError> {
             let lean = (last[0] - first[0]).atan2(last[1] - first[1]).to_degrees();
             slab(lean, Some([base_mm, coil_mm]))
         }
+        Generator::Freeform {
+            ref rings,
+            wall_mm,
+            rim_mm,
+            floor_mm,
+            ..
+        } => {
+            // 둘레의 평균 반지름과 높이로 어림한다.
+            let middle = |ring: &[[f64; 3]]| {
+                let mean = |of: &dyn Fn(&[f64; 3]) -> f64| {
+                    ring.iter().map(of).sum::<f64>() / ring.len() as f64
+                };
+                let [x, z] = [mean(&|p| p[0]), mean(&|p| p[2])];
+                [mean(&|p| (p[0] - x).hypot(p[2] - z)), mean(&|p| p[1])]
+            };
+            let (first, last) = (middle(&rings[0]), middle(&rings[rings.len() - 1]));
+            let lean = (last[0] - first[0]).atan2(last[1] - first[1]).to_degrees();
+            let wall = wall_mm.max(rim_mm.unwrap_or(wall_mm));
+            slab(lean, Some([floor_mm, wall]))
+        }
         Generator::Wheel { .. }
         | Generator::Bowl { .. }
         | Generator::Coil { .. }

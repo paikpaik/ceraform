@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { coilView, generateMesh, trayView, wheelSection } from "../../bridge/commands";
 import type { Coil, DocumentView, FeetForm, Generator, Part, Plan, Point, Tray, SceneObject, Transform, Vec3 } from "../../bridge/model";
 import { circleOf, settleCoil } from "../coil/coil";
+import { sizeOf } from "../freeform/freeform";
 import { changeForm, FEET_KINDS, grounded, kindOf, notchesFor } from "../feet/feet";
 import { dividersFor, reshape, settle } from "../tray/tray";
 import { partAt, withPart, type PartPath } from "../inspector/parts";
@@ -180,6 +181,8 @@ export async function describe(generator: Generator, path: PartPath = []): Promi
       const rows = await coilView(generator);
       return { ...generator, stacked: { rows: rows.length, diametersMm: rows.map((r) => r.diameterMm) } };
     }
+    case "freeform":
+      return { ...generator, measured: { widthMm: sizeOf(generator, 0), heightMm: sizeOf(generator, 1), depthMm: sizeOf(generator, 2) } };
     case "tray": {
       const { cells } = await trayView(generator);
       const span = (points: Point[], axis: 0 | 1) => {

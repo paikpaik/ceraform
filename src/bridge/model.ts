@@ -10,6 +10,7 @@ export type Generator =
   | { type: "cylinder"; diameterMm: number; heightMm: number; wallMm: number | null }
   | Handle
   | Coil
+  | Freeform
   | { type: "bowl"; diameterMm: number; heightMm: number; footMm: number; wallMm: number }
   | Wheel
   | Tray
@@ -55,6 +56,20 @@ export interface Coil {
   baseMm: number;
   /** 코일 자국을 매끈하게 다듬은 면. */
   smoothed: "none" | "inside" | "outside" | "both";
+}
+
+/** 고리마다 놓인 점을 매끈하게 지나는 겉면으로 만든 기물. 둥글지 않아도 된다. */
+export interface Freeform {
+  type: "freeform";
+  /** 바닥에서 입구까지. 점은 위에서 볼 때 +X에서 시작해 반시계 방향이고 고리마다 개수가 같다. 맨 아래 고리는 높이가 0이다. */
+  rings: Vec3[][];
+  /** 벽에 직각으로 잰 바닥 쪽 두께. */
+  wallMm: number;
+  /** 입구 쪽 두께. 사이는 고르게 바뀐다. null이면 바닥 쪽과 같다. */
+  rimMm: number | null;
+  floorMm: number;
+  /** 안쪽 바닥과 벽 사이를 둥글리는 크기. */
+  cornerMm: number;
 }
 
 /** 옆에서 본 코일 한 줄. center는 path와 같은 좌표다. */

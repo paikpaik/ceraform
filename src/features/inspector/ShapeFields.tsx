@@ -2,6 +2,7 @@ import { NumberField } from "../../components/NumberField";
 import { Segmented } from "../../components/Segmented";
 import type { Generator, Handle, Opening } from "../../bridge/model";
 import { CoilFields } from "../coil/CoilFields";
+import { FreeformFields } from "../freeform/FreeformFields";
 import { FeetFields } from "../feet/FeetFields";
 import { tapered } from "../objects/presets";
 import { TrayFields } from "../tray/TrayFields";
@@ -132,6 +133,8 @@ export function ShapeFields({ generator, onCommit, onPreview }: ShapeFieldsProps
     }
     case "coil":
       return <CoilFields coil={g} onCommit={onCommit} onPreview={onPreview} />;
+    case "freeform":
+      return <FreeformFields shape={g} onCommit={onCommit} onPreview={onPreview} />;
     case "box":
     case "cylinder": {
       // 속을 비울 때 안쪽이 남도록 두께를 고른다.

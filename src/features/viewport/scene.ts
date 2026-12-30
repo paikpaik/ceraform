@@ -6,6 +6,8 @@ import * as api from "../../bridge/commands";
 import type { MeshData, MovedVertices } from "../../bridge/mesh";
 import type { Brush, Clay, Mold, MoldKind, MoldShape, Ray, SceneObject, Transform, Vec3 } from "../../bridge/model";
 import type { Kiln } from "../glaze/glazes";
+import type { Grip } from "../freeform/freeform";
+import { createCage, type Cage } from "./cage";
 import { ClayMaterial } from "./glaze";
 import { createMeasure, type Hit, type Measured } from "./measure";
 import { createGrid, creasedGeometry, outlineMaterial, sculptGeometry } from "./shading";
@@ -41,6 +43,10 @@ export interface SceneEvents {
   onSculptError(reason: unknown): void;
   /** 재기 도구로 고른 점이 바뀌었다. */
   onMeasure(measured: Measured | null): void;
+  /** 자유형 기물의 점을 잡았다. */
+  onGrip(grip: Grip): void;
+  /** 잡은 점을 끈다. 자리는 기물 자신의 축 기준이고, 처음 자리면 null이다. 손을 떼면 done이다. */
+  onReshape(grip: Grip, to: Vec3 | null, done: boolean): void;
 }
 
 export interface ViewportScene {
@@ -52,6 +58,8 @@ export interface ViewportScene {
   setSculpt(target: { id: string; brush: Brush } | null): void;
   /** 누르면 구멍을 낼 객체. 구멍 도구를 쓰지 않으면 null. */
   setPierce(target: PierceTarget | null): void;
+  /** 끌어 옮길 점과 고리. 자유형 기물을 고치지 않으면 null. */
+  setCage(next: Cage | null): void;
   /** 표면을 눌러 재는 동안 true. 조각과 구멍 도구보다 먼저다. */
   setMeasure(on: boolean): void;
   /** 원근 없이 보기. */
@@ -150,6 +158,7 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
     ground.scale.setScalar(reach * 8);
   };
 
+  const cage = createCage(scene, renderer.getPixelRatio());
   const measure = createMeasure(container, events.onMeasure);
   let measuring = false;
 
@@ -220,7 +229,7 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
 
   /** 편집용 표시와 other 객체들을 감춘 채 그리고, 화면은 원래대로 되돌린다. */
   const drawClean = <T,>(eye: THREE.Camera, others: THREE.Object3D[], draw: () => T): T => {
-    const hidden = [gizmo.getHelper(), ring, ...[...meshes.values()].map((mesh) => mesh.children[0]), ...others];
+    const hidden = [gizmo.getHelper(), ring, cage.group, ...[...meshes.values()].map((mesh) => mesh.children[0]), ...others];
     const before = hidden.map((thing) => thing.visible);
     hidden.forEach((thing) => (thing.visible = false));
     light();
@@ -366,6 +375,56 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
   container.addEventListener("pointerup", onSculptUp);
   container.addEventListener("pointercancel", onSculptUp);
 
+  // 자유형 기물의 점. 화면과 나란한 면에서 끈다.
+  let grab: { grip: Grip; from: Vec3; plane: THREE.Plane; offset: THREE.Vector3 } | null = null;
+  const gripAt = (event: PointerEvent) => {
+    if (measuring || pierce || !cage.current || event.target !== renderer.domElement) return null;
+    const rect = renderer.domElement.getBoundingClientRect();
+    const at = new THREE.Vector2(
+      ((event.clientX - rect.left) / rect.width) * 2 - 1,
+      1 - ((event.clientY - rect.top) / rect.height) * 2,
+    );
+    return cage.pick(at, rect, camera, parts.children);
+  };
+  const onCageDown = (event: PointerEvent) => {
+    const grip = event.button === 0 && !grab ? gripAt(event) : null;
+    if (!grip) return;
+    const from = cage.current!.rings[grip.ring][grip.point!];
+    const start = cage.world(from);
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()), start);
+    const hit = aim(event).ray.intersectPlane(plane, new THREE.Vector3());
+    if (!hit) return;
+    grab = { grip, from, plane, offset: start.sub(hit) };
+    orbit.enabled = false;
+    renderer.domElement.setPointerCapture(event.pointerId);
+    events.onGrip(grip);
+  };
+  /** 끌어간 자리. 1mm에 맞추되 움직이지 않은 방향은 원래 값을 지킨다. */
+  const draggedTo = (event: PointerEvent): Vec3 | null => {
+    const hit = grab && aim(event).ray.intersectPlane(grab.plane, new THREE.Vector3());
+    if (!grab || !hit) return null;
+    const { from } = grab;
+    const to = cage.local(hit.add(grab.offset)).toArray().map((v, i) => (Math.abs(v - from[i]) < 0.5 ? from[i] : Math.round(v))) as Vec3;
+    return to.every((v, i) => v === from[i]) ? null : to;
+  };
+  const onCageMove = (event: PointerEvent) => {
+    if (grab) events.onReshape(grab.grip, draggedTo(event), false);
+    else if (event.buttons === 0 && cage.current) container.style.cursor = gripAt(event) ? "grab" : "";
+  };
+  const releaseCage = (to: Vec3 | null) => {
+    if (!grab) return;
+    const { grip } = grab;
+    grab = null;
+    orbit.enabled = true;
+    events.onReshape(grip, to, true);
+  };
+  const onCageUp = (event: PointerEvent) => releaseCage(draggedTo(event));
+  const onCageCancel = () => releaseCage(null);
+  container.addEventListener("pointerdown", onCageDown, { capture: true });
+  container.addEventListener("pointermove", onCageMove);
+  container.addEventListener("pointerup", onCageUp);
+  container.addEventListener("pointercancel", onCageCancel);
+
   let pierce: PierceTarget | null = null;
   const surfaceAt = (id: string, event: PointerEvent) => {
     const mesh = meshes.get(id);
@@ -405,7 +464,7 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
   // 클릭으로 선택. 카메라를 돌리거나 기즈모를 잡은 경우는 제외한다.
   let pressed: { x: number; y: number } | null = null;
   const onPointerDown = (event: PointerEvent) => {
-    pressed = event.button === 0 && (measuring || (!gizmo.axis && !sculpt)) ? { x: event.clientX, y: event.clientY } : null;
+    pressed = event.button === 0 && !grab && (measuring || (!gizmo.axis && !sculpt)) ? { x: event.clientX, y: event.clientY } : null;
   };
   const onPointerUp = (event: PointerEvent) => {
     if (!pressed) return;
@@ -488,9 +547,18 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
       }
       // 여러 개를 고른 동안에는 옮기지 않는다.
       const selected = selectedIds.length === 1 ? meshes.get(selectedIds[0]) : undefined;
-      if (!selected || sculpt || pierce || measuring) gizmo.detach();
+      if (!selected || sculpt || pierce || measuring || cage.current) gizmo.detach();
       else if (gizmo.object !== selected) gizmo.attach(selected);
+      if (cage.current) cage.place(meshes.get(cage.current.id));
       measure.refresh();
+      requestRender();
+    },
+    setCage(next) {
+      cage.set(next);
+      if (next) {
+        gizmo.detach();
+        cage.place(meshes.get(next.id));
+      } else container.style.cursor = "";
       requestRender();
     },
     setGeometry(id, data) {
@@ -636,6 +704,11 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
       container.removeEventListener("pointermove", onMeasureMove);
       container.removeEventListener("pointerleave", onMeasureLeave);
       measure.dispose();
+      container.removeEventListener("pointerdown", onCageDown, { capture: true });
+      container.removeEventListener("pointermove", onCageMove);
+      container.removeEventListener("pointerup", onCageUp);
+      container.removeEventListener("pointercancel", onCageCancel);
+      cage.dispose();
       container.removeEventListener("pointerup", onSculptUp);
       container.removeEventListener("pointercancel", onSculptUp);
       sculpt = null;

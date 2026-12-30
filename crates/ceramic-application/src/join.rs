@@ -1,7 +1,7 @@
 //! 파트 합치기와 빼기.
 
 use crate::feet::{attached, ALREADY};
-use crate::model::{build_mesh, coil_of, handle_of, tray_of, RADIAL_SEGMENTS};
+use crate::model::{build_mesh, coil_of, freeform_of, handle_of, tray_of, RADIAL_SEGMENTS};
 use crate::wheel::section_of;
 use crate::AppError;
 use ceramic_domain::{BooleanOperation, Generator, Part, Transform};
@@ -265,6 +265,7 @@ fn cavity(generator: &Generator) -> Result<Option<TriangleMesh>, AppError> {
                 .expect("코일이다")?
                 .cavity(RADIAL_SEGMENTS)?,
         ),
+        Generator::Freeform { .. } => Some(freeform_of(generator).expect("자유형이다")?.cavity()?),
         Generator::Bowl {
             diameter_mm,
             height_mm,

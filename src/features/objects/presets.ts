@@ -1,6 +1,7 @@
 import type { Generator, Plan, Point, SceneObject, Transform, Vec3, Wheel } from "../../bridge/model";
 import type { IconName } from "../../components/Icon";
 import { firstOf, leftOf } from "../coil/coil";
+import { extentOf, reachAt, thicknessAt } from "../freeform/freeform";
 import { planSize } from "../tray/tray";
 import { smoothSpans, spanAt } from "../profile/curve";
 
@@ -13,6 +14,7 @@ export const SHAPE_LABELS: Record<ShapeKind, string> = {
   cylinder: "원통",
   coil: "코일",
   bowl: "핀치볼",
+  freeform: "자유형",
   sweep: "손잡이",
   spout: "물대",
 };
@@ -40,6 +42,7 @@ export function iconOf(generator: Generator): IconName {
     case "box":
     case "cylinder":
     case "coil":
+    case "freeform":
     case "sweep":
     case "spout":
     case "lid":
@@ -82,19 +85,20 @@ export function isSculpted(generator: Generator): boolean {
 /** 두께가 고르다고 볼 수 없어 점검이 필요한 형상인지. */
 export function hasUnevenWall(generator: Generator): boolean {
   if (generator.type === "boolean") return generator.parts.some((part) => hasUnevenWall(part.generator));
-  return generator.type === "sculpted" || (generator.type === "wheel" && generator.inner !== null);
+  return generator.type === "sculpted" || generator.type === "freeform" || (generator.type === "wheel" && generator.inner !== null);
 }
 
 /** 속이 비어 무언가를 담을 수 있는 형상인지. */
 export function isVessel(generator: Generator): boolean {
   const shape = foundation(generator);
-  return shape.type === "coil" || shape.type === "bowl" || shape.type === "wheel" || shape.type === "tray" || ((shape.type === "box" || shape.type === "cylinder") && shape.wallMm !== null);
+  return shape.type === "coil" || shape.type === "freeform" || shape.type === "bowl" || shape.type === "wheel" || shape.type === "tray" || ((shape.type === "box" || shape.type === "cylinder") && shape.wallMm !== null);
 }
 
 /** 입구에 맞는 뚜껑을 만들 수 있는 형상인지. 판 기물은 원이거나 각진 사각형이어야 한다. */
 export function takesLid(generator: Generator): boolean {
   const shape = foundation(generator);
   if (shape.type === "coil" && shape.plan) return shape.plan.type === "ellipse" && shape.plan.widthMm === shape.plan.depthMm;
+  if (shape.type === "freeform") return false;
   if (shape.type !== "tray") return isVessel(generator);
   const { plan } = shape;
   return plan.type === "ellipse" ? plan.widthMm === plan.depthMm : plan.type === "rectangle" && plan.cornerMm === 0;
@@ -154,6 +158,12 @@ export function bodyOf(generator: Generator): Body | null {
         wallAt: (y) => radiusAt(path, y - first + path[0][1]),
         left: shape.plan?.type === "drawn" ? leftOf(shape.plan) : 0,
       };
+    }
+    case "freeform": {
+      const { rings } = shape;
+      const height = extentOf(shape, 1)[1];
+      const [right, left] = reachAt(rings, height / 2);
+      return { height, wallAt: (y) => reachAt(rings, y)[0] - thicknessAt(shape, y) / 2, left: left - right };
     }
     case "wheel": {
       const { outer, inner, wallMm } = shape;
@@ -278,6 +288,8 @@ export function spanX(generator: Generator): [number, number] {
       const half = generator.plan ? planSize(generator.plan)[0] / 2 : 0;
       return [-half, half];
     }
+    case "freeform":
+      return extentOf(generator, 0);
     case "sculpted":
       return spanX(generator.source);
     case "boolean": {
@@ -344,6 +356,20 @@ const DEFAULTS: Record<BasicKind, Generator> = {
     rows: [],
     baseMm: 7,
     smoothed: "none",
+  },
+  freeform: {
+    type: "freeform",
+    rings: [
+      [[40.03, 0, 0], [30.02, 0, -26.49], [-0.51, 0, -33.99], [-24.03, 0, -20.5], [-33.04, 0, 0], [-24.53, 0, 20.99], [-0.51, 0, 29.99], [25.02, 0, 22.49]],
+      [[61.56, 18, 0], [46.04, 18, -40.49], [-0.51, 18, -51.99], [-36.54, 18, -31.49], [-50.06, 18, 0], [-37.05, 18, 31.99], [-0.51, 18, 45.99], [38.53, 18, 33.99]],
+      [[69.07, 40, 0], [51.05, 40, -45.49], [-0.51, 40, -57.99], [-40.55, 40, -34.99], [-55.56, 40, 0], [-41.55, 40, 35.49], [-0.51, 40, 50.99], [43.04, 40, 37.99]],
+      [[64.06, 62, 0], [47.54, 62, -41.99], [-0.51, 62, -53.99], [-38.05, 62, -32.99], [-52.06, 62, 0], [-38.55, 62, 32.99], [-0.51, 62, 47.49], [40.03, 62, 35.49]],
+      [[53.55, 78.99, 0], [39.53, 80.99, -34.99], [-0.51, 82.99, -44.99], [-31.54, 82.99, -27.49], [-43.55, 81.49, 0], [-32.04, 78.99, 27.49], [-0.51, 77.49, 39.49], [33.03, 77.49, 29.49]],
+    ],
+    wallMm: 6,
+    rimMm: null,
+    floorMm: 7,
+    cornerMm: 8,
   },
 };
 

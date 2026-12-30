@@ -368,6 +368,13 @@ main { display: flex; flex-direction: column; min-width: 0; }
 .point { fill: #fff; stroke: var(--cobalt); cursor: grab; }
 .point:hover { fill: var(--cobalt-wash); }
 .point.selected { fill: var(--cobalt); }
+.point.behind { fill-opacity: 0.6; stroke-opacity: 0.55; }
+.freeform .plane + .plane { border-left: 1px solid var(--line); }
+.plane .rib { fill: none; stroke: #cdbcae; }
+.plane .line { fill: #c79a7816; stroke: #8a6a52; }
+.plane .reach { fill: none; stroke: transparent; pointer-events: stroke; cursor: pointer; }
+.plane .hoop:hover .line, .plane .hoop.selected .line { stroke: var(--cobalt); }
+.plane .caption { fill: var(--ink-soft); pointer-events: none; }
 .add { fill: #fff; stroke: #9aa5b8; cursor: copy; }
 .add:hover { stroke: var(--cobalt); fill: var(--cobalt-wash); }
 .tray-plan .rim { fill: #c79a7840; stroke: #8a6a52; }
