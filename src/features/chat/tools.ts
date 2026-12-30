@@ -575,7 +575,7 @@ const TOOLS: Record<string, Tool> = {
     const { object, mold, report } = await change(studio, async (doc) => {
       const object = findObject(doc, wanted, studio.selectedIds);
       if (!canMold(object.generator)) {
-        throw new Error(`'${object.name}'은(는) 몰드를 만들 수 없습니다. 물레 기물, 볼, 원통, 코일처럼 둥근 기물만 되고 손으로 빚은 기물은 안 됩니다`);
+        throw new Error(`'${object.name}'은(는) 몰드를 만들 수 없습니다. 물레 기물, 볼, 원통, 둥근 바닥의 코일처럼 둥근 기물만 되고 손으로 빚은 기물은 안 됩니다`);
       }
       const mold = moldFrom(args, object.mold);
       // 만들 수 없는 치수는 문서에 넣기 전에 이유와 함께 거절한다.

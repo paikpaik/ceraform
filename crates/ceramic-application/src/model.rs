@@ -60,12 +60,7 @@ pub fn build_mesh(generator: &Generator) -> Result<TriangleMesh, AppError> {
         Generator::Sweep { .. } => handle_of(generator)
             .expect("손잡이다")
             .and_then(|handle| handle.mesh()),
-        Generator::Coil {
-            path,
-            coil_mm,
-            base_mm,
-            smoothed,
-        } => geo::coil_vessel(path, *coil_mm, *base_mm, *smoothed)?.mesh(RADIAL_SEGMENTS),
+        Generator::Coil { .. } => coil_of(generator).expect("코일이다")?.mesh(RADIAL_SEGMENTS),
         &Generator::Bowl {
             diameter_mm,
             height_mm,
@@ -144,6 +139,59 @@ pub(crate) fn handle_of(generator: &Generator) -> Option<Result<geo::Handle, geo
         ends: [start, end.map_or(start, |e| [e.width_mm, e.thickness_mm])],
         flare: *flare_mm,
     }))
+}
+
+/// 코일 기물이면 쌓은 모양을 만든다.
+pub(crate) fn coil_of(
+    generator: &Generator,
+) -> Option<Result<geo::CoilVessel, geo::GeometryError>> {
+    let Generator::Coil {
+        plan,
+        path,
+        coil_mm,
+        tip_mm,
+        rows,
+        base_mm,
+        smoothed,
+    } = generator
+    else {
+        return None;
+    };
+    let rows: Vec<_> = rows
+        .iter()
+        .map(|r| (r.row as usize - 1, r.coil_mm))
+        .collect();
+    Some(geo::coil_vessel(&geo::CoilSpec {
+        plan: plan.as_ref().map(plan_of).as_ref(),
+        path,
+        coil: *coil_mm,
+        tip: *tip_mm,
+        rows: &rows,
+        base: *base_mm,
+        smoothed: *smoothed,
+    }))
+}
+
+/// 옆에서 본 코일 한 줄. 완성 크기이고 중심은 벽 중심선과 같은 좌표다.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoilRowView {
+    pub center: [f64; 2],
+    pub diameter_mm: f64,
+}
+
+pub fn coil_view(generator: &Generator) -> Result<Vec<CoilRowView>, AppError> {
+    generator.validate()?;
+    let vessel = coil_of(generator)
+        .ok_or_else(|| AppError::Invalid("코일 기물이 아닌 객체입니다".into()))??;
+    Ok(vessel
+        .rows
+        .iter()
+        .map(|row| CoilRowView {
+            center: row.center,
+            diameter_mm: row.diameter,
+        })
+        .collect())
 }
 
 pub(crate) fn plan_of(plan: &Plan) -> geo::Plan {
@@ -312,8 +360,8 @@ pub struct Inspection {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CoilPlan {
-    pub diameter_mm: f64,
-    /// 아래에서부터 한 줄씩 필요한 길이.
+    /// 아래에서부터 한 줄씩의 굵기와 필요한 길이.
+    pub diameters_mm: Vec<f64>,
     pub lengths_mm: Vec<f64>,
 }
 
@@ -334,18 +382,7 @@ pub fn inspect(generator: &Generator, clay: &Clay) -> Result<Inspection, AppErro
     let forming_volume_cm3 = finished_volume_cm3 * k.powi(3);
     let trapped_voids = mesh.shell_volumes().iter().filter(|&&v| v < 0.0).count();
     // 합친 형상의 코일은 바탕이 되는 첫 파트를 보고 안내한다.
-    let vessel = match foundation(generator) {
-        Generator::Coil {
-            path,
-            coil_mm,
-            base_mm,
-            smoothed,
-        } => Some((
-            geo::coil_vessel(path, *coil_mm, *base_mm, *smoothed)?,
-            *coil_mm,
-        )),
-        _ => None,
-    };
+    let vessel = coil_of(foundation(generator)).transpose()?;
     let (capacity_mm3, spill) = if trapped_voids == 0 {
         capacity(generator, &mesh)?
     } else {
@@ -373,9 +410,9 @@ pub fn inspect(generator: &Generator, clay: &Clay) -> Result<Inspection, AppErro
         clay_mass_g: clay_volume_cm3 * clay.density_g_per_cm3,
         capacity_ml: capacity_mm3.map(|v| v / 1000.0),
         spills_at_mm,
-        coils: vessel.map(|(v, diameter)| CoilPlan {
-            diameter_mm: diameter * k,
-            lengths_mm: v.radii.iter().map(|r| 2.0 * PI * r * k).collect(),
+        coils: vessel.map(|v| CoilPlan {
+            diameters_mm: v.rows.iter().map(|r| r.diameter * k).collect(),
+            lengths_mm: v.rows.iter().map(|r| r.length * k).collect(),
         }),
         trapped_voids,
         tips_at_deg: (feet_drop(generator) > 0.0).then(|| tipping(&mesh)),
@@ -412,12 +449,7 @@ fn capacity(
             let space = section_of(generator)?.cavity(RADIAL_SEGMENTS)?;
             Some(space.volume())
         }
-        Generator::Coil {
-            ref path,
-            coil_mm,
-            base_mm,
-            smoothed,
-        } => Some(geo::coil_vessel(path, coil_mm, base_mm, smoothed)?.capacity()),
+        Generator::Coil { .. } => Some(coil_of(generator).expect("코일이다")?.capacity()?),
         Generator::Box {
             width_mm,
             depth_mm,
@@ -450,12 +482,7 @@ fn capacity(
 /// 준비할 점토의 완성 기준 부피(mm³). `mesh`는 `generator`로 만든 형상이다.
 fn clay_volume(generator: &Generator, mesh: &TriangleMesh) -> Result<f64, AppError> {
     Ok(match generator {
-        Generator::Coil {
-            path,
-            coil_mm,
-            base_mm,
-            smoothed,
-        } => geo::coil_vessel(path, *coil_mm, *base_mm, *smoothed)?.raw_clay_volume(),
+        Generator::Coil { .. } => coil_of(generator).expect("코일이다")?.raw_clay_volume()?,
         // 굽은 깎아서 만들므로 깎기 전의 양이 필요하다.
         Generator::Wheel { .. } => thrown_of(generator)?.mesh(RADIAL_SEGMENTS)?.volume(),
         Generator::Boolean {

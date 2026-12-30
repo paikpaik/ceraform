@@ -1,4 +1,4 @@
-import type { Feet, FeetForm, Generator, SceneObject } from "../../bridge/model";
+import type { Feet, FeetForm, Generator, Plan, SceneObject } from "../../bridge/model";
 import { foundation } from "../objects/presets";
 import { planSize } from "../tray/tray";
 
@@ -52,6 +52,11 @@ export function takesFeet(generator: Generator): boolean {
   return baseOf(generator) !== null && !carved(generator) && feetDrop(generator) === 0;
 }
 
+function cornersIn(plan: Plan): number {
+  if (plan.type === "ellipse") return 0;
+  return plan.type === "polygon" ? plan.sides : plan.type === "rectangle" ? 4 : plan.outline.length;
+}
+
 /** 바닥의 [너비, 깊이]와 모서리 수. 기본 크기를 고르는 데 쓴다. */
 function baseOf(generator: Generator): { size: [number, number]; corners: number } | null {
   const shape = foundation(generator);
@@ -64,6 +69,10 @@ function baseOf(generator: Generator): { size: [number, number]; corners: number
     case "bowl":
       return circle(Math.max(shape.footMm, shape.diameterMm * 0.35));
     case "coil":
+      if (shape.plan) {
+        const [w, d] = planSize(shape.plan);
+        return { size: [w + shape.coilMm, d + shape.coilMm], corners: cornersIn(shape.plan) };
+      }
       return circle(2 * shape.path[0][0] + shape.coilMm);
     case "wheel":
       return circle(Math.max(2 * shape.outer[0][0], Math.max(...shape.outer.map((p) => p[0])) / 2));
@@ -76,8 +85,7 @@ function baseOf(generator: Generator): { size: [number, number]; corners: number
       const { plan } = shape;
       const less = 2 * shape.heightMm * Math.tan((shape.leanDeg * Math.PI) / 180);
       const [w, d] = planSize(plan);
-      const corners = { polygon: plan.type === "polygon" ? plan.sides : 0, rectangle: 4, ellipse: 0, drawn: plan.type === "drawn" ? plan.outline.length : 0 };
-      return { size: [w - less, d - less], corners: corners[plan.type] };
+      return { size: [w - less, d - less], corners: cornersIn(plan) };
     }
     default:
       return null;

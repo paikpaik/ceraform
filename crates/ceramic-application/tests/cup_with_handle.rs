@@ -231,6 +231,9 @@ fn templates_are_scaled_to_forming_size_once() {
 #[test]
 fn coil_vessel_reports_coils_in_forming_size() {
     let generator = Generator::Coil {
+        plan: None,
+        tip_mm: None,
+        rows: Vec::new(),
         path: vec![[40.0, 0.0], [40.0, 80.0]],
         coil_mm: 10.0,
         base_mm: 8.0,
@@ -241,7 +244,7 @@ fn coil_vessel_reports_coils_in_forming_size() {
     let coils = report.coils.unwrap();
     let k = clay.forming_scale();
     assert_eq!(coils.lengths_mm.len(), 11);
-    assert!((coils.diameter_mm - 10.0 * k).abs() < 1e-9);
+    assert!((coils.diameters_mm[0] - 10.0 * k).abs() < 1e-9);
     assert!((coils.lengths_mm[0] - std::f64::consts::TAU * 40.0 * k).abs() < 1e-6);
     assert!(report.capacity_ml.unwrap() > 300.0);
     // 준비할 점토는 눌러 붙인 뒤의 부피보다 많다.

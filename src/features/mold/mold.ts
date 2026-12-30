@@ -34,7 +34,10 @@ export const bodyOf = (generator: Generator): Generator =>
   generator.type === "boolean" ? bodyOf(generator.parts[0].generator) : generator;
 
 const ROUND: Generator["type"][] = ["wheel", "bowl", "cylinder", "coil"];
-export const canMold = (generator: Generator) => ROUND.includes(bodyOf(generator).type);
+export function canMold(generator: Generator) {
+  const body = bodyOf(generator);
+  return ROUND.includes(body.type) && !(body.type === "coil" && body.plan);
+}
 
 export const formingScale = ({ dryingRate, firingRate }: Clay) => 1 / ((1 - dryingRate) * (1 - firingRate));
 

@@ -36,7 +36,7 @@ mod wheel;
 pub use areas::{areas, Area};
 pub use boolean::{boolean, refine, self_intersects, tidy, BooleanOp, MAX_SCULPT_TRIANGLES};
 pub use bowl::{bowl, Bowl};
-pub use coil::{coil_vessel, CoilVessel};
+pub use coil::{coil_vessel, CoilRow, CoilSpec, CoilVessel};
 pub use drawing::{hatch, Align, Drawing, Line, Mark};
 pub use extrude::{block, extrude, open_box};
 pub use feet::{Feet, FeetForm, LegShape, Notches, Underside};

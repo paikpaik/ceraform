@@ -24,6 +24,7 @@ export function Measurements({ id, revision }: { id: string; revision: number })
 
   if (!report) return null;
   const { finished, forming, coils } = report;
+  const varied = coils !== null && rangeOf(coils.diametersMm).includes("–");
   return (
     <div className="facts">
       {report.trappedVoids > 0 && (
@@ -80,7 +81,7 @@ export function Measurements({ id, revision }: { id: string; revision: number })
           <div>
             <dt>코일</dt>
             <dd>
-              지름 {mm(coils.diameterMm)} mm, {coils.lengthsMm.length}줄,{" "}
+              지름 {rangeOf(coils.diametersMm)} mm, {coils.lengthsMm.length}줄,{" "}
               {(coils.lengthsMm.reduce((a, b) => a + b, 0) / 1000).toFixed(2)} m
             </dd>
           </div>
@@ -91,13 +92,21 @@ export function Measurements({ id, revision }: { id: string; revision: number })
           <summary>줄별 코일 길이 (성형 크기, 아래부터)</summary>
           <ol>
             {coils.lengthsMm.map((length, i) => (
-              <li key={i}>{Math.round(length)} mm</li>
+              <li key={i}>
+                {Math.round(length)} mm{varied && <small> · 굵기 {mm(coils.diametersMm[i])}</small>}
+              </li>
             ))}
           </ol>
         </details>
       )}
     </div>
   );
+}
+
+/** 굵기가 다르면 가장 가는 줄과 굵은 줄. */
+function rangeOf(sizes: number[]) {
+  const [low, high] = [mm(Math.min(...sizes)), mm(Math.max(...sizes))];
+  return low === high ? low : `${low}–${high}`;
 }
 
 function SizeRow({ name, size, strong }: { name: string; size: Size; strong?: boolean }) {

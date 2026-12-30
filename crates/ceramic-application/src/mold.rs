@@ -1,6 +1,7 @@
 //! 기물에서 석고 몰드 만들기.
 
 use crate::lid::body;
+use crate::model::coil_of;
 use crate::model::{Size, RADIAL_SEGMENTS};
 use crate::wheel::section_of;
 use crate::{AppError, Basis};
@@ -138,12 +139,7 @@ fn master_of(generator: &Generator) -> Result<geo::Master, AppError> {
             height: height_mm,
             recess: None,
         },
-        Generator::Coil {
-            path,
-            coil_mm,
-            base_mm,
-            smoothed,
-        } => geo::coil_vessel(path, *coil_mm, *base_mm, *smoothed)?.master(),
+        coil @ Generator::Coil { plan: None, .. } => coil_of(coil).expect("코일이다")?.master(),
         Generator::Sculpted { .. } => {
             return Err(AppError::Invalid(
                 "손으로 빚은 기물은 좌우가 달라 몰드를 만들 수 없습니다. 빚기 전으로 되돌리면 만들 수 있습니다"

@@ -18,8 +18,16 @@ pub(crate) fn fit_lid(
         Generator::Box {
             wall_mm: Some(_), ..
         } => true,
-        Generator::Tray { plan, .. } => match *plan {
-            Plan::Rectangle { corner_mm: 0.0, .. } => true,
+        Generator::Tray { plan, .. }
+        | Generator::Coil {
+            plan: Some(plan), ..
+        } => match *plan {
+            // 코일은 모서리가 각지게 꺾이지 않는다.
+            Plan::Rectangle { corner_mm: 0.0, .. }
+                if matches!(foundation(pot), Generator::Tray { .. }) =>
+            {
+                true
+            }
             Plan::Ellipse { width_mm, depth_mm } if width_mm == depth_mm => false,
             _ => {
                 return Err(AppError::Invalid(

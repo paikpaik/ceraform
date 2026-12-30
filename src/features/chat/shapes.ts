@@ -1,6 +1,7 @@
 import * as THREE from "three";
-import { generateMesh, trayView, wheelSection } from "../../bridge/commands";
-import type { DocumentView, FeetForm, Generator, Part, Plan, Point, Tray, SceneObject, Transform, Vec3 } from "../../bridge/model";
+import { coilView, generateMesh, trayView, wheelSection } from "../../bridge/commands";
+import type { Coil, DocumentView, FeetForm, Generator, Part, Plan, Point, Tray, SceneObject, Transform, Vec3 } from "../../bridge/model";
+import { circleOf, settleCoil } from "../coil/coil";
 import { changeForm, FEET_KINDS, grounded, kindOf, notchesFor } from "../feet/feet";
 import { dividersFor, reshape, settle } from "../tray/tray";
 import { partAt, withPart, type PartPath } from "../inspector/parts";
@@ -120,7 +121,8 @@ function startOf(key: string, now: unknown, wanted: unknown, whole: Args): unkno
   if (key === "plan" && isRecord(wanted)) {
     const type = PLANS.find((plan) => plan === wanted.type);
     if (wanted.type !== undefined && !type) throw new Error(`plan.type은 ${PLANS.join(", ")} 가운데 하나입니다`);
-    if (type) return reshape(now as Plan, type);
+    if (!now && !type) throw new Error("지금 바닥이 둥급니다. plan.type도 함께 정해 주세요");
+    if (type) return reshape((now as Plan | null) ?? circleOf(whole as unknown as Coil), type);
   }
   return now;
 }
@@ -141,6 +143,7 @@ export function overlay(generator: Generator, patch: Args): Generator {
     return next;
   };
   const next = merge(generator as unknown as Args, patch, "") as unknown as Generator;
+  if (next.type === "coil" && generator.type === "coil") return settleCoil(generator, next);
   if (next.type !== "tray" || generator.type !== "tray") return next;
   return settle(generator, next.dividers && !next.dividers.cuts?.length ? { ...next, dividers: null } : next);
 }
@@ -172,6 +175,10 @@ export async function describe(generator: Generator, path: PartPath = []): Promi
     case "wheel": {
       const { photo, ...shape } = generator;
       return { ...shape, measured: await wheelSize(generator), ...(photo && { tracedFromPhoto: true }) };
+    }
+    case "coil": {
+      const rows = await coilView(generator);
+      return { ...generator, stacked: { rows: rows.length, diametersMm: rows.map((r) => r.diameterMm) } };
     }
     case "tray": {
       const { cells } = await trayView(generator);

@@ -352,6 +352,12 @@ main { display: flex; flex-direction: column; min-width: 0; }
 .parting { fill: none; stroke: #8b95a6; }
 .key { fill: var(--porcelain); stroke: #8b95a6; }
 .trim { stroke: var(--cobalt); fill: none; }
+.coils .floor { fill: #ead9cc; stroke: #8a6a52; }
+.coils circle { fill: #f0e4da; stroke: #8a6a52; }
+.coils .coil { cursor: pointer; }
+.coils .coil:hover circle { fill: #ddc2ae; }
+.coils .coil.selected circle { fill: var(--cobalt-wash); stroke: var(--cobalt); }
+.coil-row { margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .dimensions .trim-label { fill: var(--cobalt-deep); }
 .dimensions { pointer-events: none; font-variant-numeric: tabular-nums; }
 .dimensions path { fill: none; stroke: #7d889b; }

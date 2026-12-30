@@ -2,6 +2,8 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import type { Line } from "../features/chat/talk";
 import { decodeMesh, decodeMoved, type MeshData, type MovedVertices } from "./mesh";
 import type {
+  Coil,
+  CoilRowView,
   Basis,
   Brush,
   Clay,
@@ -112,6 +114,7 @@ export const generateMesh = async (generator: Generator, textures: Texture[] = [
   decodeMesh(await invoke<ArrayBuffer>("generate_mesh", { generator, textures, areas }));
 export const wheelSection = (generator: Wheel) => invoke<WheelSection>("wheel_section", { generator });
 export const trayView = (generator: Tray) => invoke<TrayView>("tray_view", { generator });
+export const coilView = (generator: Coil) => invoke<CoilRowView[]>("coil_view", { generator });
 /** 잰 치수가 value가 되도록 고친 기물. */
 export const fitWheel = (generator: Wheel, measure: WheelMeasure, value: number) =>
   invoke<Wheel>("fit_wheel", { generator, measure, value });
