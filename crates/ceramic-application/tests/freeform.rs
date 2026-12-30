@@ -1,7 +1,7 @@
 //! 자유형 기물이 다른 기능과 함께 쓰인다.
 
 use ceramic_application::{
-    build_glazed, build_mesh, build_surface, inspect, mold_report, Document, Edit,
+    build_glazed, build_mesh, build_surface, inspect, into_freeform, mold_report, Document, Edit,
 };
 use ceramic_domain::{
     BooleanOperation, Clay, Generator, Mold, Part, Project, Texture, Transform, SCHEMA_VERSION,
@@ -42,6 +42,7 @@ fn pebble(wave: f64) -> Generator {
         rim_mm: Some(4.0),
         floor_mm: 7.0,
         corner_mm: 8.0,
+        edges: vec![],
     }
 }
 
@@ -203,8 +204,111 @@ fn it_is_saved_as_written() {
 #[test]
 fn older_files_still_open() {
     let mut old = serde_json::to_value(Document::new().project()).unwrap();
-    old["schemaVersion"] = 14.into();
+    old["schemaVersion"] = 15.into();
     let project: Project = serde_json::from_value(old).unwrap();
     let opened = Document::open(project, "a.ceramic".into()).unwrap();
     assert_eq!(opened.project().schema_version, SCHEMA_VERSION);
+}
+
+/// 이어 만들 수 있는 기물
+const SOURCES: [(&str, &str); 14] = [
+    (
+        "컵",
+        r#"{"type":"wheel","outer":[[28,0],[38,13.69],[41.01,46.95],[42.017,89.983]],"inner":null,"wallMm":4,"floorMm":5,"cornerMm":10,"foot":{"diameterMm":50,"widthMm":5,"heightMm":5},"lip":{"roundness":1,"tiltDeg":0}}"#,
+    ),
+    (
+        "그릇",
+        r#"{"type":"wheel","outer":[[31,0],[51.9,16.91],[68.56,41.78],[75.315,69.632]],"inner":null,"wallMm":4.5,"floorMm":6,"cornerMm":20,"foot":null,"lip":{"roundness":1,"tiltDeg":0}}"#,
+    ),
+    (
+        "접시",
+        r#"{"type":"wheel","outer":[[66,0],[85.14,7.01],[100.56,16.02],[110.994,28.034]],"inner":null,"wallMm":5,"floorMm":6,"cornerMm":15,"foot":null,"lip":{"roundness":1,"tiltDeg":0}}"#,
+    ),
+    (
+        "병",
+        r#"{"type":"wheel","outer":[[38,0],[60,40],[62,90],[26,150],[30,185]],"inner":null,"wallMm":5,"floorMm":7,"cornerMm":12,"foot":null,"lip":{"roundness":1,"tiltDeg":0}}"#,
+    ),
+    (
+        "코일",
+        r#"{"type":"coil","plan":null,"path":[[45,0],[62,45],[50,100]],"coilMm":10,"baseMm":9,"smoothed":"none"}"#,
+    ),
+    (
+        "타원 코일",
+        r#"{"type":"coil","plan":{"type":"ellipse","widthMm":120,"depthMm":80},"path":[[60,0],[72,45],[62,90]],"coilMm":10,"tipMm":7,"baseMm":9,"smoothed":"none"}"#,
+    ),
+    (
+        "네모 코일",
+        r#"{"type":"coil","plan":{"type":"rectangle","widthMm":120,"depthMm":90,"cornerMm":20},"path":[[60,0],[66,45],[60,80]],"coilMm":10,"baseMm":9,"smoothed":"both"}"#,
+    ),
+    (
+        "핀치볼",
+        r#"{"type":"bowl","diameterMm":120,"heightMm":60,"footMm":0,"wallMm":6}"#,
+    ),
+    (
+        "원통",
+        r#"{"type":"cylinder","diameterMm":80,"heightMm":100,"wallMm":5}"#,
+    ),
+    (
+        "상자",
+        r#"{"type":"box","widthMm":100,"depthMm":70,"heightMm":60,"wallMm":6}"#,
+    ),
+    (
+        "팔각 접시",
+        r#"{"type":"tray","plan":{"type":"polygon","sides":8,"diameterMm":180,"cornerMm":0},"heightMm":35,"leanDeg":20,"wallMm":6,"floorMm":6,"lipMm":2,"filletMm":4,"edgeMm":1,"dividers":null}"#,
+    ),
+    (
+        "육각",
+        r#"{"type":"tray","plan":{"type":"polygon","sides":6,"diameterMm":100,"cornerMm":0},"heightMm":80,"leanDeg":0,"wallMm":5,"floorMm":6,"lipMm":1.5,"filletMm":3,"edgeMm":1,"dividers":null}"#,
+    ),
+    (
+        "둥근 네모",
+        r#"{"type":"tray","plan":{"type":"rectangle","widthMm":200,"depthMm":140,"cornerMm":25},"heightMm":40,"leanDeg":8,"wallMm":6,"floorMm":7,"lipMm":3,"filletMm":6,"edgeMm":2,"dividers":null}"#,
+    ),
+    (
+        "그린 바닥",
+        r#"{"type":"tray","plan":{"type":"drawn","outline":[[-80,-50],[80,-50],[80,10],[20,60],[-80,60]],"cornerMm":12},"heightMm":45,"leanDeg":5,"wallMm":6,"floorMm":7,"lipMm":3,"filletMm":6,"edgeMm":2,"dividers":null}"#,
+    ),
+];
+
+#[test]
+fn other_vessels_carry_on_as_points() {
+    let clay = Clay::example();
+    std::thread::scope(|scope| {
+        for (name, text) in SOURCES {
+            let clay = &clay;
+            scope.spawn(move || {
+                // 코일은 자국을 다듬은 모양을 이어받는다.
+                let before = shape(&text.replace(r#""smoothed":"none""#, r#""smoothed":"both""#));
+                let after = into_freeform(&shape(text)).unwrap_or_else(|e| panic!("{name}: {e}"));
+                let Generator::Freeform { rings, edges, wall_mm, rim_mm, floor_mm, .. } = &after else {
+                    panic!("{name}")
+                };
+                let [was, now] = [&before, &after].map(|g| inspect(g, clay).unwrap());
+                let share = now.capacity_ml.unwrap() / was.capacity_ml.unwrap();
+                let line = format!(
+                    "{name}: 고리 {} 점 {} 날 {} 벽 {wall_mm}/{rim_mm:?} 바닥 {floor_mm} 용량 {:.1}→{:.1} ({share:.3})",
+                    rings.len(), rings[0].len(), edges.len(), was.capacity_ml.unwrap(), now.capacity_ml.unwrap(),
+                );
+                println!("{line}");
+                let [a, b] = [&before, &after].map(|g| build_mesh(g).unwrap().bounds().unwrap());
+                for k in 0..3 {
+                    assert!(((a.1[k] - a.0[k]) - (b.1[k] - b.0[k])).abs() < 0.15, "{line} {a:?} {b:?}");
+                }
+                assert!((share - 1.0).abs() < 0.03, "{line}");
+            });
+        }
+    });
+}
+
+#[test]
+fn only_plain_vessels_carry_on() {
+    let solid = shape(r#"{"type":"cylinder","diameterMm":80,"heightMm":100,"wallMm":null}"#);
+    assert!(into_freeform(&solid).is_err());
+    assert!(into_freeform(&pebble(0.0)).is_err());
+    let divided = SOURCES[12].1.replace(
+        r#""dividers":null"#,
+        r#""dividers":{"heightMm":25,"thicknessMm":5,"cornerMm":5,"cuts":[{"cell":0,"angleDeg":0,"atMm":0}]}"#,
+    );
+    let refused = into_freeform(&shape(&divided)).unwrap_err().to_string();
+    assert!(refused.contains("칸막이"), "{refused}");
 }

@@ -10,6 +10,7 @@ import type {
   DocumentView,
   Edit,
   Firing,
+  Freeform,
   Generator,
   Glaze,
   Inspection,
@@ -115,6 +116,8 @@ export const generateMesh = async (generator: Generator, textures: Texture[] = [
 export const wheelSection = (generator: Wheel) => invoke<WheelSection>("wheel_section", { generator });
 export const trayView = (generator: Tray) => invoke<TrayView>("tray_view", { generator });
 export const coilView = (generator: Coil) => invoke<CoilRowView[]>("coil_view", { generator });
+/** 겉모양과 두께를 이어받은 자유형 기물. */
+export const intoFreeform = (generator: Generator) => invoke<Freeform>("into_freeform", { generator });
 /** 잰 치수가 value가 되도록 고친 기물. */
 export const fitWheel = (generator: Wheel, measure: WheelMeasure, value: number) =>
   invoke<Wheel>("fit_wheel", { generator, measure, value });

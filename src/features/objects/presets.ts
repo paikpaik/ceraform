@@ -94,6 +94,19 @@ export function isVessel(generator: Generator): boolean {
   return shape.type === "coil" || shape.type === "freeform" || shape.type === "bowl" || shape.type === "wheel" || shape.type === "tray" || ((shape.type === "box" || shape.type === "cylinder") && shape.wallMm !== null);
 }
 
+/** 자유형의 점으로 옮겨 이어 만들 수 있는 형상인지. */
+export function carriesOn(shape: Generator): boolean {
+  if (shape.type === "box" || shape.type === "cylinder") return shape.wallMm !== null;
+  if (shape.type === "tray") return shape.dividers === null;
+  return shape.type === "wheel" || shape.type === "coil" || shape.type === "bowl";
+}
+
+/** 점으로 옮기면 달라지는 것. */
+export const LOST: Partial<Record<Generator["type"], string>> = {
+  wheel: "겉모양과 두께를 이어받습니다. 깎은 굽은 깎기 전의 바닥으로 돌아갑니다",
+  coil: "겉모양과 두께를 이어받습니다. 코일 자국은 다듬은 면이 됩니다",
+};
+
 /** 입구에 맞는 뚜껑을 만들 수 있는 형상인지. 판 기물은 원이거나 각진 사각형이어야 한다. */
 export function takesLid(generator: Generator): boolean {
   const shape = foundation(generator);
@@ -160,10 +173,9 @@ export function bodyOf(generator: Generator): Body | null {
       };
     }
     case "freeform": {
-      const { rings } = shape;
-      const height = extentOf(shape, 1)[1];
-      const [right, left] = reachAt(rings, height / 2);
-      return { height, wallAt: (y) => reachAt(rings, y)[0] - thicknessAt(shape, y) / 2, left: left - right };
+            const height = extentOf(shape, 1)[1];
+      const [right, left] = reachAt(shape, height / 2);
+      return { height, wallAt: (y) => reachAt(shape, y)[0] - thicknessAt(shape, y) / 2, left: left - right };
     }
     case "wheel": {
       const { outer, inner, wallMm } = shape;

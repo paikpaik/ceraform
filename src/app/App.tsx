@@ -10,7 +10,7 @@ import { useChat } from "../features/chat/useChat";
 import { CoilEditor } from "../features/coil/CoilEditor";
 import { carved, feetFor, feetName, grounded, takesFeet } from "../features/feet/feet";
 import { FreeformEditor } from "../features/freeform/FreeformEditor";
-import { gripIn, moved, type Grip } from "../features/freeform/freeform";
+import { gripIn, isMirrored, moved, reshaped, type Grip, type Mirror, type Span } from "../features/freeform/freeform";
 import { FiringPanel } from "../features/glaze/FiringPanel";
 import { GlazePanel } from "../features/glaze/GlazePanel";
 import { ClayPanel } from "../features/inspector/ClayPanel";
@@ -27,7 +27,7 @@ import { MoldDrawing } from "../features/mold/MoldDrawing";
 import { MoldPanel } from "../features/mold/MoldPanel";
 import { useMold } from "../features/mold/useMold";
 import { ObjectPanel } from "../features/objects/ObjectPanel";
-import { besideAll, createShape, hasUnevenWall, hostFor, iconOf, isWheel, takesLid } from "../features/objects/presets";
+import { besideAll, carriesOn, createShape, hasUnevenWall, hostFor, iconOf, isWheel, LOST, takesLid } from "../features/objects/presets";
 import { readPhoto, type LoadedPhoto } from "../features/photo/image";
 import { PhotoImport } from "../features/photo/PhotoImport";
 import { usePhotoDrop } from "../features/photo/usePhotoDrop";
@@ -67,7 +67,9 @@ export function App() {
   const [drillOn, setDrillOn] = useState(false);
   // 자유형 기물에서 고른 고리와 점
   const [grip, setGrip] = useState<Grip>(FIRST_GRIP);
-  const [wholeRing, setWholeRing] = useState(false);
+  const [span, setSpan] = useState<Span>("point");
+  // 끄는 동안 지킬 대칭. 기물이 그 방향으로 대칭일 때만 듣는다.
+  const [mirrorWanted, setMirror] = useState<Mirror | null>(null);
   const [shaping, setShaping] = useState(true);
   const [preview, setPreview] = useState<({ id: string } & Partial<Pick<SceneObject, "generator" | "transform" | "coats" | "mold" | "textures">>) | null>(null);
   const [bedMm, setBedMm] = useState(rememberedBed);
@@ -265,6 +267,14 @@ export function App() {
     const { generator } = vessel;
     setPartPath([generator.type === "boolean" && generator.operation === "union" ? generator.parts.length : 1]);
   };
+  /** 고른 기물을 점으로 옮긴다. 크기와 두께, 붙인 파트는 그대로다. */
+  const carryOn = async (generator: Generator) => {
+    const made = await run(() => api.intoFreeform(generator));
+    if (!made) return;
+    setGrip(FIRST_GRIP);
+    setShaping(true);
+    commit({ generator: made });
+  };
   const attach = (host: string, id: string) =>
     void select(edit({ type: "joinObjects", ids: [host, id], operation: "union" }));
   const drillAt = (id: string, point: Vec3, normal: Vec3) => {
@@ -364,13 +374,15 @@ export function App() {
   const previewed = previewing && part ? partAt(previewing, partPath)?.generator : previewing;
   const message = error ?? shapeError;
   const freeform = !viewing && selected && generator?.type === "freeform" ? generator : null;
-  const reshaped = previewed?.type === "freeform" ? previewed : freeform;
-  const cage = !freeform || !reshaped || pierce ? null : {
+  const shownForm = previewed?.type === "freeform" ? previewed : freeform;
+  const mirror = freeform && mirrorWanted !== null && isMirrored(freeform, mirrorWanted) ? mirrorWanted : null;
+  const cage = !freeform || !shownForm || pierce ? null : {
     id: selected!.id,
     within: partPath.map((_, i) => partAt(selected!.generator, partPath.slice(0, i + 1))!.transform),
-    rings: reshaped.rings,
-    grip: gripIn(reshaped.rings, grip),
-    whole: wholeRing,
+    rings: shownForm.rings,
+    edges: shownForm.edges,
+    grip: gripIn(shownForm.rings, grip),
+    span,
   };
 
   return (
@@ -417,7 +429,7 @@ export function App() {
           onGrip={setGrip}
           onReshape={(held, to, done) => {
             if (!freeform || !to) return previewShape(null);
-            const next = { ...freeform, rings: moved(freeform.rings, held, to, wholeRing) };
+            const next = reshaped(freeform, { rings: moved(freeform.rings, held, to, span) }, mirror, held.point ?? 0);
             if (done) commit({ generator: next });
             else previewShape(next);
           }}
@@ -466,11 +478,13 @@ export function App() {
           <FreeformEditor
             key={`${selected!.id}/${partPath}`}
             shape={freeform}
-            shown={reshaped!}
+            shown={shownForm!}
             grip={grip}
-            whole={wholeRing}
+            span={span}
+            mirror={mirror}
             onGrip={setGrip}
-            onWhole={setWholeRing}
+            onSpan={setSpan}
+            onMirror={setMirror}
             onPreview={previewShape}
             onCommit={(next) => commit({ generator: next })}
           />
@@ -559,6 +573,12 @@ export function App() {
                   onPreview={previewShape}
                   onCommit={(next) => commit({ generator: next })}
                 />
+                {carriesOn(target.generator) && !selected.mold && (
+                  <button className="wide carry" title={LOST[target.generator.type]} onClick={() => void carryOn(target.generator)}>
+                    <Icon name="points" size={16} />
+                    점을 끌어 이어 만들기
+                  </button>
+                )}
               </Section>
             )}
             <Section title="제작 치수">

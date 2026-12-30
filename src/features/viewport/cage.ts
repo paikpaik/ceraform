@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { Transform, Vec3 } from "../../bridge/model";
-import { skinOf, type Grip, type Rings } from "../freeform/freeform";
+import { skinOf, type Frame, type Grip, type Rings, type Span } from "../freeform/freeform";
 
 /** 자유형 기물 위에 그려 끌어 옮기는 점과 고리. */
 export interface Cage {
@@ -10,8 +10,9 @@ export interface Cage {
   within: Transform[];
   rings: Rings;
   grip: Grip;
-  /** 점 하나가 아니라 고리를 통째로 고른다. */
-  whole: boolean;
+  edges: Frame["edges"];
+  /** 함께 끌리는 묶음. */
+  span: Span;
 }
 
 const COBALT = 0x2450b8;
@@ -107,21 +108,25 @@ export function createCage(scene: THREE.Scene, ratio: number) {
       cage = next;
       group.visible = next !== null;
       if (!next) return;
-      const { rings, grip, whole } = next;
-      const { around, upward } = skinOf(rings);
+      const { rings, grip, span } = next;
+      const { around, upward, levels, uprights } = skinOf(next);
       const [ends, strengths]: [number[], number[]] = [[], []];
-      const trace = (points: Vec3[], closed: boolean, strength: number) => {
+      const trace = (points: Vec3[], closed: boolean, strength: number, sharp: number[]) => {
         for (let i = 0; i < points.length - (closed ? 0 : 1); i++) {
           ends.push(...points[i], ...points[(i + 1) % points.length]);
-          strengths.push(strength, strength);
+          // 날이 선 곳은 또렷하게 긋는다.
+          strengths.push(Math.max(strength, sharp[i]), Math.max(strength, sharp[(i + 1) % points.length]));
         }
       };
-      upward.forEach((points) => trace(points, false, 0.3));
-      around.forEach((points, i) => trace(points, true, i === grip.ring ? 1 : 0.45));
+      upward.forEach((points, j) => trace(points, false, span === "rib" && j === grip.point ? 1 : 0.3, uprights[j]));
+      around.forEach((points, i) => trace(points, true, i === grip.ring && span !== "rib" ? 1 : 0.45, levels[i]));
       lines.setAttribute("position", new THREE.Float32BufferAttribute(ends, 3));
       lines.setAttribute("strength", new THREE.Float32BufferAttribute(strengths, 1));
       const state = rings.flatMap((ring, i) =>
-        ring.map((_, j) => (i !== grip.ring ? 0 : whole || j === grip.point ? 2 : 1)),
+        ring.map((_, j) => {
+          if (span === "rib") return j === grip.point ? 2 : 0;
+          return i !== grip.ring ? 0 : span === "ring" || j === grip.point ? 2 : 1;
+        }),
       );
       dots.setAttribute("position", new THREE.Float32BufferAttribute(rings.flat(2), 3));
       dots.setAttribute("strength", new THREE.Float32BufferAttribute(state, 1));

@@ -152,7 +152,7 @@ function floorRadius(generator: Generator): number {
     case "bowl":
       return Math.max(shape.footMm / 2, shape.diameterMm * 0.2);
     case "freeform":
-      return Math.max(5, ringSize(shape.rings, 0, 0) / 2 - wall / 2);
+      return Math.max(5, ringSize(shape, 0, 0) / 2 - wall / 2);
     case "cylinder":
       return shape.diameterMm / 2 - wall;
     case "tray": {

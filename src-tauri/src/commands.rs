@@ -172,6 +172,12 @@ pub fn coil_view(generator: Generator) -> Result<Vec<CoilRowView>> {
     ceramic_application::coil_view(&generator).map_err(text)
 }
 
+/// 겉모양과 두께를 이어받은 자유형 기물.
+#[tauri::command(async)]
+pub fn into_freeform(generator: Generator) -> Result<Generator> {
+    ceramic_application::into_freeform(&generator).map_err(text)
+}
+
 /// 잰 치수가 `value`가 되도록 고친 물레 기물.
 #[tauri::command(async)]
 pub fn fit_wheel(generator: Generator, measure: WheelMeasure, value: f64) -> Result<Generator> {

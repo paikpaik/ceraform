@@ -76,7 +76,7 @@ function baseOf(generator: Generator): { size: [number, number]; corners: number
       }
       return circle(2 * shape.path[0][0] + shape.coilMm);
     case "freeform": {
-      const size = (axis: 0 | 2) => ringSize(shape.rings, 0, axis);
+      const size = (axis: 0 | 2) => ringSize(shape, 0, axis);
       return { size: [size(0), size(2)], corners: 0 };
     }
     case "wheel":
