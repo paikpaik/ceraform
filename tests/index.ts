@@ -12,3 +12,4 @@ import "./settings.test";
 import "./worksheet.test";
 import "./next.test";
 import "./making.test";
+import "./tutorial.test";

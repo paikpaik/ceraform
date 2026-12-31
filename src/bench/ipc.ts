@@ -40,6 +40,7 @@ export async function runIpcBench(root: HTMLElement) {
       onMeasure() {},
       onGrip() {},
       onReshape() {},
+      onTurn() {},
     });
     const transform = { position: [0, 0, 0] as Vec3, rotationQuaternion: [0, 0, 0, 1] as Quaternion };
     const generator: Generator = { type: "cylinder", diameterMm: 80, heightMm: 90, wallMm: null };

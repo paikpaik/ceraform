@@ -33,6 +33,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         .select_all()
         .build()?;
     let help = SubmenuBuilder::new(app, "도움말")
+        .item(&MenuItemBuilder::with_id("tutorial", "따라 하며 배우기").build(app)?)
         .item(&item("guide", "사용 가이드", "/")?)
         .build()?;
     app.set_menu(
