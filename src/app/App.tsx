@@ -30,14 +30,14 @@ import { MoldDrawing } from "../features/mold/MoldDrawing";
 import { MoldPanel } from "../features/mold/MoldPanel";
 import { useMold } from "../features/mold/useMold";
 import { ObjectPanel } from "../features/objects/ObjectPanel";
-import { besideAll, carriesOn, createShape, hasUnevenWall, isVessel, hostFor, iconOf, isWheel, LOST, takesLid } from "../features/objects/presets";
+import { besideAll, carriesOn, createShape, hasUnevenWall, hostFor, iconOf, isWheel, LOST, takesLid } from "../features/objects/presets";
 import { readPhoto, type LoadedPhoto } from "../features/photo/image";
 import { PhotoImport } from "../features/photo/PhotoImport";
 import { usePhotoDrop } from "../features/photo/usePhotoDrop";
 import { ProfileEditor } from "../features/profile/ProfileEditor";
 import { WheelEditor } from "../features/profile/WheelEditor";
 import { DEFAULT_BRUSH, SculptPanel, SculptStart } from "../features/sculpt/SculptPanel";
-import { ShapeCheck } from "../features/sculpt/ShapeCheck";
+import { checksShape, ShapeCheck } from "../features/sculpt/ShapeCheck";
 import { SettingsDialog } from "../features/settings/SettingsDialog";
 import { TouchPanel } from "../features/touch/TouchPanel";
 import { TexturePanel } from "../features/texture/TexturePanel";
@@ -679,7 +679,7 @@ export function App() {
                   <Icon name="export" size={16} />
                   작업 지시서 만들기
                 </button>
-                {(hasUnevenWall(selected.generator) || isVessel(selected.generator)) && (
+                {checksShape(selected.generator) && (
                   <ShapeCheck
                     id={selected.id}
                     revision={doc.revision}
@@ -800,7 +800,10 @@ export function App() {
           open={chatOpen}
           project={doc.project.projectId}
           revision={doc.revision}
-          selected={chosen.map((object) => object.name)}
+          objects={objects}
+          selectedIds={selectedIds}
+          minWallMm={brush.minWallMm}
+          onWorksheet={openWorksheet}
           turn={turn}
           hear={hearEdit}
           onClose={() => showChat(false)}

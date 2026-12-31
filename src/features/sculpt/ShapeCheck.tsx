@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { checkShape } from "../../bridge/commands";
-import type { ShapeCheck as Report } from "../../bridge/model";
+import type { Generator, ShapeCheck as Report } from "../../bridge/model";
+import { isThin, shapeCautions } from "../inspector/cautions";
+import { hasUnevenWall, isVessel } from "../objects/presets";
 
-/** 두꺼운 곳이 얇은 벽의 이 배를 넘으면 따로 말라 금이 가기 쉽다고 알린다. */
-const UNEVEN = 3;
+/** 벽을 점검할 만한 형상인지. */
+export const checksShape = (generator: Generator) => hasUnevenWall(generator) || isVessel(generator);
 
 type Props = {
   id: string;
@@ -38,16 +40,13 @@ export function ShapeCheck({ id, revision, minWallMm, uneven, bent }: Props) {
   }, [id, revision]);
 
   if (!report) return <p className="hint">형상을 점검하는 중…</p>;
-  const { thinnestMm, thinnestHeightMm, selfIntersecting, stand } = report;
-  const droop = stand?.droop && stand.droop.load > 1 ? stand.droop : null;
-  const lumpy = stand !== null && stand.thickestMm > UNEVEN * stand.thinnestMm;
-  const thin = thinnestMm !== null && thinnestMm < minWallMm - 0.1;
+  const { thinnestMm, thinnestHeightMm, stand } = report;
   return (
     <dl className="check-result">
       {uneven && thinnestMm !== null && (
         <>
           <dt>가장 얇은 벽 (완성 크기)</dt>
-          <dd role={thin ? "alert" : undefined}>
+          <dd role={isThin(report, minWallMm) ? "alert" : undefined}>
             {thinnestMm.toFixed(1)} mm · 바닥에서 {thinnestHeightMm!.toFixed(0)} mm 높이
           </dd>
         </>
@@ -58,21 +57,11 @@ export function ShapeCheck({ id, revision, minWallMm, uneven, bent }: Props) {
           <dd>{span(stand.thinnestMm, stand.thickestMm)} mm</dd>
         </>
       )}
-      {droop && (
-        <dd role="alert">
-          바닥에서 {droop.heightMm.toFixed(0)} mm 높이의 {droop.inward ? "어깨가 안으로" : "벽이 바깥으로"} {droop.reachMm.toFixed(0)} mm
-          눕듯이 뻗어, 젖은 흙이면 처지기 쉽습니다. 꾸덕해질 때까지 받치거나 벽을 더 세워 주세요. 흙의 무르기에 따라 다른 어림입니다.
+      {shapeCautions(report).map(({ label, text }) => (
+        <dd role="alert" key={label}>
+          {text}
         </dd>
-      )}
-      {lumpy && (
-        <dd role="alert">
-          바닥에서 {stand.thickestHeightMm.toFixed(0)} mm 높이의 흙이 {stand.thickestMm.toFixed(1)} mm로, 얇은 벽의{" "}
-          {(stand.thickestMm / stand.thinnestMm).toFixed(1)}배입니다. 따로 말라 금이 가기 쉬우니 두께를 맞추거나 천천히 말려 주세요.
-        </dd>
-      )}
-      {selfIntersecting && (
-        <dd role="alert">표면이 서로 뚫고 지나가는 곳이 있습니다. 다듬기로 펴거나 실행 취소해 주세요.</dd>
-      )}
+      ))}
     </dl>
   );
 }
