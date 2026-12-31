@@ -76,6 +76,9 @@ export function hostFor(part: SceneObject, objects: SceneObject[]): SceneObject 
   return vessels.sort((a, b) => distance(a) - distance(b))[0] ?? null;
 }
 
+/** 판, 코일, 핀칭, 자유형으로 빚는 기물인지. */
+export const isHandBuilt = (generator: Generator) => isVessel(generator) && !isWheel(generator);
+
 /** 손으로 조각한 부분이 들어 있는 형상인지. */
 export function isSculpted(generator: Generator): boolean {
   if (generator.type === "boolean") return generator.parts.some((part) => isSculpted(part.generator));

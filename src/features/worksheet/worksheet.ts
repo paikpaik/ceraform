@@ -32,13 +32,13 @@ export function usualBatch(glaze: MixedGlaze, needG: number): number {
   return Math.max(USUAL_BATCH_G, Math.ceil(base / 100) * 100);
 }
 
-const mm = (value: number) => value.toFixed(1);
+export const mm = (value: number) => value.toFixed(1);
 /** 1kg부터는 kg으로 적는다. */
 export const weightText = (g: number) => (g >= 1000 ? `${(g / 1000).toFixed(2)} kg` : g >= 10 ? `${Math.round(g)} g` : `${g.toFixed(1)} g`);
 export const litersText = (liters: number) => (liters >= 1 ? `${liters.toFixed(1)} L` : `${Math.round(liters * 1000)} ml`);
 
-const sizeText = ({ width, depth, height }: Size) => `${mm(width)} × ${mm(depth)} × ${mm(height)} mm`;
-const rangeText = ([low, high]: Point) => (mm(low) === mm(high) ? mm(low) : `${mm(low)}–${mm(high)}`);
+export const sizeText = ({ width, depth, height }: Size) => `${mm(width)} × ${mm(depth)} × ${mm(height)} mm`;
+export const rangeText = ([low, high]: Point) => (mm(low) === mm(high) ? mm(low) : `${mm(low)}–${mm(high)}`);
 
 const sameMix = (a: Glaze, b: Glaze) => a.name === b.name && isMixed(a) && isMixed(b) && sameRecipe(a.recipe, b.recipe);
 
@@ -207,6 +207,30 @@ function heightText(coat: Coat, object: SceneObject, clay: Clay): string {
   return deep ? `${text}, 안쪽은 바닥까지` : text;
 }
 
+/** 유약 한 겹을 어디에 얼마나 입히는지. */
+export function coatFacts(coat: Coat, object: SceneObject, clay: Clay): Fact[] {
+  const { glaze, layer } = coat;
+  const rows: Fact[] = [
+    { label: "입힐 곳", value: PLACES[coat.area] + (coat.underside && coat.area !== "inside" ? "과 굽 안쪽" : "") },
+    { label: "높이", value: heightText(coat, object, clay) },
+  ];
+  if (!isMixed(glaze)) return rows;
+  if (layer.type === "dip") {
+    const { specificGravity, seconds, times } = layer;
+    rows.push({ label: "담그기", value: `비중 ${specificGravity.toFixed(2)} (보메 ${baume(specificGravity).toFixed(0)}°) · ${seconds}초${times > 1 ? ` · ${times}번` : ""}`, strong: true });
+  }
+  rows.push({ label: "마른 두께", value: `${layer.type === "dip" ? "약 " : ""}${rawThickness(layer).toFixed(2)} mm`, strong: layer.type !== "dip" });
+  return rows;
+}
+
+/** 구우며 바닥까지 흘러내릴 것 같으면 그 안내. */
+export function flowNote(coat: Coat, firing: Firing, clay: Clay): string | null {
+  if (!isMixed(coat.glaze)) return null;
+  const fired = fire(coat.glaze, firing, clay);
+  if (!reachesFloor(coat, fired)) return null;
+  return `구우면 약 ${flowOf(fired, rawThickness(coat.layer)).toFixed(0)} mm 흘러 판에 붙을 수 있습니다. 받침을 댑니다.`;
+}
+
 function recipeBlocks(glaze: MixedGlaze, batchG: number, gravity: number | null): SheetBlock[] {
   const { base, additions } = glaze.recipe;
   const total = totalOf(base) || 1;
@@ -235,23 +259,15 @@ function glazing({ object, making }: Job, clay: Clay, firing: Firing, order: Ord
   const listed = new Set<number>();
   const blocks = object.coats.flatMap((coat, i): SheetBlock[] => {
     const { glaze, layer } = coat;
-    const rows: Fact[] = [
-      { label: "입힐 곳", value: PLACES[coat.area] + (coat.underside && coat.area !== "inside" ? "과 굽 안쪽" : "") },
-      { label: "높이", value: heightText(coat, object, clay) },
-    ];
+    const rows = coatFacts(coat, object, clay);
     const heading: SheetBlock = { type: "heading", text: object.coats.length > 1 ? `${i + 1}. ${glaze.name}` : glaze.name };
     if (!isMixed(glaze)) return [heading, { type: "facts", rows }, { type: "note", text: "배합 없이 색만 정한 유약이라 농도와 양은 셈하지 않습니다." }];
     const raw = rawThickness(layer);
-    if (layer.type === "dip") {
-      const { specificGravity, seconds, times } = layer;
-      rows.push({ label: "담그기", value: `비중 ${specificGravity.toFixed(2)} (보메 ${baume(specificGravity).toFixed(0)}°) · ${seconds}초${times > 1 ? ` · ${times}번` : ""}`, strong: true });
-    }
-    rows.push({ label: "마른 두께", value: `${layer.type === "dip" ? "약 " : ""}${raw.toFixed(2)} mm`, strong: layer.type !== "dip" });
     const one = dryOn(making.coatCm2[i], raw);
     rows.push({ label: "묻는 양", value: `마른 유약 약 ${weightText(one)}${order.count > 1 ? ` · ${order.count}개 ${weightText(one * order.count)}` : ""}` });
     const result: SheetBlock[] = [heading, { type: "facts", rows }];
-    const fired = fire(glaze, firing, clay);
-    if (reachesFloor(coat, fired)) result.push({ type: "note", text: `구우면 약 ${flowOf(fired, raw).toFixed(0)} mm 흘러 판에 붙을 수 있습니다. 받침을 댑니다.` });
+    const flow = flowNote(coat, firing, clay);
+    if (flow) result.push({ type: "note", text: flow });
     const at = glazes.findIndex((other) => sameMix(other, glaze));
     // 같은 유약을 두 번 입혀도 배합은 한 번만 적는다.
     if (!listed.has(at)) result.push(...recipeBlocks(glaze, order.batchesG[at], layer.type === "dip" ? layer.specificGravity : null));
@@ -261,7 +277,7 @@ function glazing({ object, making }: Job, clay: Clay, firing: Firing, order: Ord
   return { title: "유약", note: "높이는 초벌 기물에서 잰 값", blocks };
 }
 
-function firingTopic(firing: Firing): SheetTopic {
+export function firingFacts(firing: Firing): Fact[] {
   const plan = firingText(firing);
   const cooling = COOLINGS.find(({ value }) => value === firing.cooling)!.label;
   const rows: Fact[] = [
@@ -271,7 +287,7 @@ function firingTopic(firing: Firing): SheetTopic {
     { label: "콘", value: coneOf(firing) },
   ];
   if (firing.name !== plan) rows.unshift({ label: "가마", value: firing.name });
-  return { title: "소성", blocks: [{ type: "facts", rows }] };
+  return rows;
 }
 
 export interface Workshop {
@@ -295,6 +311,6 @@ export function sheetOf(job: Job, order: Order, glazes: MixedGlaze[], { clay, fi
       kept([sizes(job, clay), clayTopic(job, clay, order), shaping(job, order)]),
       kept([glazing(job, clay, kiln, order, glazes)]),
     ],
-    rest: [firingTopic(kiln)],
+    rest: [{ title: "소성", blocks: [{ type: "facts", rows: firingFacts(kiln) }] }],
   };
 }

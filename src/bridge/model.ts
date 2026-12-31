@@ -606,6 +606,8 @@ export interface PieceSummary {
   heightMm: number;
   thicknessMm: number;
   note: string | null;
+  /** 위에서 본 다각형. 둥근 조각이면 비어 있다. */
+  outline: Point[];
 }
 
 export type Seam = { type: "butt" } | { type: "miter" } | { type: "overlap"; widthMm: number };

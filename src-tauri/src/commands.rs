@@ -368,13 +368,20 @@ pub struct PieceSummary {
     height_mm: f64,
     thickness_mm: f64,
     note: Option<String>,
+    /// 위에서 본 다각형. 둥근 조각이면 비어 있다.
+    outline: Vec<[f64; 2]>,
 }
 
 impl From<Piece> for PieceSummary {
     fn from(piece: Piece) -> Self {
         let [width_mm, height_mm] = piece.outline.bounds().1;
+        let (round, outline) = match piece.outline {
+            Outline::Circle { .. } => (true, Vec::new()),
+            Outline::Polygon(points) => (false, points),
+        };
         Self {
-            round: matches!(piece.outline, Outline::Circle { .. }),
+            round,
+            outline,
             name: piece.name,
             count: piece.count,
             width_mm,
