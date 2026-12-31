@@ -25,6 +25,9 @@ import { DEFAULT_DRILL, PiercePanel, type Drill } from "../features/inspector/Pi
 import { PlacementFields } from "../features/inspector/PlacementFields";
 import { SectionPanel, TemplatePanel } from "../features/template/TemplatePanel";
 import { ShapeFields } from "../features/inspector/ShapeFields";
+import { MakingPanel, type MakingScene } from "../features/making/MakingPanel";
+import { notYet } from "../features/making/steps";
+import { subjectOf } from "../features/chat/next";
 import { canMold, moldScene, rememberBed, rememberedBed, type MoldView } from "../features/mold/mold";
 import { MoldDrawing } from "../features/mold/MoldDrawing";
 import { MoldPanel } from "../features/mold/MoldPanel";
@@ -82,6 +85,9 @@ export function App() {
   const [shaping, setShaping] = useState(true);
   const [preview, setPreview] = useState<({ id: string } & Partial<Pick<SceneObject, "generator" | "transform" | "coats" | "mold" | "textures" | "touch">>) | null>(null);
   const [worksheetOpen, setWorksheetOpen] = useState(false);
+  /** 제작 가이드를 보고 있는 객체. */
+  const [makingId, setMakingId] = useState<string | null>(null);
+  const [makingScene, setMakingScene] = useState<MakingScene | null>(null);
   const [bedMm, setBedMm] = useState(rememberedBed);
   const [moldView, setMoldView] = useState<{ id: string; view: MoldView } | null>(null);
   const [colorPreview, setColorPreview] = useState<string | null>(null);
@@ -135,11 +141,16 @@ export function App() {
   const moldResult = useMold(molded?.id ?? null, molded?.generator ?? null, molded?.mold ?? null, clayNow, bedMm);
   const moldNow = moldResult.report;
   const viewing = moldNow && molded?.mold && moldView?.id === molded.id ? moldView.view : null;
+  const guided = selected !== null && makingId === selected.id;
+  /** 문서의 기물 대신 몰드나 제작 단계를 보고 있다. 이때는 고르거나 옮길 수 없다. */
+  const apart = viewing !== null || guided;
+  const stage = guided ? makingScene : null;
   const shown = useMemo(() => {
+    if (stage) return stage.shown;
     if (viewing) return moldScene(molded!, molded!.mold!, moldNow!, clayNow!, viewing, bedMm);
     // 빚는 것은 문양과 손맛을 얹기 전의 흙이다.
     return drafted.map((o) => (o.id === sculptId && (o.textures.length || o.touch) ? { ...o, textures: [], touch: null } : o));
-  }, [viewing, molded, moldNow, clayNow, drafted, bedMm, sculptId]);
+  }, [stage, viewing, molded, moldNow, clayNow, drafted, bedMm, sculptId]);
 
   const act = useCallback(
     async (action: Action) => {
@@ -228,6 +239,7 @@ export function App() {
       accept,
       select: (id) => choose(id, false),
       capture: (wanted, angle, id, stage) => {
+        closeMaking();
         if (stage) choose(stage.id, false);
         setMoldView(stage ?? null);
         return viewport.current!.capture(wanted, angle, id);
@@ -275,6 +287,7 @@ export function App() {
   };
   const choose = (id: string | null, additive: boolean) => {
     setPartPath([]);
+    if (additive || id !== makingId) closeMaking();
     if (additive || id !== selected?.id) setGrip(FIRST_GRIP);
     if (additive || id !== selected?.id) setDrillOn(false);
     if (!additive) setSelectedIds(id ? [id] : []);
@@ -336,6 +349,7 @@ export function App() {
     const target = targetFor(go, among, picked);
     if (target === undefined) return;
     if (go.to === "attach") return void select(edit({ type: "addObject", ...createShape(go.kind, among, target) }));
+    closeMaking();
     setSculptOn(false);
     setDrillOn(false);
     if (target) choose(target.id, false);
@@ -415,7 +429,29 @@ export function App() {
     if (saved) setNotice("그림을 저장했습니다");
   };
 
+  const closeMaking = () => {
+    setMakingId(null);
+    setMakingScene(null);
+  };
+  const openMaking = () => {
+    // 대화에서 부르면 하나뿐인 기물을 고르지 않은 채일 수 있다.
+    const object = subjectOf(objects, selectedIds);
+    if (!object) return;
+    const why = notYet(object);
+    if (why) return setNotice(why);
+    choose(object.id, false);
+    setMoldView(null);
+    setSculptOn(false);
+    setDrillOn(false);
+    setPreview(null);
+    setNotice(null);
+    // 사용 가이드까지 펴 두면 기물이 너무 작아진다. 대화는 물어보며 만들 수 있게 둔다.
+    showGuide(false);
+    setMakingId(object.id);
+  };
+
   const openWorksheet = () => {
+    closeMaking();
     // 몰드나 빚던 흙이 아니라 다 만든 기물을 그린다.
     setMoldView(null);
     setSculptOn(false);
@@ -456,7 +492,7 @@ export function App() {
   const previewing = preview && preview.id === selected?.id ? (preview.generator ?? null) : null;
   const previewed = previewing && part ? partAt(previewing, partPath)?.generator : previewing;
   const message = error ?? shapeError;
-  const freeform = !viewing && selected && generator?.type === "freeform" ? generator : null;
+  const freeform = !apart && selected && generator?.type === "freeform" ? generator : null;
   const shownForm = previewed?.type === "freeform" ? previewed : freeform;
   const mirror = freeform && mirrorWanted !== null && isMirrored(freeform, mirrorWanted) ? mirrorWanted : null;
   const cage = !freeform || !shownForm || pierce ? null : {
@@ -498,15 +534,15 @@ export function App() {
         <Viewport
           ref={viewport}
           objects={shown}
-          stage={viewing && { key: `${selected!.id}/${viewing}`, spread: viewing !== "closed" }}
-          selectedIds={viewing ? [] : selectedIds}
+          stage={stage ? { key: stage.key, spread: false, room: stage.room } : viewing && { key: `${selected!.id}/${viewing}`, spread: viewing !== "closed" }}
+          selectedIds={apart ? [] : selectedIds}
           kiln={kiln}
           onSelect={(id, additive) => {
-            if (!viewing) choose(id, additive);
+            if (!apart) choose(id, additive);
           }}
           onPlace={(places) => void place(places)}
-          sculpt={viewing ? null : sculpt}
-          pierce={viewing ? null : pierce}
+          sculpt={apart ? null : sculpt}
+          pierce={apart ? null : pierce}
           onPierce={drillAt}
           cage={cage}
           shaping={shaping}
@@ -538,7 +574,7 @@ export function App() {
           )}
         </Viewport>
         {viewing && <MoldDrawing section={moldNow!.section} />}
-        {!viewing && selected && generator?.type === "wheel" && (
+        {!apart && selected && generator?.type === "wheel" && (
           <WheelEditor
             key={`${selected.id}/${partPath}`}
             wheel={generator}
@@ -547,7 +583,7 @@ export function App() {
             onCommit={(next) => commit({ generator: next })}
           />
         )}
-        {!viewing && selected && generator?.type === "tray" && (
+        {!apart && selected && generator?.type === "tray" && (
           <TrayEditor
             key={`${selected.id}/${partPath}`}
             tray={generator}
@@ -556,7 +592,7 @@ export function App() {
             onCommit={(next) => commit({ generator: next })}
           />
         )}
-        {!viewing && selected && generator?.type === "coil" && (
+        {!apart && selected && generator?.type === "coil" && (
           <CoilEditor
             key={`${selected.id}/${partPath}`}
             coil={generator}
@@ -580,7 +616,7 @@ export function App() {
             onCommit={(next) => commit({ generator: next })}
           />
         )}
-        {!viewing && selected && profile && (
+        {!apart && selected && profile && (
           <ProfileEditor
             key={`${selected.id}/${partPath}`}
             kind={profile.kind}
@@ -590,8 +626,21 @@ export function App() {
           />
         )}
       </main>
+      {guided && (
+        <MakingPanel
+          key={selected.id}
+          project={doc.project.projectId}
+          object={selected}
+          revision={doc.revision}
+          clay={clay}
+          firing={firing}
+          seam={template.seam}
+          onScene={setMakingScene}
+          onClose={closeMaking}
+        />
+      )}
       <Pointed value={pointed}>
-        <aside className="panel inspector">
+        <aside className="panel inspector" hidden={guided}>
           {chosen.length > 1 ? (
             <Section title={`객체 ${chosen.length}개`}>
               <JoinPanel
@@ -679,6 +728,12 @@ export function App() {
                   <Icon name="export" size={16} />
                   작업 지시서 만들기
                 </button>
+                {notYet(selected) === null && (
+                  <button className="wide" onClick={openMaking}>
+                    <Icon name="guide" size={16} />
+                    제작 가이드 보기
+                  </button>
+                )}
                 {checksShape(selected.generator) && (
                   <ShapeCheck
                     id={selected.id}
@@ -804,6 +859,7 @@ export function App() {
           selectedIds={selectedIds}
           minWallMm={brush.minWallMm}
           onWorksheet={openWorksheet}
+          onMaking={openMaking}
           turn={turn}
           hear={hearEdit}
           onClose={() => showChat(false)}

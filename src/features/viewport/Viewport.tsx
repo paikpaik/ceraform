@@ -1,15 +1,26 @@
 import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
 import { generateMesh, moldMesh, touchedPoints } from "../../bridge/commands";
-import type { Brush, Generator, Texture, Touch } from "../../bridge/model";
+import type { MeshData } from "../../bridge/mesh";
+import type { Brush, Generator, Size, Texture, Touch } from "../../bridge/model";
 import type { Kiln } from "../glaze/glazes";
 import { IconButton } from "../../components/IconButton";
 import { driftOf, type Cage } from "./cage";
+import { lumpMesh } from "./lump";
 import type { Measured } from "./measure";
 import { MeasurePanel } from "./MeasurePanel";
 import { createScene, type GizmoMode, type Shown, type PierceTarget, type SceneEvents, type ViewAngle, type ViewportScene } from "./scene";
 
 /** 유약은 어느 면이 안쪽인지도 알아야 그릴 수 있다. */
-const jobOf = ({ generator, textures, touch, coats, piece }: Shown) => JSON.stringify([generator, textures, touch, coats.length > 0, piece]);
+const jobOf = ({ generator, textures, touch, coats, piece, lumpMm }: Shown) =>
+  JSON.stringify(lumpMm ? { lumpMm } : [generator, textures, touch, coats.length > 0, piece]);
+
+type Job = { lumpMm: number } | [Generator, Texture[], Touch | null, boolean, Shown["piece"] | null];
+
+async function meshFor(job: Job): Promise<MeshData> {
+  if (!Array.isArray(job)) return lumpMesh(job.lumpMm);
+  const [generator, textures, touch, glazed, piece] = job;
+  return piece ? moldMesh(generator, piece.mold, piece.clay, piece.shape) : generateMesh(generator, textures, touch, glazed);
+}
 
 /** 한 객체의 형상 계산. 형상은 JSON으로 비교한다. */
 interface ShapeJob {
@@ -36,6 +47,8 @@ const settled = (jobs: Map<string, ShapeJob>, object: Shown) => {
   return job !== undefined && !job.busy && job.done === jobOf(object);
 };
 
+/** 이보다 오래 걸리면 만드는 중이라고 알린다. */
+const LATE_MS = 250;
 /** 형상 계산을 기다리는 시간. */
 const SETTLE_MS = 10_000;
 
@@ -43,7 +56,7 @@ interface ViewportProps extends Pick<SceneEvents, "onSelect" | "onPlace" | "onPi
   /** 미리보기 중인 형상이 반영된 목록. */
   objects: Shown[];
   /** 기물 대신 보고 있는 것. 바뀌면 화면을 다시 맞춘다. 이때 치수는 실제 크기이고 옮길 수 없다. */
-  stage: { key: string; spread: boolean } | null;
+  stage: { key: string; spread: boolean; room?: Size } | null;
   selectedIds: string[];
   /** 유약의 모습을 정하는 가마와 흙. */
   kiln: Kiln;
@@ -167,10 +180,7 @@ export function Viewport(props: ViewportProps) {
       while (jobs.get(id) === job && job.done !== job.wanted) {
         const wanted = job.wanted;
         try {
-          const [generator, textures, touch, glazed, piece] = JSON.parse(wanted) as [Generator, Texture[], Touch | null, boolean, Shown["piece"] | null];
-          const mesh = piece
-            ? await moldMesh(generator, piece.mold, piece.clay, piece.shape)
-            : await generateMesh(generator, textures, touch, glazed);
+          const mesh = await meshFor(JSON.parse(wanted) as Job);
           if (jobs.get(id) !== job) return;
           scene.current?.setGeometry(id, mesh);
           onShapeError(null);
@@ -193,6 +203,8 @@ export function Viewport(props: ViewportProps) {
 
   const stageKey = stage?.key ?? null;
   const spread = stage?.spread ?? false;
+  const latestRoom = useRef(stage?.room);
+  latestRoom.current = stage?.room;
   const staged = useRef(stageKey);
   const latest = useRef(objects);
   latest.current = objects;
@@ -206,10 +218,25 @@ export function Viewport(props: ViewportProps) {
       if (!ready && Date.now() < deadline) return;
       clearInterval(timer);
       if (spread) scene.current?.lineUp();
-      else scene.current?.look("studio");
+      else scene.current?.look("studio", latestRoom.current);
     }, 30);
     return () => clearInterval(timer);
   }, [stageKey, spread]);
+
+  // 단계의 모습을 만드는 동안 앞의 모습이나 빈 작업대를 그 단계로 알지 않게 알린다.
+  const [late, setLate] = useState(false);
+  const onStage = stageKey !== null;
+  useEffect(() => {
+    setLate(false);
+    if (!onStage) return;
+    const since = Date.now();
+    const timer = setInterval(() => {
+      const ready = latest.current.every((object) => settled(shapes.current, object));
+      setLate(!ready && Date.now() - since > LATE_MS);
+      if (ready) clearInterval(timer);
+    }, 60);
+    return () => clearInterval(timer);
+  }, [objects, onStage]);
 
   /** 이 객체들이 화면에 그려질 때까지 기다린다. */
   const settle = async (wanted: Shown[]) => {
@@ -320,6 +347,11 @@ export function Viewport(props: ViewportProps) {
         <IconButton icon="flat" label="원근 없이 보기" keys="4" pressed={flat} onClick={() => setFlat(!flat)} />
         <IconButton icon="fit" label="화면 맞춤" keys="F" onClick={fit} />
       </div>
+      {late && (
+        <p className="late" role="status">
+          모습을 만드는 중…
+        </p>
+      )}
       {objects.length > 0 && <span className="scale">격자 한 칸 10 mm</span>}
       {children}
     </div>

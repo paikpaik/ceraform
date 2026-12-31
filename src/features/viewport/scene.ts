@@ -4,7 +4,7 @@ import { TransformControls } from "three/addons/controls/TransformControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import * as api from "../../bridge/commands";
 import type { MeshData, MovedVertices } from "../../bridge/mesh";
-import type { Brush, Clay, Mold, MoldKind, MoldShape, Place, Ray, SceneObject, Vec3 } from "../../bridge/model";
+import type { Brush, Clay, Mold, MoldKind, MoldShape, Place, Ray, SceneObject, Size, Vec3 } from "../../bridge/model";
 import type { Kiln } from "../glaze/glazes";
 import type { Grip } from "../freeform/freeform";
 import { createCage, type Cage, type Drift } from "./cage";
@@ -18,6 +18,10 @@ export interface Shown extends SceneObject {
   scale?: number;
   /** 기물 대신 그 몰드의 석고 파트나 거푸집 조각 하나를 보인다. */
   piece?: { mold: Mold; clay: Clay; shape: MoldShape };
+  /** 기물 대신 이 크기의 흙덩이를 보인다. */
+  lumpMm?: number;
+  /** 굽지 않은 흙처럼, 구운 색 대신 칠할 색. */
+  tint?: string;
 }
 
 const PIECE_COLORS: Record<MoldKind, string> = { plaster: "#d3d1cc", form: "#8b9cb8" };
@@ -70,8 +74,8 @@ export interface ViewportScene {
   /** 원근 없이 보기. */
   setOrthographic(on: boolean): void;
   fit(): void;
-  /** 정해진 방향에서 모두 보이게 한다. */
-  look(angle: ViewAngle): void;
+  /** 정해진 방향에서 모두 보이게 한다. room을 주면 작업대 가운데에 그만한 것이 설 자리까지 담는다. */
+  look(angle: ViewAngle, room?: Size): void;
   /** 늘어놓은 파트가 화면에 가득 차도록 거의 정면에서 본다. */
   lineUp(): void;
   /** 화면의 시점은 그대로 두고 정해진 방향에서 본 모습을 JPEG로 만든다. id를 주면 그 객체만 담는다. */
@@ -280,8 +284,12 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
     eye.position.copy(center).addScaledVector(direction, (radius / Math.sin(narrow)) * 1.2);
     return center;
   };
-  const fit = (direction = camera.position.clone().sub(orbit.target).normalize()) => {
+  const fit = (direction = camera.position.clone().sub(orbit.target).normalize(), room?: Size) => {
     const box = bounds();
+    if (room) {
+      const { width, height, depth } = room;
+      box.union(new THREE.Box3(new THREE.Vector3(-width / 2, 0, -depth / 2), new THREE.Vector3(width / 2, height, depth / 2)));
+    }
     if (box.isEmpty()) return;
     orbit.target.copy(frameBox(camera, box, direction));
     orbit.update();
@@ -645,7 +653,7 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
         meshes.delete(id);
       }
       for (const object of objects) {
-        const { id, transform, generator, scale = 1, piece } = object;
+        const { id, transform, generator, scale = 1, piece, tint = piece && PIECE_COLORS[piece.shape.kind] } = object;
         let mesh = meshes.get(id);
         if (!mesh) {
           mesh = new THREE.Mesh(new THREE.BufferGeometry(), new ClayMaterial());
@@ -663,7 +671,7 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
         }
         mesh.children[0].visible = selectedIds.includes(id);
         mesh.material.stencilWrite = selectedIds.includes(id);
-        mesh.material.paint(object, piece ? { ...kiln, clay: { ...kiln.clay, firedColor: PIECE_COLORS[piece.shape.kind] } } : kiln);
+        mesh.material.paint(object, tint ? { ...kiln, clay: { ...kiln.clay, firedColor: tint } } : kiln);
         mesh.userData.sculpted = generator.type === "sculpted";
         mesh.userData.patterned = object.textures.length > 0;
         mesh.position.fromArray(transform.position);
@@ -770,7 +778,7 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
       place();
     },
     fit: () => fit(),
-    look: (angle) => fit(new THREE.Vector3(...VIEWS[angle]).normalize()),
+    look: (angle, room) => fit(new THREE.Vector3(...VIEWS[angle]).normalize(), room),
     lineUp() {
       const box = bounds();
       if (box.isEmpty()) return;

@@ -30,6 +30,7 @@ interface ChatDockProps {
   /** 이보다 얇은 벽을 알린다. */
   minWallMm: number;
   onWorksheet(): void;
+  onMaking(): void;
   turn: Turn;
   /** Claude의 편집을 대화에 적는 함수를 여기에 건다. */
   hear: RefObject<(text: string) => boolean>;
@@ -37,7 +38,7 @@ interface ChatDockProps {
 }
 
 /** 말로 기물을 고치는 패널. 닫아도 하던 답은 이어진다. */
-export function ChatDock({ open, project, revision, objects, selectedIds, minWallMm, onWorksheet, turn, hear, onClose }: ChatDockProps) {
+export function ChatDock({ open, project, revision, objects, selectedIds, minWallMm, onWorksheet, onMaking, turn, hear, onClose }: ChatDockProps) {
   const dock = useRef<HTMLElement>(null);
   const [account, setAccount] = useState<ChatAccount | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -67,7 +68,7 @@ export function ChatDock({ open, project, revision, objects, selectedIds, minWal
         revision={revision}
         minWallMm={minWallMm}
         onSay={say}
-        onWorksheet={onWorksheet}
+        onOpen={(what) => (what === "making" ? onMaking() : onWorksheet())}
         onReady={onReady}
       />
     ) : null;

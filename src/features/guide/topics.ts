@@ -1,5 +1,6 @@
 import type { IconName } from "../../components/Icon";
 import type { ExampleId } from "./examples";
+import { isHandBuilt } from "../objects/presets";
 import { TAKES_FEET, TAKES_LID, type Go } from "./places";
 
 export interface Topic {
@@ -217,6 +218,15 @@ export const GROUPS: { title: string; topics: Topic[] }[] = [
         go: { to: "section", title: "제작 치수" },
         example: "mug",
         words: "PDF 인쇄 출력 레시피 계량 메모",
+      },
+      {
+        title: "제작 가이드",
+        icon: "guide",
+        how: "흙 준비부터 재벌까지 한 단계씩 따라 만듭니다. 단계마다 그때의 3D 모습과 치수, 조심할 점이 나오고, 끝낸 단계는 표시해 둡니다. 판, 코일, 핀칭, 자유형 기물에서 ‘제작 치수’ 묶음의 ‘제작 가이드 보기’로 엽니다.",
+        go: { to: "section", title: "제작 치수", fits: isHandBuilt },
+        label: "제작 치수 보기",
+        example: "coil",
+        words: "따라 하기 순서 단계 과정 만드는 법 튜토리얼 수업",
       },
       {
         title: "1:1 도안",

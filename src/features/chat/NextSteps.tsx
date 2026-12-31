@@ -15,6 +15,7 @@ async function cautionsFor({ id, generator }: SceneObject, minWallMm: number): P
   if (isThin(shape, minWallMm)) {
     found.push({
       text: `바닥에서 ${shape.thinnestHeightMm!.toFixed(0)} mm 높이의 벽이 ${shape.thinnestMm!.toFixed(1)} mm로 얇습니다. ${minWallMm} mm보다 두껍게 하는 편이 안전합니다.`,
+      kind: "thin",
       label: "얇은 벽 두껍게 하기",
       say: `가장 얇은 벽이 ${minWallMm}mm보다 얇지 않게 두껍게 해줘`,
     });
@@ -29,13 +30,13 @@ interface NextStepsProps {
   minWallMm: number;
   /** 말할 수 없는 동안에는 없다. */
   onSay?(text: string): void;
-  onWorksheet(): void;
+  onOpen(what: "worksheet" | "making"): void;
   /** 점검이 끝나 높이가 바뀌었다. */
   onReady?(): void;
 }
 
 /** 지금 기물에서 살펴볼 곳과 이어서 할 만한 일. 점검이 끝나야 나와, 누르려는 단추가 밀리지 않는다. */
-export function NextSteps({ object, objects, revision, minWallMm, onSay, onWorksheet, onReady }: NextStepsProps) {
+export function NextSteps({ object, objects, revision, minWallMm, onSay, onOpen, onReady }: NextStepsProps) {
   const [checked, setChecked] = useState<{ revision: number; cautions: Caution[] } | null>(null);
   useEffect(() => {
     let stale = false;
@@ -63,16 +64,16 @@ export function NextSteps({ object, objects, revision, minWallMm, onSay, onWorks
       {cautions.map(({ text, label, say }) => (
         <div className="caution" key={label}>
           <p role="alert">{text}</p>
-          <button disabled={!onSay} title={say!} onClick={() => onSay?.(say!)}>
+          <button disabled={!onSay} title={say} onClick={() => onSay?.(say)}>
             {label}
           </button>
         </div>
       ))}
       <h3>다음에 할 일</h3>
       <ul className="examples">
-        {steps.map(({ label, say }) => (
+        {steps.map(({ label, say, open }) => (
           <li key={label}>
-            <button disabled={say !== null && !onSay} title={say ?? undefined} onClick={() => (say === null ? onWorksheet() : onSay?.(say))}>
+            <button disabled={!open && !onSay} title={say} onClick={() => (open ? onOpen(open) : onSay?.(say!))}>
               {label}
             </button>
           </li>

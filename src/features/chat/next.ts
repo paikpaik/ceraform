@@ -1,13 +1,15 @@
 import type { SceneObject } from "../../bridge/model";
 import { takesFeet } from "../feet/feet";
 import type { Caution } from "../inspector/cautions";
+import { notYet } from "../making/steps";
 import { hostFor, isSculpted } from "../objects/presets";
 import { spotsOf } from "../texture/texture";
 
-/** 이어서 할 만한 일. `say`는 Claude에게 할 말이고, 없으면 작업 지시서를 연다. */
+/** 이어서 할 만한 일. `say`는 Claude에게 할 말이고, `open`은 앱에서 바로 여는 것이다. */
 export interface Step {
   label: string;
-  say: string | null;
+  say?: string;
+  open?: "worksheet" | "making";
 }
 
 const MAX_STEPS = 3;
@@ -21,7 +23,7 @@ export function subjectOf(objects: SceneObject[], selectedIds: string[]): SceneO
 }
 
 /** 고칠 곳을 먼저, 그다음은 만드는 순서대로. */
-export function nextSteps(object: SceneObject, objects: SceneObject[], cautions: Caution[]): { cautions: (Step & { text: string })[]; steps: Step[] } {
+export function nextSteps(object: SceneObject, objects: SceneObject[], cautions: Caution[]): { cautions: { text: string; label: string; say: string }[]; steps: Step[] } {
   const { name, generator, textures, touch, coats } = object;
   const about = (text: string) => `‘${name}’: ${text}`;
   const steps: Step[] = [];
@@ -34,7 +36,8 @@ export function nextSteps(object: SceneObject, objects: SceneObject[], cautions:
       steps.push({ label: "표면에 문양 넣기", say: about("표면에 어울리는 문양을 넣어줘") });
     }
     if (!coats.length) steps.push({ label: "유약 입히기", say: about("쓰임과 모양에 어울리는 유약을 골라 입혀줘") });
-    if (steps.length < MAX_STEPS) steps.push({ label: "작업 지시서 만들기", say: null });
+    steps.push({ label: "작업 지시서 만들기", open: "worksheet" });
+    if (notYet(object) === null) steps.push({ label: "제작 가이드 보기", open: "making" });
   }
   return {
     cautions: cautions.slice(0, MAX_CAUTIONS).map(({ text, label, say }) => ({ text, label, say: about(say) })),
