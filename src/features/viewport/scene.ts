@@ -73,6 +73,8 @@ export interface ViewportScene {
   lineUp(): void;
   /** 화면의 시점은 그대로 두고 정해진 방향에서 본 모습을 JPEG로 만든다. id를 주면 그 객체만 담는다. */
   capture(angle: ViewAngle, id: string | null): string;
+  /** 흰 배경에 이 객체만, 빈 곳을 잘라 낸 JPEG data URL. 화면에 없으면 null. */
+  portrait(id: string): string | null;
   /** 지금 시점 그대로 편집용 표시 없이 크게 그린 PNG. */
   picture(background: string | null): Promise<Blob>;
   /** 현재 장면을 즉시 그리고 GPU 작업이 끝날 때까지 기다린다. */
@@ -84,6 +86,9 @@ const CLICK_TOLERANCE_PX = 4;
 /** 저장하는 그림의 긴 변. */
 const PICTURE_PX = 3200;
 
+/** 작업 지시서에 넣는 그림의 긴 변. */
+const PORTRAIT_PX = 1000;
+
 const VIEWS: Record<ViewAngle, Vec3> = {
   front: [0, 0, 1],
   // 바로 위에서는 화면의 위아래를 정할 수 없어 아주 조금 기울인다.
@@ -92,6 +97,23 @@ const VIEWS: Record<ViewAngle, Vec3> = {
   side: [1, 0, 0],
   bottom: [0, -1, 0.001],
 };
+
+/** 비어 있지 않은 픽셀을 모두 담는 네모. */
+function filledBox(canvas: HTMLCanvasElement) {
+  const { width, height } = canvas;
+  const { data } = canvas.getContext("2d")!.getImageData(0, 0, width, height);
+  let [left, top, right, bottom] = [width, height, -1, -1];
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (data[(y * width + x) * 4 + 3] < 8) continue;
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+      top = Math.min(top, y);
+      bottom = y;
+    }
+  }
+  return right < 0 ? null : { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
+}
 
 export function createScene(container: HTMLElement, events: SceneEvents): ViewportScene {
   // 배경은 CSS가 그린다.
@@ -680,6 +702,27 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
       });
       render();
       return url;
+    },
+    portrait(id) {
+      const mesh = meshes.get(id);
+      if (!mesh) return null;
+      const eye = perspective.clone();
+      eye.lookAt(frameBox(eye, bounds([mesh]), new THREE.Vector3(...VIEWS.studio).normalize()));
+      const others = [...meshes.values()].filter((one) => one !== mesh);
+      const seen = drawClean(eye, [grid, ground, ...others], () =>
+        flatten(renderer.domElement.width, renderer.domElement.height, null),
+      );
+      render();
+      const box = filledBox(seen);
+      if (!box) return null;
+      const scale = Math.min(1, PORTRAIT_PX / Math.max(box.width, box.height));
+      const cut = document.createElement("canvas");
+      [cut.width, cut.height] = [Math.ceil(box.width * scale), Math.ceil(box.height * scale)];
+      const context = cut.getContext("2d")!;
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, cut.width, cut.height);
+      context.drawImage(seen, box.x, box.y, box.width, box.height, 0, 0, cut.width, cut.height);
+      return cut.toDataURL("image/jpeg", 0.9);
     },
     picture(background) {
       const { clientWidth: width, clientHeight: height } = container;

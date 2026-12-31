@@ -186,7 +186,7 @@ pub(crate) fn noise(p: V) -> f64 {
 }
 
 /// 평면 `n·p = d`로 자른 단면의 고리들.
-fn slice(mesh: &TriangleMesh, n: V, d: f64) -> Vec<Vec<V>> {
+pub(crate) fn slice(mesh: &TriangleMesh, n: V, d: f64) -> Vec<Vec<V>> {
     let side: Vec<f64> = mesh.positions.iter().map(|&p| dot(n, p) - d).collect();
     let above = |v: u32| side[v as usize] >= 0.0;
     let key = |a: u32, b: u32| (a.min(b), a.max(b));
@@ -264,7 +264,7 @@ fn closest(rims: &[Track], p: P) -> (&Track, f64) {
 }
 
 /// 가장 넓은 고리를 평면 좌표로 옮긴 것.
-fn widest(loops: Vec<Vec<V>>, flat: impl Fn(V) -> P) -> Option<Vec<P>> {
+pub(crate) fn widest(loops: Vec<Vec<V>>, flat: impl Fn(V) -> P) -> Option<Vec<P>> {
     loops
         .into_iter()
         .map(|ring| ring.into_iter().map(&flat).collect::<Vec<P>>())
@@ -367,8 +367,15 @@ fn failed(reason: &str) -> GeometryError {
 
 /// 세로축에서 한쪽으로 자른 단면. 바닥 가운데에서 겉을 따라 돌아 축으로 돌아온다. 점은 `[반지름, 높이]`다.
 pub(crate) fn half_section(body: &TriangleMesh) -> Option<Vec<P>> {
-    // 모서리 정점을 지나지 않게 살짝 비켜 자른다.
-    let (s, c) = 0.0123_f64.sin_cos();
+    half_section_at(body, 0.0)
+}
+
+/// 모서리 정점을 지나지 않게 살짝 비켜 자르는 각도.
+pub(crate) const ASIDE: f64 = 0.0123;
+
+/// `half_section`을 +X에서 `angle`만큼 돌린 쪽에서 자른 것.
+pub(crate) fn half_section_at(body: &TriangleMesh, angle: f64) -> Option<Vec<P>> {
+    let (s, c) = (angle + ASIDE).sin_cos();
     let ring = widest(slice(body, [-s, 0.0, c], 0.0), |p| {
         [p[0] * c + p[2] * s, p[1]]
     })?;

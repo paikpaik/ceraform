@@ -281,10 +281,16 @@ pub fn wheel_drawings(
     let base = foundation(generator);
     let wheel = section_of(base)?;
     let k = basis.scale(clay);
-    Ok(vec![section_drawing(&wheel, k), gauge_drawing(&wheel, k)])
+    Ok(vec![
+        section_drawing(&wheel, k, 1.0),
+        gauge_drawing(&wheel, k),
+    ])
 }
 
-fn section_drawing(wheel: &Wheel, k: f64) -> Drawing {
+/// 치수는 `k`를 곱해 적고, 그림은 그 크기를 다시 `shown`배로 그린다.
+pub(crate) fn section_drawing(wheel: &Wheel, k: f64, shown: f64) -> Drawing {
+    let real = k;
+    let k = real * shown;
     // 도면은 y가 아래로 증가한다.
     let place = |side: f64| move |p: &[f64; 2]| [side * p[0] * k, -p[1] * k];
     let half = |points: &[[f64; 2]], side: f64| points.iter().map(place(side)).collect::<Vec<_>>();
@@ -325,7 +331,7 @@ fn section_drawing(wheel: &Wheel, k: f64) -> Drawing {
     d.path(Line::Edge, outline);
     d.path(Line::Axis, [[0.0, -h - 4.0], [0.0, 4.0]]);
 
-    let label = |name: &str, value: f64| format!("{name} {:.1}", value * k);
+    let label = |name: &str, value: f64| format!("{name} {:.1}", value * real);
     let across = |d: &mut Drawing, y: f64, from: f64, name: &str, diameter: f64| {
         let r = diameter / 2.0 * k;
         for x in [-r, r] {
@@ -367,9 +373,15 @@ fn section_drawing(wheel: &Wheel, k: f64) -> Drawing {
     let text = label("바닥", wheel.floor - wheel.recess);
     d.text([4.0, floor[1][1] - 1.5], Align::Start, text);
     let depth = height - wheel.floor;
+    // 얕거나 작게 그린 기물에서는 글자가 겹치지 않는 자리에만 적는다.
+    let mut below = floor[1][1] - 1.5;
     for t in [0.35, 0.65, 0.9] {
         let (wall, inside, on) = wheel.wall_at(wheel.floor + depth * t);
         let [a, b] = [inside, on].map(|p| place(1.0)(&p));
+        if below - a[1] < Drawing::TEXT_MM + 1.5 {
+            continue;
+        }
+        below = a[1];
         d.path(Line::Thin, [a, b]);
         let text = label("벽", wall);
         d.path(Line::Thin, [a, [a[0] - 4.0, a[1]]]);

@@ -202,6 +202,14 @@ export const GROUPS: { title: string; topics: Topic[] }[] = [
         words: "무게 용량 처짐 두께",
       },
       {
+        title: "작업 지시서",
+        icon: "export",
+        how: "빚을 치수와 단면, 흙 무게, 손잡이와 코일의 길이, 유약 계량과 소성을 작업대에 둘 종이로 저장합니다. 개수를 넣으면 흙과 유약의 양을 셈합니다.",
+        go: { to: "section", title: "제작 치수" },
+        example: "mug",
+        words: "PDF 인쇄 출력 레시피 계량 메모",
+      },
+      {
         title: "1:1 도안",
         icon: "extrusion",
         how: "판을 자를 재단 템플릿이나, 물레질하며 대어 볼 형판을 PDF와 SVG로 저장합니다.",

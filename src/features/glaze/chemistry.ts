@@ -37,6 +37,9 @@ export type Amounts = Record<Oxide, number>;
 
 const amounts = (of: (oxide: Oxide) => number) => Object.fromEntries(OXIDES.map((key) => [key, of(key)])) as Amounts;
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
+/** 저울에 다는 무게. 적을수록 자세히 적는다. */
+export const gramsText = (value: number) => (value >= 100 ? value.toFixed(0) : value >= 10 ? value.toFixed(1) : value.toFixed(2));
+
 export const totalOf = (list: Ingredient[]) => sum(list.map(({ amount }) => amount));
 export const oxideTotal = (oxides: Oxides) => sum(Object.values(oxides));
 

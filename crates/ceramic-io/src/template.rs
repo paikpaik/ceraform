@@ -13,7 +13,7 @@ use serde::Deserialize;
 use std::fmt::Write;
 use std::path::Path;
 
-const PT_PER_MM: f32 = 72.0 / 25.4;
+pub(crate) const PT_PER_MM: f32 = 72.0 / 25.4;
 const MARGIN: f64 = 10.0;
 /// 축척 확인 자와 설명이 들어가는 아래 여백.
 const FOOTER: f64 = 30.0;
@@ -85,7 +85,7 @@ pub fn save_drawings_svg(
 }
 
 /// SVG에서 쓰는 색, 굵기, 점선 간격
-fn svg_style(line: Line) -> (&'static str, f64, &'static str) {
+pub(crate) fn svg_style(line: Line) -> (&'static str, f64, &'static str) {
     match line {
         Line::Cut => ("#c00000", 0.25, ""),
         Line::Edge => ("#000", 0.35, ""),
@@ -95,7 +95,7 @@ fn svg_style(line: Line) -> (&'static str, f64, &'static str) {
     }
 }
 
-fn escape(text: &str) -> String {
+pub(crate) fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
@@ -315,6 +315,18 @@ fn draw_tile(surface: &mut Surface, font: &Font, drawing: &Drawing, plan: &Tilin
 
     let ([x0, y0], _) = drawing.bounds();
     let moved = |p: [f64; 2]| [p[0] - x0 + PAD, p[1] - y0 + PAD];
+    draw_marks(surface, font, drawing, moved);
+    surface.pop();
+    surface.pop();
+}
+
+/// `moved`는 도면의 점을 종이의 자리로 옮긴다.
+pub(crate) fn draw_marks(
+    surface: &mut Surface,
+    font: &Font,
+    drawing: &Drawing,
+    moved: impl Fn([f64; 2]) -> [f64; 2],
+) {
     for mark in &drawing.marks {
         match mark {
             Mark::Path {
@@ -341,8 +353,6 @@ fn draw_tile(surface: &mut Surface, font: &Font, drawing: &Drawing, plan: &Tilin
             }
         }
     }
-    surface.pop();
-    surface.pop();
 }
 
 fn draw_text(surface: &mut Surface, font: &Font, [x, y]: [f64; 2], text: &str) {
@@ -396,7 +406,7 @@ fn draw_footer(
     }
 }
 
-fn set_line(surface: &mut Surface, gray: u8, width: f32, dash: Option<f32>) {
+pub(crate) fn set_line(surface: &mut Surface, gray: u8, width: f32, dash: Option<f32>) {
     surface.set_fill(None);
     surface.set_stroke(Some(Stroke {
         paint: rgb::Color::new(gray, gray, gray).into(),
@@ -409,7 +419,7 @@ fn set_line(surface: &mut Surface, gray: u8, width: f32, dash: Option<f32>) {
     }));
 }
 
-fn polyline(points: &[[f64; 2]], closed: bool) -> PdfPath {
+pub(crate) fn polyline(points: &[[f64; 2]], closed: bool) -> PdfPath {
     let mut builder = PathBuilder::new();
     for (i, p) in points.iter().enumerate() {
         let (x, y) = (p[0] as f32, p[1] as f32);
@@ -425,7 +435,7 @@ fn polyline(points: &[[f64; 2]], closed: bool) -> PdfPath {
     builder.finish().expect("점이 둘 이상인 유한한 선이다")
 }
 
-fn rectangle([x, y]: [f64; 2], [w, h]: [f64; 2]) -> PdfPath {
+pub(crate) fn rectangle([x, y]: [f64; 2], [w, h]: [f64; 2]) -> PdfPath {
     let mut builder = PathBuilder::new();
     builder.push_rect(
         Rect::from_xywh(x as f32, y as f32, w as f32, h as f32).expect("인쇄 영역은 0보다 크다"),
@@ -454,6 +464,16 @@ fn circle([x, y]: [f64; 2], r: f64) -> PdfPath {
 
 /// 운영체제에 설치된 한글 글꼴. 쓰인 글자만 PDF에 포함된다.
 fn korean_font() -> Result<Font, IoError> {
+    let (data, index) = font_data(fontdb::Weight::NORMAL)?;
+    Font::new(data.into(), index).ok_or_else(no_font)
+}
+
+pub(crate) fn no_font() -> IoError {
+    IoError::Template("PDF에 쓸 한글 글꼴을 찾지 못했습니다. SVG로 저장해 주세요".into())
+}
+
+/// 글꼴 파일의 내용과 그 안에서의 번호.
+pub(crate) fn font_data(weight: fontdb::Weight) -> Result<(Vec<u8>, u32), IoError> {
     let mut fonts = fontdb::Database::new();
     fonts.load_system_fonts();
     let families = [
@@ -467,13 +487,11 @@ fn korean_font() -> Result<Font, IoError> {
     fonts
         .query(&fontdb::Query {
             families: &families,
+            weight,
             ..Default::default()
         })
         .and_then(|id| fonts.with_face_data(id, |data, index| (data.to_vec(), index)))
-        .and_then(|(data, index)| Font::new(data.into(), index))
-        .ok_or_else(|| {
-            IoError::Template("PDF에 쓸 한글 글꼴을 찾지 못했습니다. SVG로 저장해 주세요".into())
-        })
+        .ok_or_else(no_font)
 }
 
 #[cfg(test)]

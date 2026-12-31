@@ -602,6 +602,58 @@ export interface PieceSummary {
 
 export type Seam = { type: "butt" } | { type: "miter" } | { type: "overlap"; widthMm: number };
 export type TemplateFormat = "pdf" | "svg";
+/** 몸통에 붙이거나 뚫는 것. 똑같은 것은 count로 센다. 치수는 모두 성형 크기다. */
+export type Attached = { name: string; count: number } & (
+  /** 폭과 두께, 붙는 두 자리의 높이(낮은 쪽부터). */
+  | { type: "handle"; lengthMm: number; startMm: Point; endMm: Point; atMm: Point }
+  | { type: "spout"; lengthMm: number; baseMm: number; tipMm: number; wallMm: number; atMm: number }
+  | { type: "ring"; widthMm: number; heightMm: number }
+  | { type: "legs"; shape: "round" | "slab" | "ball"; legs: number; widthMm: number; tipMm: number; thicknessMm: number; heightMm: number }
+  | { type: "hole"; diameterMm: number }
+  | { type: "other"; size: Size; cut: boolean }
+);
+
+/** 작업 지시서에 적을, 빚고 유약을 입히는 데 필요한 값. 치수는 성형 크기다. */
+export interface Making {
+  inspection: Inspection;
+  /** 가장 얇은 곳과 두꺼운 곳. */
+  wallMm: Point | null;
+  floorMm: number | null;
+  attached: Attached[];
+  /** 유약마다 초벌 기물에서 덮는 넓이. */
+  coatCm2: number[];
+  pieces: PieceSummary[];
+}
+
+export interface Fact {
+  label: string;
+  /** 줄바꿈을 그대로 지킨다. */
+  value: string;
+  strong?: boolean;
+}
+export type SheetBlock =
+  | { type: "facts"; rows: Fact[] }
+  /** check이면 줄마다 표시할 네모를 그린다. */
+  | { type: "table"; head: string[]; rows: string[][]; foot?: string[]; check?: boolean }
+  | { type: "list"; columns: number; items: string[] }
+  | { type: "heading"; text: string }
+  | { type: "note"; text: string };
+export interface SheetTopic {
+  title: string;
+  note?: string;
+  blocks: SheetBlock[];
+}
+/** 작업 지시서 한 장. 단면 그림은 Rust가 더한다. */
+export interface Sheet {
+  title: string;
+  about: string[];
+  /** base64로 적은 JPEG. */
+  picture: string | null;
+  columns: [SheetTopic[], SheetTopic[]];
+  /** 두 단 가운데 더 짧은 쪽에 잇는 것. */
+  rest: SheetTopic[];
+}
+
 export type Paper = "a4" | "a3";
 
 export interface TemplateOptions {
