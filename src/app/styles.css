@@ -179,6 +179,8 @@ input[type="checkbox"]:checked::after { transform: translateX(12px); }
 .template ul { margin-bottom: 8px; }
 .template li { padding: 4px 0; }
 
+.inspector .actions > button { flex: 1 1 auto; padding: 4px 6px; white-space: nowrap; }
+
 /* 유약 */
 .swatch { flex: none; display: block; width: 22px; height: 22px; border-radius: 50%; background: radial-gradient(circle at 34% 28%, rgb(255 255 255 / calc(var(--gloss) * 0.95)) 0 7%, transparent 24%), radial-gradient(circle at 38% 32%, #ffffff38, transparent 45%, #00000038 100%), var(--tone); box-shadow: inset 0 0 0 1px #1c274026; }
 .coats { margin-bottom: 8px; }
@@ -317,7 +319,6 @@ input[type="range"] { width: 100%; margin: 0; accent-color: var(--cobalt); }
 .leftovers li { display: flex; align-items: center; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .leftovers li > div { flex: 1; min-width: 0; margin-right: 8px; }
 .leftovers li strong, .leftovers li small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.leftovers button.danger { border-color: var(--ink); background: var(--ink); color: #fff; }
 .leftovers-end { display: flex; justify-content: flex-end; }
 .crash { display: grid; place-content: center; justify-items: center; gap: 14px; height: 100vh; padding: 32px; text-align: center; }
 .crash h1 { font-size: 20px; font-weight: 600; }
@@ -542,6 +543,37 @@ main:has(> .freeform) { container-type: inline-size; }
 .attached img { display: block; width: 60px; height: 60px; border-radius: 8px; object-fit: cover; }
 .attached .icon-button, .attached .icon-button:hover:enabled { position: absolute; top: -7px; right: -7px; width: 20px; min-height: 20px; border-radius: 50%; background: var(--ink); color: #fff; }
 .attached .icon { width: 11px; height: 11px; }
+
+/* 설정 */
+.settings { width: min(720px, calc(100vw - 48px)); height: min(560px, calc(100vh - 48px)); padding: 0; border: 0; border-radius: 14px; background: var(--porcelain); color: inherit; box-shadow: var(--lift); overflow: hidden; }
+.settings[open] { display: grid; grid-template: 52px minmax(0, 1fr) / 168px minmax(0, 1fr); }
+.settings::backdrop { background: #1c274059; }
+.settings > header { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; padding: 0 12px 0 20px; border-bottom: 1px solid var(--line); }
+.settings > header h2 { font-size: 15px; font-weight: 600; }
+.settings > nav { display: flex; flex-direction: column; gap: 2px; padding: 12px 10px; border-right: 1px solid var(--line); background: var(--mist); }
+.settings > nav .item { background: transparent; }
+.settings > nav .item[aria-pressed="true"] { background: var(--porcelain); font-weight: 600; }
+.settings > nav > footer { display: flex; align-items: center; gap: 8px; margin-top: auto; padding: 8px; color: var(--cobalt); }
+.settings > nav > footer strong, .settings > nav > footer small { display: block; line-height: 1.35; }
+.settings > nav > footer strong { color: var(--ink); font-weight: 600; }
+.settings > nav > footer small { user-select: text; -webkit-user-select: text; }
+.settings-body { padding: 20px 24px 24px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+.settings-body > h3 { margin: 24px 0 8px; }
+.settings-body > h3:first-child { margin-top: 0; }
+.settings-body > .row { grid-template-columns: minmax(0, 1fr) 260px; }
+.settings-body > [role="alert"] { margin-bottom: 12px; padding: 8px 10px; border-radius: var(--radius); background: var(--alert-wash); }
+.settings-body > [role="status"] { margin-top: 12px; padding: 8px 10px; border-radius: var(--radius); background: var(--cobalt-wash); color: var(--cobalt-deep); }
+.settings-body > .actions { justify-content: flex-start; margin: 0 0 4px; }
+.settings-body > .actions > button { flex: none; }
+.shelf { margin-top: 12px; }
+.shelf li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 0 8px; min-height: 48px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.shelf + .hint { margin-top: 12px; }
+.shelf li > .swatch, .shelf li > .icon { justify-self: center; color: var(--ink-soft); }
+.shelf li small { display: block; padding-left: 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shelf li input.plain { height: 24px; }
+.shelf .ends { display: flex; gap: 6px; }
+button.danger { border-color: var(--ink); background: var(--ink); color: #fff; }
+button.danger:hover:enabled { background: #000; }
 
 /* 가이드 */
 .guide { grid-template-rows: 44px minmax(0, 1fr); }

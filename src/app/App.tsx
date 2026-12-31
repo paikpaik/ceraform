@@ -38,6 +38,7 @@ import { ProfileEditor } from "../features/profile/ProfileEditor";
 import { WheelEditor } from "../features/profile/WheelEditor";
 import { DEFAULT_BRUSH, SculptPanel, SculptStart } from "../features/sculpt/SculptPanel";
 import { ShapeCheck } from "../features/sculpt/ShapeCheck";
+import { SettingsDialog } from "../features/settings/SettingsDialog";
 import { TouchPanel } from "../features/touch/TouchPanel";
 import { TexturePanel } from "../features/texture/TexturePanel";
 import { TrayEditor } from "../features/tray/TrayEditor";
@@ -93,6 +94,9 @@ export function App() {
   const [photo, setPhoto] = useState<LoadedPhoto | null>(null);
   // 한 번도 열지 않았으면 null. 그때까지는 Claude Code를 찾지 않는다.
   const [chatOpen, setChatOpen] = useState<boolean | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  /** 설정에서 보관함을 고칠 때마다 는다. 패널이 목록을 다시 읽게 한다. */
+  const [shelf, setShelf] = useState(0);
   const [guideOpen, setGuideOpen] = useState(false);
   /** 연 예제와, 그것으로 시작한 프로젝트. */
   const [tried, setTried] = useState<{ id: ExampleId; project: string } | null>(null);
@@ -177,8 +181,9 @@ export function App() {
   }, [pointed]);
 
   useEffect(() => {
-    const unlisten = listen<Action | "guide">("menu", ({ payload }) => {
+    const unlisten = listen<Action | "guide" | "settings">("menu", ({ payload }) => {
       if (payload === "guide") return showGuide(true);
+      if (payload === "settings") return setSettingsOpen(true);
       const writing = document.activeElement;
       // 대화에 쓰던 글이 있으면 기물 대신 글을 되돌린다.
       if ((payload === "undo" || payload === "redo") && writing instanceof HTMLTextAreaElement && writing.value) document.execCommand(payload);
@@ -453,6 +458,7 @@ export function App() {
         onChat={() => showChat(!chatOpen)}
         guideOpen={guideOpen}
         onGuide={() => showGuide(!guideOpen)}
+        onSettings={() => setSettingsOpen(true)}
         onRename={(name) => void edit({ type: "renameProject", name })}
         onExport={(scope, basis, format) => void exportModel(scope, basis, format)}
         onPicture={(background) => void savePicture(background)}
@@ -712,7 +718,7 @@ export function App() {
                 onError={setError}
               />
               <GlazePanel
-                key={selected.id}
+                key={`${selected.id}/${shelf}`}
                 object={selected}
                 kiln={kiln}
                 onPreview={(coats) => setPreview(coats && { id: selected.id, coats })}
@@ -751,12 +757,13 @@ export function App() {
             <p className="hint">객체를 고르면 여기에서 치수를 바꿀 수 있습니다.</p>
           )}
           <ClayPanel
+            key={`점토/${shelf}`}
             clay={clay}
             onChange={(clay) => void edit({ type: "setClay", clay }).then(() => setColorPreview(null))}
             onPreviewColor={setColorPreview}
             onError={setError}
           />
-          <FiringPanel firing={firing} onChange={(firing) => void edit({ type: "setFiring", firing })} onError={setError} />
+          <FiringPanel key={`소성/${shelf}`} firing={firing} onChange={(firing) => void edit({ type: "setFiring", firing })} onError={setError} />
         </aside>
       </Pointed>
       {chatOpen !== null && (
@@ -791,6 +798,15 @@ export function App() {
           if (file) void importPhoto(file);
         }}
       />
+      {settingsOpen && (
+        <SettingsDialog
+          clay={clay}
+          firing={firing}
+          onStart={() => void load(api.getDocument)}
+          onShelf={() => setShelf((n) => n + 1)}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
       {photo && (
         <PhotoImport
           key={photo.url}

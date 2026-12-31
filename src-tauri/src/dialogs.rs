@@ -89,3 +89,22 @@ pub fn pick_export_folder(app: &AppHandle) -> Option<PathBuf> {
         .into_path()
         .ok()
 }
+
+pub fn pick_backup_path(app: &AppHandle, name: &str) -> Option<PathBuf> {
+    app.dialog()
+        .file()
+        .add_filter("Ceraform 백업", &["json"])
+        .set_file_name(format!("{name}.json"))
+        .blocking_save_file()?
+        .into_path()
+        .ok()
+}
+
+pub fn pick_backup(app: &AppHandle) -> Option<PathBuf> {
+    app.dialog()
+        .file()
+        .add_filter("Ceraform 백업", &["json"])
+        .blocking_pick_file()?
+        .into_path()
+        .ok()
+}

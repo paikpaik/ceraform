@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod autosave;
+mod backup;
 #[cfg(feature = "ipc-bench")]
 mod bench;
 #[cfg(unix)]
@@ -11,6 +12,8 @@ mod examples;
 mod menu;
 mod photo;
 mod sculpt;
+mod settings;
+mod shelf;
 mod state;
 mod transfer;
 
@@ -33,6 +36,7 @@ fn main() {
         .manage(AppState::default())
         .setup(|app| {
             menu::install(app.handle())?;
+            settings::begin(app.handle());
             autosave::install(app.handle());
             Ok(())
         })
@@ -102,18 +106,23 @@ fn main() {
             commands::list_pieces,
             commands::export_template,
             commands::export_section,
-            commands::list_clays,
-            commands::save_clay,
-            commands::delete_clay,
-            commands::list_glazes,
-            commands::save_glaze,
-            commands::delete_glaze,
-            commands::list_materials,
-            commands::save_material,
-            commands::delete_material,
-            commands::list_firings,
-            commands::save_firing,
-            commands::delete_firing,
+            shelf::list_clays,
+            shelf::save_clay,
+            shelf::delete_clay,
+            shelf::list_glazes,
+            shelf::save_glaze,
+            shelf::delete_glaze,
+            shelf::list_materials,
+            shelf::save_material,
+            shelf::delete_material,
+            shelf::list_firings,
+            shelf::save_firing,
+            shelf::delete_firing,
+            shelf::rename_item,
+            settings::get_settings,
+            settings::save_settings,
+            backup::save_backup,
+            backup::restore_backup,
             commands::save_picture,
             #[cfg(feature = "ipc-bench")]
             bench::generate_cylinder,

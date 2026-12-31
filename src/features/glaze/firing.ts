@@ -81,6 +81,13 @@ export const REDUCED: Record<Atmosphere, number> = {
 export const atmosphereName = (value: Atmosphere) => ATMOSPHERES.find((one) => one.value === value)!.label;
 export const isReduced = (value: Atmosphere) => REDUCED[value] > 0.5;
 export const firingText = (firing: Firing) => `${firing.peakC}℃ ${atmosphereName(firing.atmosphere)}`;
+const common = (peakC: number, atmosphere: Atmosphere, holdMinutes: number): Firing => {
+  const values = { name: "", peakC, atmosphere, holdMinutes, cooling: "normal" } as const;
+  return { ...values, name: firingText(values) };
+};
+/** 흔한 소성. */
+export const COMMON = [common(1250, "reduction", 30), common(1250, "oxidation", 30), common(1280, "reduction", 30), common(1220, "oxidation", 20)];
+
 /** 견주어 볼 반대 분위기. */
 export const otherAtmosphere = (firing: Firing): Firing => ({
   ...firing,

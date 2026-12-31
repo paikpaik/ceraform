@@ -199,6 +199,33 @@ export const listFirings = () => invoke<Firing[]>("list_firings");
 export const saveFiring = (firing: Firing) => invoke<Firing[]>("save_firing", { firing });
 export const deleteFiring = (name: string) => invoke<Firing[]>("delete_firing", { name });
 
+/** 이미 있는 이름이면 거부된다. */
+export const renameItem = (shelf: "glaze" | "material" | "firing", name: string, to: string) =>
+  invoke<void>("rename_item", { shelf, name, to });
+
+/** 작품이 아니라 작업자에게 딸린 설정. */
+export interface Settings {
+  /** 정하지 않았으면 빈 글. */
+  author: string;
+  /** 새 작품의 흙과 가마. null이면 예시 값. */
+  clay: Clay | null;
+  firing: Firing | null;
+}
+export const getSettings = () => invoke<Settings>("get_settings");
+/** 지금 작품이 비어 있으면 새 흙과 가마로 다시 시작한다. */
+export const saveSettings = (settings: Settings) => invoke<void>("save_settings", { settings });
+
+/** 취소하면 null. */
+export const saveBackup = (day: string) => invoke<string | null>("save_backup", { day });
+export interface Restored {
+  added: number;
+  /** 이름이 겹쳐 바꿔 더한 것의 새 이름. */
+  renamed: string[];
+  same: number;
+}
+/** 취소하면 null. */
+export const restoreBackup = () => invoke<Restored | null>("restore_backup");
+
 /** 취소하면 null. */
 export const savePicture = async (png: Blob) =>
   invoke<string | null>("save_picture", new Uint8Array(await png.arrayBuffer()));
