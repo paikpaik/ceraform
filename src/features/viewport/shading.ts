@@ -17,9 +17,10 @@ export function creasedGeometry(
   const crease = Math.cos(THREE.MathUtils.degToRad(patterned ? PATTERNED_CREASE : CREASE));
   const corners = indices.length;
   const faces = corners / 3;
-  // 넓이에 비례하는 면 법선과 그 단위 벡터
-  const weighted = new Float32Array(corners);
+  const weighted = new Float32Array(corners); // 넓이에 비례하는 면 법선
   const unit = new Float32Array(corners);
+  // 모서리 각까지 곱해야 네모를 어느 대각선으로 나눴는지가 음영에 줄로 드러나지 않는다.
+  const angle = new Float32Array(corners);
   const count = new Uint32Array(positions.length / 3 + 1);
   for (let f = 0; f < faces; f++) {
     const [a, b, c] = [indices[3 * f] * 3, indices[3 * f + 1] * 3, indices[3 * f + 2] * 3];
@@ -36,11 +37,17 @@ export function creasedGeometry(
       unit[3 * f + k] = n[k] / length;
       count[indices[3 * f + k] + 1]++;
     }
+    const [ab, ac] = [Math.hypot(ux, uy, uz), Math.hypot(vx, vy, vz)];
+    const bend = (dot: number) => Math.atan2(length, dot);
+    const atA = ux * vx + uy * vy + uz * vz;
+    angle[3 * f] = bend(atA);
+    angle[3 * f + 1] = bend(ab * ab - atA);
+    angle[3 * f + 2] = bend(ac * ac - atA);
   }
   for (let v = 1; v < count.length; v++) count[v] += count[v - 1];
   const next = count.slice();
   const around = new Uint32Array(corners);
-  for (let i = 0; i < corners; i++) around[next[indices[i]]++] = Math.floor(i / 3);
+  for (let i = 0; i < corners; i++) around[next[indices[i]]++] = i;
 
   const position = new Float32Array(corners * 3);
   const normal = new Float32Array(corners * 3);
@@ -51,12 +58,14 @@ export function creasedGeometry(
     const f = Math.floor(i / 3);
     for (let k = 0; k < 3; k++) position[3 * i + k] = positions[3 * v + k];
     for (let at = count[v]; at < count[v + 1]; at++) {
-      const g = around[at];
+      const corner = around[at];
+      const g = Math.floor(corner / 3);
       const same =
         unit[3 * f] * unit[3 * g] + unit[3 * f + 1] * unit[3 * g + 1] + unit[3 * f + 2] * unit[3 * g + 2] > crease;
       for (let k = 0; k < 3; k++) {
-        if (same) normal[3 * i + k] += weighted[3 * g + k];
-        outward[3 * i + k] += weighted[3 * g + k];
+        const pull = weighted[3 * g + k] * angle[corner];
+        if (same) normal[3 * i + k] += pull;
+        outward[3 * i + k] += pull;
       }
     }
   }

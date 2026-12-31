@@ -29,7 +29,10 @@ pub use wheel::{
 
 pub use retrace::into_freeform;
 pub use sculpt::{check_shape, sculptor, ShapeCheck};
-pub use surface::{build_glazed, build_surface, check_object, inspect_object};
+pub use surface::{
+    build_glazed, build_surface, check_object, inspect_object, touch_limits, touched_points,
+    TouchLimits,
+};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum AppError {

@@ -1,15 +1,15 @@
 import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
-import { generateMesh, moldMesh } from "../../bridge/commands";
-import type { Brush, Generator, Texture } from "../../bridge/model";
+import { generateMesh, moldMesh, touchedPoints } from "../../bridge/commands";
+import type { Brush, Generator, Texture, Touch } from "../../bridge/model";
 import type { Kiln } from "../glaze/glazes";
 import { IconButton } from "../../components/IconButton";
-import type { Cage } from "./cage";
+import { driftOf, type Cage } from "./cage";
 import type { Measured } from "./measure";
 import { MeasurePanel } from "./MeasurePanel";
 import { createScene, type GizmoMode, type Shown, type PierceTarget, type SceneEvents, type ViewAngle, type ViewportScene } from "./scene";
 
 /** 유약은 어느 면이 안쪽인지도 알아야 그릴 수 있다. */
-const jobOf = ({ generator, textures, coats, piece }: Shown) => JSON.stringify([generator, textures, coats.length > 0, piece]);
+const jobOf = ({ generator, textures, touch, coats, piece }: Shown) => JSON.stringify([generator, textures, touch, coats.length > 0, piece]);
 
 /** 한 객체의 형상 계산. 형상은 JSON으로 비교한다. */
 interface ShapeJob {
@@ -127,6 +127,23 @@ export function Viewport(props: ViewportProps) {
   useEffect(() => scene.current!.setMeasure(measuring), [measuring]);
   const bars = shaping && !measuring ? cage : null;
   useEffect(() => scene.current!.setCage(bars), [bars]);
+  // 손맛을 준 기물이면 점과 선도 휜 표면 위로 옮긴다. 끄는 동안에는 바로 앞에 잰 만큼 어긋난 채로 따라간다.
+  const wantedBars = bars && JSON.stringify([bars.touch, bars.rings, bars.edges, bars.within]);
+  const latestBars = useRef(bars);
+  latestBars.current = bars;
+  useEffect(() => {
+    const now = latestBars.current;
+    if (!now?.touch) return scene.current!.setDrift(null);
+    let stale = false;
+    const { generator, touch } = now.touch;
+    driftOf(now, (points) => touchedPoints(generator, touch, points)).then(
+      (drift) => !stale && scene.current?.setDrift(drift),
+      () => {}, // 만들 수 없는 모양은 형상 계산이 알린다.
+    );
+    return () => {
+      stale = true;
+    };
+  }, [wantedBars]);
   const barred = bars !== null;
   useEffect(() => scene.current!.setOrthographic(flat), [flat]);
   const empty = objects.length === 0;
@@ -146,10 +163,10 @@ export function Viewport(props: ViewportProps) {
       while (jobs.get(id) === job && job.done !== job.wanted) {
         const wanted = job.wanted;
         try {
-          const [generator, textures, glazed, piece] = JSON.parse(wanted) as [Generator, Texture[], boolean, Shown["piece"] | null];
+          const [generator, textures, touch, glazed, piece] = JSON.parse(wanted) as [Generator, Texture[], Touch | null, boolean, Shown["piece"] | null];
           const mesh = piece
             ? await moldMesh(generator, piece.mold, piece.clay, piece.shape)
-            : await generateMesh(generator, textures, glazed);
+            : await generateMesh(generator, textures, touch, glazed);
           if (jobs.get(id) !== job) return;
           scene.current?.setGeometry(id, mesh);
           onShapeError(null);

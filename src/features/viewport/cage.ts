@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { Transform, Vec3 } from "../../bridge/model";
+import type { Generator, Touch, Transform, Vec3 } from "../../bridge/model";
 import { skinOf, type Frame, type Grip, type Rings, type Span } from "../freeform/freeform";
 
 /** 자유형 기물 위에 그려 끌어 옮기는 점과 고리. */
@@ -13,6 +13,14 @@ export interface Cage {
   edges: Frame["edges"];
   /** 함께 끌리는 묶음. */
   span: Span;
+  /** 손맛을 준 기물이면 그 전체 형상과 손맛. */
+  touch: { generator: Generator; touch: Touch } | null;
+}
+
+/** 선의 끝점과 점마다 옮겨 가는 거리. */
+export interface Drift {
+  ends: number[];
+  dots: number[];
 }
 
 const COBALT = 0x2450b8;
@@ -75,6 +83,52 @@ function dotMaterial(opacity: number, front: boolean) {
   });
 }
 
+/** 고리와 세로줄을 짧은 선분으로 나눈 끝점과, 선마다의 진하기. */
+function trace(cage: Cage) {
+  const { grip, span } = cage;
+  const { around, upward, levels, uprights } = skinOf(cage);
+  const [ends, strengths]: [number[], number[]] = [[], []];
+  const draw = (points: Vec3[], closed: boolean, strength: number, sharp: number[]) => {
+    for (let i = 0; i < points.length - (closed ? 0 : 1); i++) {
+      ends.push(...points[i], ...points[(i + 1) % points.length]);
+      // 날이 선 곳은 또렷하게 긋는다.
+      strengths.push(Math.max(strength, sharp[i]), Math.max(strength, sharp[(i + 1) % points.length]));
+    }
+  };
+  upward.forEach((points, j) => draw(points, false, span === "rib" && j === grip.point ? 1 : 0.3, uprights[j]));
+  around.forEach((points, i) => draw(points, true, i === grip.ring && span !== "rib" ? 1 : 0.45, levels[i]));
+  return { ends, strengths };
+}
+
+const placeOf = (within: Transform[]) =>
+  within.reduce(
+    (matrix, { position, rotationQuaternion }) =>
+      matrix.multiply(
+        new THREE.Matrix4().compose(
+          new THREE.Vector3(...position),
+          new THREE.Quaternion(...rotationQuaternion),
+          new THREE.Vector3(1, 1, 1),
+        ),
+      ),
+    new THREE.Matrix4(),
+  );
+
+/** 점과 선이 손맛 때문에 옮겨 가는 거리. `carry`는 객체 기준의 점을 옮긴다. */
+export async function driftOf(cage: Cage, carry: (points: Vec3[]) => Promise<Vec3[]>): Promise<Drift> {
+  const { ends } = trace(cage);
+  const flat = [...ends, ...cage.rings.flat(2)];
+  const place = placeOf(cage.within);
+  const back = place.clone().invert();
+  const points = Array.from({ length: flat.length / 3 }, (_, i) => new THREE.Vector3(...flat.slice(3 * i, 3 * i + 3)));
+  const carried = await carry(points.map((p) => p.clone().applyMatrix4(place).toArray()));
+  const gaps = carried.flatMap((p, i) => new THREE.Vector3(...p).applyMatrix4(back).sub(points[i]).toArray());
+  return { ends: gaps.slice(0, ends.length), dots: gaps.slice(ends.length) };
+}
+
+/** 점의 수가 바뀐 직후에는 옮긴 거리를 새로 잴 때까지 제자리에 둔다. */
+const moved = (flat: number[], gaps: number[] | undefined) =>
+  gaps?.length === flat.length ? flat.map((v, i) => v + gaps[i]) : flat;
+
 export function createCage(scene: THREE.Scene, ratio: number) {
   const group = new THREE.Group();
   group.matrixAutoUpdate = false;
@@ -96,6 +150,12 @@ export function createCage(scene: THREE.Scene, ratio: number) {
   });
   scene.add(group);
   let cage: Cage | null = null;
+  let drift: Drift | null = null;
+  const seen = (ring: number, point: number): Vec3 => {
+    const at = 3 * (ring * cage!.rings[0].length + point);
+    const { array } = dots.getAttribute("position");
+    return [array[at], array[at + 1], array[at + 2]];
+  };
 
   const world = (point: Vec3) => new THREE.Vector3(...point).applyMatrix4(group.matrix);
 
@@ -109,18 +169,8 @@ export function createCage(scene: THREE.Scene, ratio: number) {
       group.visible = next !== null;
       if (!next) return;
       const { rings, grip, span } = next;
-      const { around, upward, levels, uprights } = skinOf(next);
-      const [ends, strengths]: [number[], number[]] = [[], []];
-      const trace = (points: Vec3[], closed: boolean, strength: number, sharp: number[]) => {
-        for (let i = 0; i < points.length - (closed ? 0 : 1); i++) {
-          ends.push(...points[i], ...points[(i + 1) % points.length]);
-          // 날이 선 곳은 또렷하게 긋는다.
-          strengths.push(Math.max(strength, sharp[i]), Math.max(strength, sharp[(i + 1) % points.length]));
-        }
-      };
-      upward.forEach((points, j) => trace(points, false, span === "rib" && j === grip.point ? 1 : 0.3, uprights[j]));
-      around.forEach((points, i) => trace(points, true, i === grip.ring && span !== "rib" ? 1 : 0.45, levels[i]));
-      lines.setAttribute("position", new THREE.Float32BufferAttribute(ends, 3));
+      const { ends, strengths } = trace(next);
+      lines.setAttribute("position", new THREE.Float32BufferAttribute(moved(ends, drift?.ends), 3));
       lines.setAttribute("strength", new THREE.Float32BufferAttribute(strengths, 1));
       const state = rings.flatMap((ring, i) =>
         ring.map((_, j) => {
@@ -128,24 +178,21 @@ export function createCage(scene: THREE.Scene, ratio: number) {
           return i !== grip.ring ? 0 : span === "ring" || j === grip.point ? 2 : 1;
         }),
       );
-      dots.setAttribute("position", new THREE.Float32BufferAttribute(rings.flat(2), 3));
+      dots.setAttribute("position", new THREE.Float32BufferAttribute(moved(rings.flat(2), drift?.dots), 3));
       dots.setAttribute("strength", new THREE.Float32BufferAttribute(state, 1));
     },
+    drift(next: Drift | null) {
+      drift = next;
+      this.set(cage);
+    },
+    seen: ({ ring, point }: Grip) => seen(ring, point!),
     /** 기물이 놓인 자리에 맞춘다. */
     place(mesh: THREE.Mesh | undefined) {
       group.visible = cage !== null && mesh !== undefined;
       if (!cage || !mesh) return;
       mesh.updateMatrixWorld();
       group.matrix.copy(mesh.matrixWorld);
-      for (const { position, rotationQuaternion } of cage.within) {
-        group.matrix.multiply(
-          new THREE.Matrix4().compose(
-            new THREE.Vector3(...position),
-            new THREE.Quaternion(...rotationQuaternion),
-            new THREE.Vector3(1, 1, 1),
-          ),
-        );
-      }
+      group.matrix.multiply(placeOf(cage.within));
       group.updateMatrixWorld(true);
     },
     world,
@@ -155,18 +202,18 @@ export function createCage(scene: THREE.Scene, ratio: number) {
       if (!cage || !group.visible) return null;
       const found = cage.rings
         .flatMap((ring, i) =>
-          ring.map((p, j) => {
-            const seen = world(p).project(camera);
-            const away = Math.hypot(((seen.x - at.x) * size.width) / 2, ((seen.y - at.y) * size.height) / 2);
-            return { ring: i, point: j, seen, away };
+          ring.map((_, j) => {
+            const spot = world(seen(i, j)).project(camera);
+            const away = Math.hypot(((spot.x - at.x) * size.width) / 2, ((spot.y - at.y) * size.height) / 2);
+            return { ring: i, point: j, spot, away };
           }),
         )
-        .filter(({ away, seen }) => away <= REACH_PX && Math.abs(seen.z) <= 1)
+        .filter(({ away, spot }) => away <= REACH_PX && Math.abs(spot.z) <= 1)
         .sort((a, b) => a.away - b.away);
       const ray = new THREE.Raycaster();
-      for (const { ring, point, seen } of found) {
-        ray.setFromCamera(new THREE.Vector2(seen.x, seen.y), camera);
-        const depth = world(cage.rings[ring][point]).sub(ray.ray.origin).dot(ray.ray.direction);
+      for (const { ring, point, spot } of found) {
+        ray.setFromCamera(new THREE.Vector2(spot.x, spot.y), camera);
+        const depth = world(seen(ring, point)).sub(ray.ray.origin).dot(ray.ray.direction);
         const hit = ray.intersectObjects(solids, false)[0];
         if (!hit || hit.distance > depth - SUNK_MM) return { ring, point };
       }

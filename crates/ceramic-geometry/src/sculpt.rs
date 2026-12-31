@@ -585,11 +585,24 @@ fn barycentric([a, b, c]: [V; 3], p: V) -> V {
     [x, y, 1.0 - x - y]
 }
 
+/// 면의 가장 짧은 높이가 이보다 작으면 방향을 믿지 않는다.
+const NEEDLE_MM: f64 = 0.05;
+
 /// 벽이 가장 얇은 곳의 두께와 위치. 뾰족한 모서리처럼 마주 보지 않는 면은 빼고 잰다.
 pub fn thinnest(mesh: &TriangleMesh) -> Option<(f64, V)> {
     let bvh = Bvh::new(&mesh.positions, &mesh.indices);
     let corners = |t: [u32; 3]| t.map(|v| mesh.positions[v as usize]);
-    let normal = |[a, b, c]: [V; 3]| unit(cross(sub(b, a), sub(c, a)));
+    // 합친 이음매의 바늘 같은 면은 조금만 휘어도 엉뚱한 쪽을 보므로 재지 않는다.
+    let normal = |[a, b, c]: [V; 3]| {
+        let n = cross(sub(b, a), sub(c, a));
+        let long = [sub(b, a), sub(c, b), sub(a, c)]
+            .iter()
+            .map(|e| dot(*e, *e))
+            .fold(0.0, f64::max);
+        (dot(n, n) > long * NEEDLE_MM * NEEDLE_MM)
+            .then(|| unit(n))
+            .flatten()
+    };
     mesh.indices
         .iter()
         .filter_map(|&t| {

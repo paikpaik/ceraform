@@ -59,6 +59,31 @@ pub struct ShapeCheck {
     pub thinnest_height_mm: Option<f64>,
     /// 표면이 스스로를 뚫고 지나간다. 부피 계산과 출력이 부정확해진다.
     pub self_intersecting: bool,
+    /// 젖은 흙으로 섰을 때의 어림. 벽을 세운 기물이 아니면 `None`.
+    pub stand: Option<StandCheck>,
+}
+
+/// 몸통의 단면에서 잰 값. 치수는 모두 성형 크기(mm)다.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StandCheck {
+    pub thickest_mm: f64,
+    pub thickest_height_mm: f64,
+    /// 입술을 뺀 벽에서 가장 얇은 두께
+    pub thinnest_mm: f64,
+    pub droop: Option<DroopCheck>,
+}
+
+/// 벽이 눕듯이 뻗어 제 무게로 처지기 쉬운 곳.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DroopCheck {
+    pub height_mm: f64,
+    pub reach_mm: f64,
+    /// 안으로 오므라드는 어깨. 아니면 바깥으로 벌어진 전이다.
+    pub inward: bool,
+    /// 1을 넘으면 처지기 쉽다.
+    pub load: f64,
 }
 
 pub fn check_shape(generator: &Generator) -> Result<ShapeCheck, AppError> {
@@ -72,5 +97,6 @@ pub(crate) fn check_mesh(mesh: &TriangleMesh) -> Result<ShapeCheck, AppError> {
         thinnest_mm: thin.map(|t| t.0),
         thinnest_height_mm: thin.map(|t| t.1[1] - floor),
         self_intersecting: geo::self_intersects(mesh)?,
+        stand: None,
     })
 }

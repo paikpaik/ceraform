@@ -27,7 +27,7 @@ import { MoldDrawing } from "../features/mold/MoldDrawing";
 import { MoldPanel } from "../features/mold/MoldPanel";
 import { useMold } from "../features/mold/useMold";
 import { ObjectPanel } from "../features/objects/ObjectPanel";
-import { besideAll, carriesOn, createShape, hasUnevenWall, hostFor, iconOf, isWheel, LOST, takesLid } from "../features/objects/presets";
+import { besideAll, carriesOn, createShape, hasUnevenWall, isVessel, hostFor, iconOf, isWheel, LOST, takesLid } from "../features/objects/presets";
 import { readPhoto, type LoadedPhoto } from "../features/photo/image";
 import { PhotoImport } from "../features/photo/PhotoImport";
 import { usePhotoDrop } from "../features/photo/usePhotoDrop";
@@ -35,6 +35,7 @@ import { ProfileEditor } from "../features/profile/ProfileEditor";
 import { WheelEditor } from "../features/profile/WheelEditor";
 import { DEFAULT_BRUSH, SculptPanel, SculptStart } from "../features/sculpt/SculptPanel";
 import { ShapeCheck } from "../features/sculpt/ShapeCheck";
+import { TouchPanel } from "../features/touch/TouchPanel";
 import { TexturePanel } from "../features/texture/TexturePanel";
 import { TrayEditor } from "../features/tray/TrayEditor";
 import { Viewport, type ViewportHandle } from "../features/viewport/Viewport";
@@ -71,7 +72,7 @@ export function App() {
   // 끄는 동안 지킬 대칭. 기물이 그 방향으로 대칭일 때만 듣는다.
   const [mirrorWanted, setMirror] = useState<Mirror | null>(null);
   const [shaping, setShaping] = useState(true);
-  const [preview, setPreview] = useState<({ id: string } & Partial<Pick<SceneObject, "generator" | "transform" | "coats" | "mold" | "textures">>) | null>(null);
+  const [preview, setPreview] = useState<({ id: string } & Partial<Pick<SceneObject, "generator" | "transform" | "coats" | "mold" | "textures" | "touch">>) | null>(null);
   const [bedMm, setBedMm] = useState(rememberedBed);
   const [moldView, setMoldView] = useState<{ id: string; view: MoldView } | null>(null);
   const [colorPreview, setColorPreview] = useState<string | null>(null);
@@ -120,8 +121,8 @@ export function App() {
   const viewing = moldNow && molded?.mold && moldView?.id === molded.id ? moldView.view : null;
   const shown = useMemo(() => {
     if (viewing) return moldScene(molded!, molded!.mold!, moldNow!, clayNow!, viewing, bedMm);
-    // 빚는 것은 문양 아래의 흙이다.
-    return drafted.map((o) => (o.id === sculptId && o.textures.length ? { ...o, textures: [] } : o));
+    // 빚는 것은 문양과 손맛을 얹기 전의 흙이다.
+    return drafted.map((o) => (o.id === sculptId && (o.textures.length || o.touch) ? { ...o, textures: [], touch: null } : o));
   }, [viewing, molded, moldNow, clayNow, drafted, bedMm, sculptId]);
 
   const act = useCallback(
@@ -383,6 +384,7 @@ export function App() {
     edges: shownForm.edges,
     grip: gripIn(shownForm.rings, grip),
     span,
+    touch: molded?.touch ? { generator: previewing ?? selected!.generator, touch: molded.touch } : null,
   };
 
   return (
@@ -583,8 +585,14 @@ export function App() {
             )}
             <Section title="제작 치수">
               <Measurements id={selected.id} revision={doc.revision} />
-              {hasUnevenWall(selected.generator) && (
-                <ShapeCheck id={selected.id} revision={doc.revision} minWallMm={brush.minWallMm} />
+              {(hasUnevenWall(selected.generator) || isVessel(selected.generator)) && (
+                <ShapeCheck
+                  id={selected.id}
+                  revision={doc.revision}
+                  minWallMm={brush.minWallMm}
+                  bent={selected.touch !== null}
+                  uneven={selected.touch !== null || hasUnevenWall(selected.generator)}
+                />
               )}
             </Section>
             <Section title="더하기">
@@ -620,6 +628,14 @@ export function App() {
                 />
               </Section>
             )}
+            <TouchPanel
+              generator={selected.generator}
+              touch={selected.touch}
+              hidden={sculptId !== null}
+              molded={selected.mold !== null}
+              onPreview={(touch) => setPreview(touch && { id: selected.id, touch })}
+              onCommit={(touch) => void replace({ ...selected, touch })}
+            />
             <TexturePanel
               key={`${selected.id}/문양`}
               generator={selected.generator}

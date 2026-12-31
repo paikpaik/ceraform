@@ -29,6 +29,9 @@ import type {
   TemplateOptions,
   Tray,
   Texture,
+  Touch,
+  Vec3,
+  TouchLimits,
   TrayView,
   Wheel,
   WheelMeasure,
@@ -111,8 +114,11 @@ export const undo = (expectedRevision: number) => invoke<DocumentView>("undo", {
 export const redo = (expectedRevision: number) => invoke<DocumentView>("redo", { expectedRevision });
 
 /** areas면 유약을 입힐 자리의 구분도 함께 받는다. */
-export const generateMesh = async (generator: Generator, textures: Texture[] = [], areas = false): Promise<MeshData> =>
-  decodeMesh(await invoke<ArrayBuffer>("generate_mesh", { generator, textures, areas }));
+export const generateMesh = async (generator: Generator, textures: Texture[] = [], touch: Touch | null = null, areas = false): Promise<MeshData> =>
+  decodeMesh(await invoke<ArrayBuffer>("generate_mesh", { generator, textures, touch, areas }));
+/** 손맛을 준 표면 위에서 그 점들이 놓이는 자리. */
+export const touchedPoints = (generator: Generator, touch: Touch, points: Vec3[]) => invoke<Vec3[]>("touched_points", { generator, touch, points });
+export const touchLimits = (generator: Generator) => invoke<TouchLimits>("touch_limits", { generator });
 export const wheelSection = (generator: Wheel) => invoke<WheelSection>("wheel_section", { generator });
 export const trayView = (generator: Tray) => invoke<TrayView>("tray_view", { generator });
 export const coilView = (generator: Coil) => invoke<CoilRowView[]>("coil_view", { generator });

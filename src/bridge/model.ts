@@ -233,7 +233,7 @@ export type Opening =
 export type BooleanOperation = "union" | "difference";
 
 /** 합친 객체 안에 보존된 원본. 배치는 합친 객체 기준이다. */
-export type Part = Omit<SceneObject, "id" | "coats" | "firing" | "mold" | "textures">;
+export type Part = Omit<SceneObject, "id" | "coats" | "firing" | "mold" | "textures" | "touch">;
 
 export interface Transform {
   position: Vec3;
@@ -253,7 +253,24 @@ export interface SceneObject {
   mold: Mold | null;
   /** 몸통 표면에 차례로 새기는 문양. */
   textures: Texture[];
+  /** 기물 전체를 흐트러뜨리는 손맛. null이면 반듯하다. */
+  touch: Touch | null;
 }
+
+/** 바깥 크기는 그대로 두고 벽과 입구를 휜다. */
+export interface Touch {
+  /** 벽이 안팎으로 가장 많이 휘는 거리. */
+  swayMm: number;
+  /** 입구의 가장 높은 곳과 낮은 곳의 차이. */
+  rimMm: number;
+  /** 코일 줄이 들쭉날쭉한 정도. 0에서 1. 코일 기물에만 듣는다. */
+  coil: number;
+  /** 바꾸면 같은 세기로 다른 모양이 나온다. */
+  seed: number;
+}
+
+/** 그 기물에서 휠 수 있는 가장 큰 값. */
+export type TouchLimits = Pick<Touch, "swayMm" | "rimMm">;
 
 /** 표면에 찍거나 긋거나 눌러 남기는 문양. */
 export interface Texture {
@@ -280,7 +297,8 @@ export type Pattern =
       raised: boolean;
     }
   | { type: "comb"; angleDeg: number; spacingMm: number; waveMm: number; wavelengthMm: number; loose: number }
-  | { type: "cloth"; angleDeg: number; spacingMm: number; loose: number };
+  | { type: "cloth"; angleDeg: number; spacingMm: number; loose: number }
+  | { type: "fingers"; sizeMm: number; loose: number; seed: number };
 
 /** `pixels`는 96×96칸의 눌리는 정도를 두 자리 16진수로 이어 쓴 것. */
 export type Motif = { type: "dot" | "ring" | "square" | "flower" | "leaf" } | { type: "image"; pixels: string };
@@ -542,6 +560,18 @@ export interface ShapeCheck {
   thinnestMm: number | null;
   thinnestHeightMm: number | null;
   selfIntersecting: boolean;
+  /** 젖은 흙으로 섰을 때의 어림. 벽을 세운 기물이 아니면 null. */
+  stand: StandCheck | null;
+}
+
+/** 몸통의 단면에서 잰 성형 크기. */
+export interface StandCheck {
+  thickestMm: number;
+  thickestHeightMm: number;
+  /** 입술을 뺀 벽에서 가장 얇은 두께. */
+  thinnestMm: number;
+  /** load가 1을 넘으면 제 무게로 처지기 쉽다. */
+  droop: { heightMm: number; reachMm: number; inward: boolean; load: number } | null;
 }
 
 export interface PieceSummary {

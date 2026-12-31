@@ -6,3 +6,4 @@ import "./texture.test";
 import "./feet.test";
 import "./coil.test";
 import "./freeform.test";
+import "./touch.test";

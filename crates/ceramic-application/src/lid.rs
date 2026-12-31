@@ -1,8 +1,10 @@
 //! 기물의 입구를 재서 맞는 뚜껑 만들기.
 
+use crate::join::placed;
 use crate::model::foundation;
-use crate::{build_mesh, AppError};
-use ceramic_domain::{Generator, Opening, Plan, Transform};
+use crate::surface::bent_body;
+use crate::AppError;
+use ceramic_domain::{Generator, Opening, Plan, Touch, Transform};
 use ceramic_geometry::Probe;
 
 /// `vessel`의 입구에 맞는 뚜껑과, 기물을 기준으로 얹을 자리.
@@ -10,10 +12,11 @@ use ceramic_geometry::Probe;
 /// `existing`을 주면 두께와 틈 같은 나머지 값은 지키고 크기만 다시 맞춘다.
 pub(crate) fn fit_lid(
     vessel: &Generator,
+    touch: Option<&Touch>,
     existing: Option<&Generator>,
 ) -> Result<(Generator, Transform), AppError> {
     let (pot, placement) = body(vessel);
-    let mesh = build_mesh(pot)?;
+    let mesh = placed(bent_body(vessel, touch)?, &placement.inverse());
     let square = match foundation(pot) {
         Generator::Box {
             wall_mm: Some(_), ..

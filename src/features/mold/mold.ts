@@ -60,6 +60,7 @@ export function moldScene(object: SceneObject, mold: Mold, report: MoldReport, c
     transform,
     coats: [],
     textures: [],
+    touch: null,
     piece: { mold, clay, shape },
   });
   if (view === "form") {
@@ -89,6 +90,7 @@ export function moldScene(object: SceneObject, mold: Mold, report: MoldReport, c
       transform: at(0, hasBase ? floorMm : 0),
       coats: [],
       textures: [],
+      touch: null,
       scale: formingScale(clay),
     });
   }

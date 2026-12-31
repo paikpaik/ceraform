@@ -82,7 +82,7 @@ fn plate_keeps_its_size_and_reports_each_cell() {
 
 #[test]
 fn plate_is_glazed_inside_and_bare_underneath() {
-    let (mesh, areas) = build_glazed(&plate(), &[]).unwrap();
+    let (mesh, areas) = build_glazed(&plate(), &[], None).unwrap();
     let kind = |x: f64, z: f64, up: bool| {
         let centered = |t: &[u32; 3]| {
             let [a, b, c] = t.map(|i| mesh.positions[i as usize]);

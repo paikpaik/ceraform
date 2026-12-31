@@ -862,7 +862,7 @@
   {
     "name": "set_texture",
     "title": "표면 문양 새기기",
-    "description": "기물 몸통에 도장, 빗질, 천 자국을 실제 형상으로 새깁니다. 준 목록이 지금 문양을 모두 대신하므로 남길 문양도 함께 주세요. []이면 모두 없앱니다. 생략한 값은 기물 크기에 맞춘 기본값입니다. 치수를 바꿔도 문양은 따라가고, 손잡이와 구멍 둘레는 매끈하게 남습니다.",
+    "description": "기물 몸통에 도장, 빗질, 천 자국, 손자국을 실제 형상으로 새깁니다. 준 목록이 지금 문양을 모두 대신하므로 남길 문양도 함께 주세요. []이면 모두 없앱니다. 생략한 값은 기물 크기에 맞춘 기본값입니다. 치수를 바꿔도 문양은 따라가고, 손잡이와 구멍 둘레는 매끈하게 남습니다.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -881,9 +881,10 @@
                 "enum": [
                   "stamp",
                   "comb",
-                  "cloth"
+                  "cloth",
+                  "fingers"
                 ],
-                "description": "stamp 도장, comb 빗질, cloth 천이나 삼베 자국"
+                "description": "stamp 도장, comb 빗질, cloth 천이나 삼베 자국, fingers 손끝으로 눌러 나간 자국"
               },
               "where": {
                 "type": "string",
@@ -899,7 +900,7 @@
                 "type": "number",
                 "minimum": 0.1,
                 "maximum": 10,
-                "description": "누르거나 돋우는 깊이. 기본은 도장 1, 빗질 0.8, 천 0.5. 벽 두께의 40%보다 깊게는 눌리지 않습니다"
+                "description": "누르거나 돋우는 깊이. 기본은 도장 1, 빗질 0.8, 천 0.5, 손자국 0.9. 벽 두께의 40%보다 깊게는 눌리지 않습니다"
               },
               "lowMm": {
                 "type": "number",
@@ -929,7 +930,7 @@
                 "type": "number",
                 "minimum": 2,
                 "maximum": 300,
-                "description": "도장 크기"
+                "description": "도장 크기. 손자국에서는 손끝 크기(4~60, 기본 17)"
               },
               "columns": {
                 "type": "integer",
@@ -985,7 +986,13 @@
                 "type": "number",
                 "minimum": 0,
                 "maximum": 1,
-                "description": "빗질과 천의 손맛. 0이면 기계처럼 고르고 1이면 많이 흔들립니다"
+                "description": "빗질, 천, 손자국의 흐트러짐. 0이면 기계처럼 고르고 1이면 많이 흔들립니다"
+              },
+              "seed": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9999,
+                "description": "손자국의 자리. 바꾸면 같은 세기로 다르게 눌립니다"
               }
             },
             "required": [
@@ -998,6 +1005,52 @@
       "required": [
         "textures"
       ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": false
+    }
+  },
+  {
+    "name": "set_touch",
+    "title": "손맛 주기",
+    "description": "기물 전체를 손으로 만든 것처럼 흐트러뜨립니다. 벽이 안팎으로 부드럽게 휘고 입구에 높낮이가 생깁니다. 바깥 크기와 벽 두께는 지켜지고, 손잡이와 구멍도 함께 휩니다. 값은 언제든 바꾸거나 없앨 수 있습니다. 준 값만 바뀌고, 처음이면 나머지는 기물 크기에 맞춘 기본값입니다. 물레, 볼, 원통, 박스, 판 기물, 코일, 자유형의 몸통에만 됩니다.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "object": {
+          "type": "string",
+          "description": "객체 이름이나 ID. 생략하면 사용자가 고른 객체"
+        },
+        "swayMm": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 50,
+          "description": "벽이 가장 많이 휘는 거리. 은은하게는 지름의 1~2%, 눈에 띄게는 4% 이상. 좁은 목이 있으면 mostMm까지만 듣습니다"
+        },
+        "rimMm": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 50,
+          "description": "입구의 가장 높은 곳과 낮은 곳의 차이. 낮아진 만큼 담기는 양이 줄어듭니다"
+        },
+        "coil": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "코일 줄이 들쭉날쭉한 정도. 코일 기물에만 씁니다"
+        },
+        "again": {
+          "type": "boolean",
+          "description": "true면 같은 세기로 다른 모양을 냅니다"
+        },
+        "remove": {
+          "type": "boolean",
+          "description": "true면 손맛을 없애 반듯하게 합니다"
+        }
+      },
       "additionalProperties": false
     },
     "annotations": {

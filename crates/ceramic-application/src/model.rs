@@ -693,7 +693,7 @@ pub fn export_mesh(
     basis: Basis,
     clay: &Clay,
 ) -> Result<TriangleMesh, AppError> {
-    let mut mesh = build_surface(&object.generator, &object.textures)?;
+    let mut mesh = build_surface(&object.generator, &object.textures, object.touch.as_ref())?;
     let scale = basis.scale(clay);
     for p in &mut mesh.positions {
         let [x, y, z] = object.transform.apply(*p).map(|v| v * scale);

@@ -7,7 +7,7 @@ use ceramic_application::{
     TrayView, WheelMeasure, WheelSection,
 };
 use ceramic_domain::{
-    Clay, Firing, Generator, Glaze, Invalid, Material, Mold, SceneObject, Texture,
+    Clay, Firing, Generator, Glaze, Invalid, Material, Mold, SceneObject, Texture, Touch,
 };
 use ceramic_geometry::{Drawing, Outline, Piece, TriangleMesh};
 use ceramic_io::{Paper, TemplateInfo};
@@ -142,15 +142,16 @@ pub fn redo(state: State<AppState>, expected_revision: u64) -> Result<DocumentVi
 pub fn generate_mesh(
     generator: Generator,
     textures: Vec<Texture>,
+    touch: Option<Touch>,
     areas: bool,
 ) -> Result<Response> {
     let bytes = if areas {
-        let (mesh, areas) = build_glazed(&generator, &textures).map_err(text)?;
+        let (mesh, areas) = build_glazed(&generator, &textures, touch.as_ref()).map_err(text)?;
         let mut bytes = encode_mesh(&mesh);
         bytes.extend(areas.into_iter().map(|area| area as u8));
         bytes
     } else {
-        encode_mesh(&build_surface(&generator, &textures).map_err(text)?)
+        encode_mesh(&build_surface(&generator, &textures, touch.as_ref()).map_err(text)?)
     };
     Ok(Response::new(bytes))
 }
@@ -203,8 +204,27 @@ pub fn inspect_object(state: State<AppState>, id: String) -> Result<Inspection> 
 /// 벽 두께와 자기교차 점검. 큰 메시는 1초 넘게 걸릴 수 있다.
 #[tauri::command(async)]
 pub fn check_shape(state: State<AppState>, id: String) -> Result<ShapeCheck> {
-    let object = state.document().object(&id).map_err(text)?.clone();
-    ceramic_application::check_object(&object).map_err(text)
+    let (object, clay) = {
+        let document = state.document();
+        let object = document.object(&id).map_err(text)?.clone();
+        (object, document.project().clay.clone())
+    };
+    ceramic_application::check_object(&object, &clay).map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn touch_limits(generator: Generator) -> Result<ceramic_application::TouchLimits> {
+    ceramic_application::touch_limits(&generator).map_err(text)
+}
+
+/// 손맛을 준 표면 위에 그릴 점들의 자리.
+#[tauri::command(async)]
+pub fn touched_points(
+    generator: Generator,
+    touch: Touch,
+    points: Vec<[f64; 3]>,
+) -> Result<Vec<[f64; 3]>> {
+    ceramic_application::touched_points(&generator, &touch, &points).map_err(text)
 }
 
 #[derive(Clone, Copy, Deserialize)]

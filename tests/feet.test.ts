@@ -15,7 +15,7 @@ const on = (body: Generator, feet: Feet): Generator => ({
   parts: [body, feet].map((generator, i) => ({ name: String(i), transform: still, generator })),
 });
 const object = (generator: Generator, transform = still): SceneObject => ({
-  id: "a", name: "a", transform, generator, coats: [], firing: null, mold: null, textures: [],
+  id: "a", name: "a", transform, generator, coats: [], firing: null, mold: null, textures: [], touch: null,
 });
 
 test("다리는 네모난 바닥에 넷, 둥근 바닥에 셋으로 시작한다", () => {

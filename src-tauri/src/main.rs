@@ -86,6 +86,8 @@ fn main() {
             photo::keep_photo,
             photo::photo_image,
             commands::inspect_object,
+            commands::touched_points,
+            commands::touch_limits,
             commands::export_model,
             commands::mold_mesh,
             commands::mold_report,

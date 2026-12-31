@@ -7,6 +7,7 @@ import { RangeField } from "../../components/RangeField";
 import { Section } from "../../components/Section";
 import { Segmented } from "../../components/Segmented";
 import { foundation } from "../objects/presets";
+import { shaken } from "../touch/touch";
 import { MotifIcon } from "./MotifIcon";
 import { MAX_TEXTURES, MOTIF_NAMES, moveTexture, PATTERN_NAMES, readStamp, spotsOf, startTexture, textureName, thicknessOf, whereOf } from "./texture";
 
@@ -74,7 +75,7 @@ export function TexturePanel({ generator, textures, hidden, molded, onPreview, o
     const tune = (patch: object): Texture => ({ ...one, pattern: { ...pattern, ...patch } as Pattern });
     const loose = "loose" in pattern && (
       <RangeField
-        label="손맛"
+        label="흐트러짐"
         value={pattern.loose}
         onPreview={(value) => onPreview(value === null ? null : put(tune({ loose: value })))}
         onCommit={(value) => onCommit(put(tune({ loose: value })))}
@@ -115,6 +116,18 @@ export function TexturePanel({ generator, textures, hidden, molded, onPreview, o
             <input type="checkbox" checked={pattern.stagger} onChange={(event) => onCommit(put(tune({ stagger: event.target.checked })))} />
             줄마다 엇갈리기
           </label>
+        </>
+      );
+    }
+    if (pattern.type === "fingers") {
+      return (
+        <>
+          {field({ label: "손끝 크기", value: pattern.sizeMm, min: 4, with: (sizeMm) => tune({ sizeMm }) })}
+          {loose}
+          <button className="wide" title="같은 세기로 자국의 자리를 바꿉니다" onClick={() => onCommit(put(tune(shaken(pattern))))}>
+            <Icon name="shuffle" size={16} />
+            다시 누르기
+          </button>
         </>
       );
     }

@@ -7,7 +7,7 @@ import type { MeshData, MovedVertices } from "../../bridge/mesh";
 import type { Brush, Clay, Mold, MoldKind, MoldShape, Ray, SceneObject, Transform, Vec3 } from "../../bridge/model";
 import type { Kiln } from "../glaze/glazes";
 import type { Grip } from "../freeform/freeform";
-import { createCage, type Cage } from "./cage";
+import { createCage, type Cage, type Drift } from "./cage";
 import { ClayMaterial } from "./glaze";
 import { createMeasure, type Hit, type Measured } from "./measure";
 import { createGrid, creasedGeometry, outlineMaterial, sculptGeometry } from "./shading";
@@ -60,6 +60,8 @@ export interface ViewportScene {
   setPierce(target: PierceTarget | null): void;
   /** 끌어 옮길 점과 고리. 자유형 기물을 고치지 않으면 null. */
   setCage(next: Cage | null): void;
+  /** 손맛 때문에 점과 선이 옮겨 가는 거리. null이면 반듯하다. */
+  setDrift(drift: Drift | null): void;
   /** 표면을 눌러 재는 동안 true. 조각과 구멍 도구보다 먼저다. */
   setMeasure(on: boolean): void;
   /** 원근 없이 보기. */
@@ -376,7 +378,7 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
   container.addEventListener("pointercancel", onSculptUp);
 
   // 자유형 기물의 점. 화면과 나란한 면에서 끈다.
-  let grab: { grip: Grip; from: Vec3; plane: THREE.Plane; offset: THREE.Vector3 } | null = null;
+  let grab: { grip: Grip; from: Vec3; drift: number[]; plane: THREE.Plane; offset: THREE.Vector3 } | null = null;
   const gripAt = (event: PointerEvent) => {
     if (measuring || pierce || !cage.current || event.target !== renderer.domElement) return null;
     const rect = renderer.domElement.getBoundingClientRect();
@@ -390,11 +392,13 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
     const grip = event.button === 0 && !grab ? gripAt(event) : null;
     if (!grip) return;
     const from = cage.current!.rings[grip.ring][grip.point!];
-    const start = cage.world(from);
+    const seen = cage.seen(grip);
+    const start = cage.world(seen);
     const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()), start);
     const hit = aim(event).ray.intersectPlane(plane, new THREE.Vector3());
     if (!hit) return;
-    grab = { grip, from, plane, offset: start.sub(hit) };
+    const drift = seen.map((v, i) => v - from[i]);
+    grab = { grip, from, drift, plane, offset: start.sub(hit) };
     orbit.enabled = false;
     renderer.domElement.setPointerCapture(event.pointerId);
     events.onGrip(grip);
@@ -403,8 +407,9 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
   const draggedTo = (event: PointerEvent): Vec3 | null => {
     const hit = grab && aim(event).ray.intersectPlane(grab.plane, new THREE.Vector3());
     if (!grab || !hit) return null;
-    const { from } = grab;
-    const to = cage.local(hit.add(grab.offset)).toArray().map((v, i) => (Math.abs(v - from[i]) < 0.5 ? from[i] : Math.round(v))) as Vec3;
+    const { from, drift } = grab;
+    const at = cage.local(hit.add(grab.offset)).toArray().map((v, i) => v - drift[i]);
+    const to = at.map((v, i) => (Math.abs(v - from[i]) < 0.5 ? from[i] : Math.round(v))) as Vec3;
     return to.every((v, i) => v === from[i]) ? null : to;
   };
   const onCageMove = (event: PointerEvent) => {
@@ -559,6 +564,10 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
         gizmo.detach();
         cage.place(meshes.get(next.id));
       } else container.style.cursor = "";
+      requestRender();
+    },
+    setDrift(drift) {
+      cage.drift(drift);
       requestRender();
     },
     setGeometry(id, data) {
