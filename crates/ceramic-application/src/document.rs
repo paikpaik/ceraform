@@ -16,6 +16,13 @@ use uuid::Uuid;
 const MAX_UNDO: usize = 200;
 const MAX_OBJECTS: usize = 1000;
 
+/// 객체 하나를 놓을 자리.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Place {
+    pub id: String,
+    pub transform: Transform,
+}
+
 /// 사용자 편집 하나. 실행 취소도 이 단위로 이루어진다.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(
@@ -33,6 +40,10 @@ pub enum Edit {
     },
     ReplaceObject {
         object: SceneObject,
+    },
+    /// 여러 객체의 자리와 방향을 한 번에 바꾼다. 하나라도 놓을 수 없으면 모두 그대로 둔다.
+    PlaceObjects {
+        places: Vec<Place>,
     },
     DuplicateObject {
         id: String,
@@ -325,6 +336,13 @@ fn edit_project(project: &mut Project, edit: Edit) -> Result<Option<String>, App
             validate_object(&object)?;
             let index = index_of(project, &object.id)?;
             project.objects[index] = object;
+        }
+        Edit::PlaceObjects { places } => {
+            for Place { id, transform } in places {
+                transform.validate()?;
+                let index = index_of(project, &id)?;
+                project.objects[index].transform = transform;
+            }
         }
         Edit::DuplicateObject { id } => {
             let index = index_of(project, &id)?;

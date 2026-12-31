@@ -505,9 +505,17 @@ export interface DocumentView {
   canRedo: boolean;
 }
 
+/** 객체 하나를 놓을 자리. */
+export interface Place {
+  id: string;
+  transform: Transform;
+}
+
 export type Edit =
   | { type: "addObject"; name: string; transform: Transform; generator: Generator }
   | { type: "replaceObject"; object: SceneObject }
+  /** 여러 객체의 자리를 한 번에 바꾼다. 실행 취소도 한 번이다. */
+  | { type: "placeObjects"; places: Place[] }
   | { type: "duplicateObject"; id: string }
   | { type: "deleteObject"; id: string }
   | { type: "joinObjects"; ids: string[]; operation: BooleanOperation }
