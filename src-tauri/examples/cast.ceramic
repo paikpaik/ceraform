@@ -1,0 +1,192 @@
+{
+ "schemaVersion": 18,
+ "projectId": "5e39307d-dbdd-5a36-aa7e-632831b9bb0d",
+ "name": "석고로 뜨는 병",
+ "units": "mm",
+ "dimensionBasis": "finished",
+ "clay": {
+  "presetId": null,
+  "name": "백자 흙물",
+  "dryingRate": 0.05,
+  "firingRate": 0.07,
+  "densityGPerCm3": 1.8,
+  "firedColor": "#eeeae1",
+  "expansion": 6.64,
+  "source": "example"
+ },
+ "firing": {
+  "name": "1250℃ 환원",
+  "peakC": 1250,
+  "atmosphere": "reduction",
+  "holdMinutes": 30,
+  "cooling": "normal"
+ },
+ "objects": [
+  {
+   "id": "14fc5d73-6098-4103-a6f0-c02d78f40107",
+   "name": "병",
+   "transform": {
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "rotationQuaternion": [
+     0,
+     0,
+     0,
+     1
+    ]
+   },
+   "generator": {
+    "type": "wheel",
+    "outer": [
+     [
+      27,
+      0
+     ],
+     [
+      40,
+      28
+     ],
+     [
+      43,
+      66
+     ],
+     [
+      27,
+      104
+     ],
+     [
+      15,
+      128
+     ],
+     [
+      20,
+      150
+     ]
+    ],
+    "inner": null,
+    "wallMm": 3.5,
+    "floorMm": 4,
+    "cornerMm": 12,
+    "foot": null,
+    "lip": {
+     "roundness": 1,
+     "tiltDeg": 0
+    }
+   },
+   "coats": [
+    {
+     "glaze": {
+      "name": "청백유",
+      "recipe": {
+       "base": [
+        {
+         "material": {
+          "name": "칼리장석",
+          "oxides": {
+           "Al2O3": 18.32,
+           "K2O": 16.92,
+           "SiO2": 64.76
+          },
+          "note": "화학식으로 계산"
+         },
+         "amount": 45
+        },
+        {
+         "material": {
+          "name": "석회석",
+          "oxides": {
+           "Al2O3": 0.39,
+           "CaO": 56.78,
+           "Fe2O3": 0.32,
+           "K2O": 0.11,
+           "MgO": 0.52,
+           "MnO": 0.05,
+           "Na2O": 0.04,
+           "P2O5": 0.02,
+           "SiO2": 1.63,
+           "TiO2": 0.03
+          },
+          "note": "보존과학회지 35(6), 2019 분석"
+         },
+         "amount": 19
+        },
+        {
+         "material": {
+          "name": "하동카올린",
+          "oxides": {
+           "Al2O3": 37.1,
+           "CaO": 1.64,
+           "K2O": 0.49,
+           "MgO": 0.42,
+           "Na2O": 0.72,
+           "SiO2": 45.7
+          },
+          "note": "Hidaka 외, Cerâmica 58, 2012 분석"
+         },
+         "amount": 10
+        },
+        {
+         "material": {
+          "name": "규석",
+          "oxides": {
+           "Al2O3": 0.1,
+           "CaO": 0.08,
+           "Fe2O3": 0.04,
+           "K2O": 0.04,
+           "Na2O": 0.02,
+           "P2O5": 0.01,
+           "SiO2": 99.63,
+           "TiO2": 0.03
+          },
+          "note": "보존과학회지 35(6), 2019 분석"
+         },
+         "amount": 26
+        }
+       ],
+       "additions": [
+        {
+         "material": {
+          "name": "산화철",
+          "oxides": {
+           "Fe2O3": 95
+          },
+          "note": "Digitalfire 자료"
+         },
+         "amount": 0.3
+        }
+       ]
+      },
+      "samples": []
+     },
+     "area": "all",
+     "fromMm": 3,
+     "toMm": null,
+     "dripMm": 0,
+     "underside": false,
+     "levelInside": false,
+     "layer": {
+      "type": "dip",
+      "specificGravity": 1.45,
+      "seconds": 3,
+      "times": 1
+     }
+    }
+   ],
+   "firing": null,
+   "mold": {
+    "outside": "block",
+    "plasterMm": 30,
+    "keyMm": 14,
+    "spareMm": 20,
+    "spareDeg": 10,
+    "basePart": false,
+    "draftDeg": 3
+   },
+   "textures": [],
+   "touch": null
+  }
+ ]
+}

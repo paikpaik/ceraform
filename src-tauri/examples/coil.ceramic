@@ -1,0 +1,194 @@
+{
+ "schemaVersion": 18,
+ "projectId": "ce050042-ce7f-560b-9532-a45005a50fc6",
+ "name": "코일 화병",
+ "units": "mm",
+ "dimensionBasis": "finished",
+ "clay": {
+  "presetId": null,
+  "name": "적토",
+  "dryingRate": 0.05,
+  "firingRate": 0.07,
+  "densityGPerCm3": 1.8,
+  "firedColor": "#b5714b",
+  "expansion": 6.64,
+  "source": "example"
+ },
+ "firing": {
+  "name": "1230℃ 산화",
+  "peakC": 1230,
+  "atmosphere": "oxidation",
+  "holdMinutes": 30,
+  "cooling": "normal"
+ },
+ "objects": [
+  {
+   "id": "9baf690a-2da1-461e-b107-af6f5eee106e",
+   "name": "코일 화병",
+   "transform": {
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "rotationQuaternion": [
+     0,
+     0,
+     0,
+     1
+    ]
+   },
+   "generator": {
+    "type": "coil",
+    "plan": null,
+    "path": [
+     [
+      42,
+      0
+     ],
+     [
+      66,
+      48
+     ],
+     [
+      62,
+      105
+     ],
+     [
+      37,
+      150
+     ],
+     [
+      42,
+      178
+     ]
+    ],
+    "coilMm": 11,
+    "tipMm": 8,
+    "rows": [],
+    "baseMm": 9,
+    "smoothed": "inside"
+   },
+   "coats": [
+    {
+     "glaze": {
+      "name": "백유",
+      "recipe": {
+       "base": [
+        {
+         "material": {
+          "name": "부여장석",
+          "oxides": {
+           "Al2O3": 12.73,
+           "CaO": 0.46,
+           "Fe2O3": 0.19,
+           "K2O": 3.94,
+           "MgO": 0.04,
+           "MnO": 0.02,
+           "Na2O": 4.33,
+           "P2O5": 0.02,
+           "SiO2": 77.83,
+           "TiO2": 0.03
+          },
+          "note": "보존과학회지 35(6), 2019 분석"
+         },
+         "amount": 32
+        },
+        {
+         "material": {
+          "name": "카올린",
+          "oxides": {
+           "Al2O3": 32.01,
+           "CaO": 2.18,
+           "Fe2O3": 0.99,
+           "K2O": 1.09,
+           "MgO": 0.28,
+           "MnO": 0.02,
+           "Na2O": 1.12,
+           "P2O5": 0.02,
+           "SiO2": 52.91,
+           "TiO2": 0.14
+          },
+          "note": "보존과학회지 35(6), 2019 분석"
+         },
+         "amount": 23
+        },
+        {
+         "material": {
+          "name": "규석",
+          "oxides": {
+           "Al2O3": 0.1,
+           "CaO": 0.08,
+           "Fe2O3": 0.04,
+           "K2O": 0.04,
+           "Na2O": 0.02,
+           "P2O5": 0.01,
+           "SiO2": 99.63,
+           "TiO2": 0.03
+          },
+          "note": "보존과학회지 35(6), 2019 분석"
+         },
+         "amount": 22
+        },
+        {
+         "material": {
+          "name": "석회석",
+          "oxides": {
+           "Al2O3": 0.39,
+           "CaO": 56.78,
+           "Fe2O3": 0.32,
+           "K2O": 0.11,
+           "MgO": 0.52,
+           "MnO": 0.05,
+           "Na2O": 0.04,
+           "P2O5": 0.02,
+           "SiO2": 1.63,
+           "TiO2": 0.03
+          },
+          "note": "보존과학회지 35(6), 2019 분석"
+         },
+         "amount": 24
+        }
+       ],
+       "additions": [
+        {
+         "material": {
+          "name": "규산지르코늄",
+          "oxides": {
+           "SiO2": 32.79,
+           "ZrO2": 67.21
+          },
+          "note": "화학식으로 계산"
+         },
+         "amount": 12
+        }
+       ]
+      },
+      "samples": []
+     },
+     "area": "inside",
+     "fromMm": 3,
+     "toMm": null,
+     "dripMm": 0,
+     "underside": false,
+     "levelInside": false,
+     "layer": {
+      "type": "dip",
+      "specificGravity": 1.45,
+      "seconds": 3,
+      "times": 1
+     }
+    }
+   ],
+   "firing": null,
+   "mold": null,
+   "textures": [],
+   "touch": {
+    "swayMm": 3,
+    "rimMm": 4,
+    "coil": 0.55,
+    "seed": 1
+   }
+  }
+ ]
+}

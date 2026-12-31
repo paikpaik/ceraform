@@ -347,12 +347,22 @@ main { display: flex; flex-direction: column; min-width: 0; }
 .toast > span { padding-right: 6px; }
 .toast .icon-button, .toast .icon-button:hover:enabled { color: #fff; }
 .toast .icon-button:hover:enabled { background: #ffffff2e; }
-.welcome { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: 22px; }
+.welcome { position: absolute; inset: 0; display: grid; align-content: safe center; padding: 56px 0 24px; overflow-y: auto; justify-items: center; gap: 22px; }
 .welcome h1 { font-size: 24px; font-weight: 600; letter-spacing: -0.02em; }
 .welcome p { color: var(--ink-soft); }
-.starters { display: flex; gap: 12px; }
-.starters button { flex-direction: column; gap: 12px; width: 112px; height: 124px; border-color: transparent; border-radius: 12px; box-shadow: var(--lift); font-size: 13.5px; }
+.welcome h2 { margin-top: 14px; font-size: 14px; font-weight: 600; }
+.welcome p { display: flex; gap: 18px; }
+.starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.starters button { flex-direction: column; gap: 8px; width: 84px; height: 88px; border-color: transparent; border-radius: 10px; box-shadow: var(--lift); font-size: 12.5px; }
 .starters .icon { color: var(--cobalt); }
+.talking .starters { max-width: 380px; }
+.example-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.example-cards button { display: grid; justify-items: start; gap: 1px; width: 100%; padding: 6px 12px 10px; border-color: transparent; border-radius: 10px; text-align: left; }
+.example-cards button:hover { border-color: var(--cobalt); background: var(--porcelain); }
+.example-cards img { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; }
+.example-cards strong { font-weight: 600; }
+.welcome .example-cards { width: min(620px, calc(100% - 48px)); }
+.welcome .example-cards button { box-shadow: var(--lift); }
 .starters button:hover { border-color: var(--cobalt); background: var(--porcelain); }
 
 /* 단면과 경로 편집기 */
@@ -533,6 +543,27 @@ main:has(> .freeform) { container-type: inline-size; }
 .attached .icon-button, .attached .icon-button:hover:enabled { position: absolute; top: -7px; right: -7px; width: 20px; min-height: 20px; border-radius: 50%; background: var(--ink); color: #fff; }
 .attached .icon { width: 11px; height: 11px; }
 
+/* 가이드 */
+.guide { grid-template-rows: 44px minmax(0, 1fr); }
+.guide-body { padding: 4px 18px 24px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+.trying { margin-bottom: 14px; padding: 14px 14px 10px; border-radius: 10px; background: var(--cobalt-wash); }
+.trying ol { display: grid; gap: 8px; margin: 10px 0; padding-left: 18px; }
+.trying .hint { margin: 0; }
+.topics { margin-top: 18px; }
+.topics h3 { margin-bottom: 4px; color: var(--ink-soft); font-size: 11.5px; }
+.topics .item { margin-left: -8px; width: calc(100% + 16px); }
+.topics .item[aria-expanded="true"] { font-weight: 600; }
+.topics .item[aria-expanded="true"] .icon { color: var(--cobalt); }
+.how { display: grid; justify-items: start; gap: 10px; padding: 0 0 12px 26px; color: var(--ink-soft); text-wrap: pretty; }
+.how button { color: var(--cobalt-deep); }
+.guide .example-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.guide .example-cards button { background: var(--mist); }
+.reach { display: grid; gap: 12px; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
+.reach h4 { margin: 0 0 4px; font-size: 12.5px; font-weight: 600; }
+.reach li { padding: 2px 0; color: var(--ink-soft); text-wrap: pretty; }
+.section.pointed { animation: point 1.6s ease-out; }
+@keyframes point { from, 40% { background: var(--cobalt-wash); box-shadow: inset 3px 0 0 var(--cobalt); } }
+
 /* 대화를 열어 좁아지면 왼쪽을 아이콘만 남긴다. */
 @media (max-width: 1439px) {
   .layout.talking { grid-template-columns: 56px minmax(0, 1fr) 288px 340px; }
@@ -544,6 +575,7 @@ main:has(> .freeform) { container-type: inline-size; }
 }
 
 @media (max-width: 1239px) {
+  .starters { max-width: 380px; }
   .talking .profile { flex-direction: column-reverse; }
   .talking .profile svg:not(.icon) { min-height: 0; }
   .talking .point-fields { flex: none; width: auto; max-height: 104px; padding: 8px 12px; border-left: 0; border-bottom: 1px solid var(--line); }

@@ -30,9 +30,12 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         .paste()
         .select_all()
         .build()?;
+    let help = SubmenuBuilder::new(app, "도움말")
+        .item(&item("guide", "사용 가이드", "/")?)
+        .build()?;
     app.set_menu(
         MenuBuilder::new(app)
-            .items(&[&studio, &file, &edit])
+            .items(&[&studio, &file, &edit, &help])
             .build()?,
     )?;
     app.on_menu_event(|app, event| {

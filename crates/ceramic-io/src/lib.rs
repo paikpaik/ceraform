@@ -153,6 +153,11 @@ fn encode_project(project: &Project, original: Option<&Path>) -> Result<Vec<u8>,
 
 /// 형식과 버전만 확인한다. 내용 검증은 `Document::open`이 맡는다.
 pub fn load_project(path: &Path) -> Result<Project, IoError> {
+    parse_project(&read_limited(path)?)
+}
+
+/// 프로젝트 파일의 내용을 읽는다.
+pub fn parse_project(bytes: &[u8]) -> Result<Project, IoError> {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Header {
@@ -162,8 +167,7 @@ pub fn load_project(path: &Path) -> Result<Project, IoError> {
         #[serde(default)]
         photos: BTreeMap<String, String>,
     }
-    let bytes = read_limited(path)?;
-    let header: Header = serde_json::from_slice(&bytes)?;
+    let header: Header = serde_json::from_slice(bytes)?;
     if header.schema_version > SCHEMA_VERSION {
         return Err(IoError::NewerVersion(header.schema_version));
     }
@@ -181,7 +185,7 @@ pub fn load_project(path: &Path) -> Result<Project, IoError> {
             PhotoImage::new(id, jpeg).map_err(|_| IoError::BrokenPhoto)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(serde_json::from_slice(&bytes)?)
+    Ok(serde_json::from_slice(bytes)?)
 }
 
 /// 점토나 유약 프리셋. 저장된 것이 없으면 빈 목록.

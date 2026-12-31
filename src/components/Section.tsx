@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon } from "./Icon";
 
 const KEY = "ceraform.sections";
@@ -12,6 +12,9 @@ const remembered: Record<string, boolean> = (() => {
   }
 })();
 
+/** 지금 짚어 보일 묶음의 제목. 접혀 있으면 펴고 그 자리로 옮겨 간다. */
+export const Pointed = createContext<string | null>(null);
+
 interface SectionProps {
   title: string;
   /** 접혀 있어도 보이는 짧은 요약. */
@@ -22,8 +25,15 @@ interface SectionProps {
 
 export function Section({ title, summary, defaultOpen = true, children }: SectionProps) {
   const [open, setOpen] = useState(remembered[title] ?? defaultOpen);
+  const root = useRef<HTMLElement>(null);
+  const pointed = useContext(Pointed) === title;
+  useEffect(() => {
+    if (!pointed) return;
+    setOpen(true);
+    root.current!.scrollIntoView({ block: "start" });
+  }, [pointed]);
   return (
-    <section className="section">
+    <section className={pointed ? "section pointed" : "section"} ref={root}>
       <h2>
         <button
           type="button"

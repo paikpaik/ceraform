@@ -7,6 +7,7 @@ mod bench;
 mod chat;
 mod commands;
 mod dialogs;
+mod examples;
 mod menu;
 mod photo;
 mod sculpt;
@@ -68,6 +69,7 @@ fn main() {
             commands::new_project,
             commands::open_project,
             commands::save_project,
+            examples::open_example,
             autosave::list_leftovers,
             autosave::recover_leftover,
             autosave::delete_leftover,

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../bridge/commands";
 import type { Basis, Brush, Coat, DocumentView, Generator, MoldKind, Part, Point, SceneObject, TemplateFormat, TemplateOptions, Vec3 } from "../bridge/model";
 import { Icon } from "../components/Icon";
-import { Section } from "../components/Section";
+import { Pointed, Section } from "../components/Section";
 import { TextField } from "../components/TextField";
 import { ChatDock } from "../features/chat/ChatDock";
 import { useChat } from "../features/chat/useChat";
@@ -13,6 +13,9 @@ import { FreeformEditor } from "../features/freeform/FreeformEditor";
 import { gripIn, isMirrored, moved, reshaped, type Grip, type Mirror, type Span } from "../features/freeform/freeform";
 import { FiringPanel } from "../features/glaze/FiringPanel";
 import { GlazePanel } from "../features/glaze/GlazePanel";
+import type { ExampleId } from "../features/guide/examples";
+import { GuideDock } from "../features/guide/GuideDock";
+import { targetFor, type Go } from "../features/guide/places";
 import { ClayPanel } from "../features/inspector/ClayPanel";
 import { JoinPanel } from "../features/inspector/JoinPanel";
 import { Measurements } from "../features/inspector/Measurements";
@@ -54,6 +57,9 @@ const FIRST_GRIP: Grip = { ring: 2, point: null };
 
 const PATH_KINDS = { sweep: "path", spout: "spout" } as const;
 
+/** 가이드가 짚은 묶음을 도드라지게 두는 시간. */
+const POINT_MS = 1600;
+
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && target.closest("input, select, textarea") !== null;
 
@@ -87,6 +93,10 @@ export function App() {
   const [photo, setPhoto] = useState<LoadedPhoto | null>(null);
   // 한 번도 열지 않았으면 null. 그때까지는 Claude Code를 찾지 않는다.
   const [chatOpen, setChatOpen] = useState<boolean | null>(null);
+  const [guideOpen, setGuideOpen] = useState(false);
+  /** 연 예제와, 그것으로 시작한 프로젝트. */
+  const [tried, setTried] = useState<{ id: ExampleId; project: string } | null>(null);
+  const [pointed, setPointed] = useState<string | null>(null);
   const hearEdit = useRef<(text: string) => boolean>(() => false);
   const photoInput = useRef<HTMLInputElement>(null);
   const viewport = useRef<ViewportHandle>(null);
@@ -150,15 +160,32 @@ export function App() {
     [load],
   );
 
+  // 가이드와 대화는 같은 자리를 쓴다.
+  const showChat = (open: boolean) => {
+    setChatOpen((old) => (open ? true : old === null ? null : false));
+    if (open) setGuideOpen(false);
+  };
+  const showGuide = useCallback((open: boolean) => {
+    setGuideOpen(open);
+    if (open) setChatOpen((old) => (old === null ? null : false));
+  }, []);
+
   useEffect(() => {
-    const unlisten = listen<Action>("menu", ({ payload }) => {
+    if (pointed === null) return;
+    const timer = setTimeout(() => setPointed(null), POINT_MS);
+    return () => clearTimeout(timer);
+  }, [pointed]);
+
+  useEffect(() => {
+    const unlisten = listen<Action | "guide">("menu", ({ payload }) => {
+      if (payload === "guide") return showGuide(true);
       const writing = document.activeElement;
       // 대화에 쓰던 글이 있으면 기물 대신 글을 되돌린다.
       if ((payload === "undo" || payload === "redo") && writing instanceof HTMLTextAreaElement && writing.value) document.execCommand(payload);
       else void act(payload);
     });
     return () => void unlisten.then((stop) => stop());
-  }, [act]);
+  }, [act, showGuide]);
 
   useEffect(() => {
     const stops = [
@@ -284,6 +311,35 @@ export function App() {
   };
   const add = (kind: Parameters<typeof createShape>[0]) =>
     void select(edit({ type: "addObject", ...createShape(kind, objects, selected) }));
+  const goTo = (go: Go, among = objects, picked = selected) => {
+    if (go.to === "add") return add(go.kind);
+    if (go.to === "photo") return photoInput.current?.click();
+    if (go.to === "chat") return showChat(true);
+    const target = targetFor(go, among, picked);
+    if (target === undefined) return;
+    if (go.to === "attach") return void select(edit({ type: "addObject", ...createShape(go.kind, among, target) }));
+    setSculptOn(false);
+    setDrillOn(false);
+    if (target) choose(target.id, false);
+    if (target && go.title !== "석고 몰드") setMoldView(null);
+    setPointed(go.title);
+  };
+  const openExample = async (id: ExampleId, then?: Go) => {
+    setNotice(null);
+    // 처음 여는 예제는 형상을 검사하느라 몇 초 걸리기도 한다.
+    const slow = setTimeout(() => setNotice("예제를 여는 중입니다…"), 250);
+    let next: DocumentView | null = null;
+    const opened = await load(async () => (next = await api.openExample(id)));
+    clearTimeout(slow);
+    setNotice(null);
+    if (!opened) return;
+    const { projectId, objects: made } = next!.project;
+    choose(made[0].id, false);
+    setMoldView(made[0].mold && { id: made[0].id, view: "open" });
+    setTried({ id, project: projectId });
+    showGuide(true);
+    if (then) goTo(then, made, made[0]);
+  };
   const importPhoto = async (file: File) => {
     setNotice(null);
     try {
@@ -388,13 +444,15 @@ export function App() {
   };
 
   return (
-    <div className={chatOpen ? "layout talking" : "layout"}>
+    <div className={chatOpen || guideOpen ? "layout talking" : "layout"}>
       <Toolbar
         document={doc}
         selectedCount={chosen.length}
         onAction={(action) => void act(action)}
         chatOpen={chatOpen === true}
-        onChat={() => setChatOpen(!chatOpen)}
+        onChat={() => showChat(!chatOpen)}
+        guideOpen={guideOpen}
+        onGuide={() => showGuide(!guideOpen)}
         onRename={(name) => void edit({ type: "renameProject", name })}
         onExport={(scope, basis, format) => void exportModel(scope, basis, format)}
         onPicture={(background) => void savePicture(background)}
@@ -440,7 +498,13 @@ export function App() {
           onShapeError={setShapeError}
         >
           {objects.length === 0 && (
-            <Welcome onAdd={add} onOpen={() => void act("open")} onPhoto={() => photoInput.current?.click()} />
+            <Welcome
+              onAdd={add}
+              onOpen={() => void act("open")}
+              onPhoto={() => photoInput.current?.click()}
+              onExample={(id) => void openExample(id)}
+              onGuide={() => showGuide(true)}
+            />
           )}
           {message ? (
             <Toast tone="alert" text={message} onClose={error ? () => setError(null) : undefined} />
@@ -501,198 +565,200 @@ export function App() {
           />
         )}
       </main>
-      <aside className="panel inspector">
-        {chosen.length > 1 ? (
-          <Section title={`객체 ${chosen.length}개`}>
-            <JoinPanel
-              objects={chosen}
-              onJoin={(ids, operation) => void select(edit({ type: "joinObjects", ids, operation }))}
-              onFitLid={(vessel, lid) => void fitLid(vessel, lid)}
-            />
-          </Section>
-        ) : selected && target ? (
-          <div key={`${selected.id}/${partPath}`}>
-            <div className="subject">
-              <Icon name={iconOf(target.generator)} size={22} />
-              <TextField plain label="이름" value={target.name} onCommit={(name) => commit({ name })} />
-              {part && <small>{selected.name}의 파트</small>}
-            </div>
-            {host && (
-              <button className="wide primary" onClick={() => attach(host.id, selected.id)}>
-                <Icon name="link" size={16} />
-                {host.name}에 붙이기
-              </button>
-            )}
-            {opened && (
-              <Section title="파트">
-                <PartList
-                  generator={opened.group}
-                  active={activePart}
-                  onSelect={(index) => setPartPath(index === null ? opened.path : [...opened.path, index])}
-                  onChange={(next) =>
-                    void replace({
-                      ...selected,
-                      generator: opened.path.length
-                        ? withPart(selected.generator, opened.path, {
-                            ...partAt(selected.generator, opened.path)!,
-                            generator: next,
-                          })
-                        : next,
-                    })
-                  }
-                  onRemove={() => {
-                    setPartPath(opened.path);
-                    void replace({ ...selected, generator: withPart(selected.generator, partPath, null) });
-                  }}
-                  onLeave={opened.path.length ? () => setPartPath(opened.path.slice(0, -1)) : undefined}
-                  onSeparate={
-                    opened.path.length
-                      ? undefined
-                      : () => void select(edit({ type: "separateObject", id: selected.id }))
-                  }
-                />
-              </Section>
-            )}
-            {sculpted && (
-              <Section title="손으로 빚기">
-                <SculptPanel
-                  active={sculptId !== null}
-                  brush={brush}
-                  onToggle={(on) => {
-                    setSculptOn(on);
-                    if (on) setDrillOn(false);
-                  }}
-                  onBrush={setBrush}
-                  onRefine={(detailMm) => void prepareSculpt(selected.id, detailMm)}
-                  onReset={() => void replace({ ...selected, generator: sculpted.source })}
-                />
-              </Section>
-            )}
-            {target.generator.type !== "boolean" && target.generator.type !== "sculpted" && (
-              <Section title="모양" summary="완성 크기">
-                <ShapeFields
-                  generator={target.generator}
-                  onPreview={previewShape}
-                  onCommit={(next) => commit({ generator: next })}
-                />
-                {carriesOn(target.generator) && !selected.mold && (
-                  <button className="wide carry" title={LOST[target.generator.type]} onClick={() => void carryOn(target.generator)}>
-                    <Icon name="points" size={16} />
-                    점을 끌어 이어 만들기
-                  </button>
-                )}
-              </Section>
-            )}
-            <Section title="제작 치수">
-              <Measurements id={selected.id} revision={doc.revision} />
-              {(hasUnevenWall(selected.generator) || isVessel(selected.generator)) && (
-                <ShapeCheck
-                  id={selected.id}
-                  revision={doc.revision}
-                  minWallMm={brush.minWallMm}
-                  bent={selected.touch !== null}
-                  uneven={selected.touch !== null || hasUnevenWall(selected.generator)}
-                />
-              )}
+      <Pointed value={pointed}>
+        <aside className="panel inspector">
+          {chosen.length > 1 ? (
+            <Section title={`객체 ${chosen.length}개`}>
+              <JoinPanel
+                objects={chosen}
+                onJoin={(ids, operation) => void select(edit({ type: "joinObjects", ids, operation }))}
+                onFitLid={(vessel, lid) => void fitLid(vessel, lid)}
+              />
             </Section>
-            <Section title="더하기">
-              {takesLid(selected.generator) && (
-                <button className="wide" onClick={() => void select(fitLid(selected.id, null))}>
-                  <Icon name="lid" size={16} />
-                  맞는 뚜껑 만들기
+          ) : selected && target ? (
+            <div key={`${selected.id}/${partPath}`}>
+              <div className="subject">
+                <Icon name={iconOf(target.generator)} size={22} />
+                <TextField plain label="이름" value={target.name} onCommit={(name) => commit({ name })} />
+                {part && <small>{selected.name}의 파트</small>}
+              </div>
+              {host && (
+                <button className="wide primary" onClick={() => attach(host.id, selected.id)}>
+                  <Icon name="link" size={16} />
+                  {host.name}에 붙이기
                 </button>
               )}
-              {takesFeet(selected.generator) && (
-                <button className="wide" onClick={() => void addFeet(selected)}>
-                  <Icon name="feet" size={16} />
-                  굽이나 다리 붙이기
-                </button>
-              )}
-              {carved(selected.generator) && <p className="hint">깎은 굽을 끄면 굽이나 다리를 붙일 수 있습니다.</p>}
-              <PiercePanel active={drillOn} drill={drill} onToggle={setDrillOn} onDrill={setDrill} />
-              {!sculpted && <SculptStart onStart={(detailMm) => void prepareSculpt(selected.id, detailMm)} />}
-            </Section>
-            {(canMold(selected.generator) || selected.mold) && (
-              <Section title="석고 몰드">
-                <MoldPanel
-                  generator={selected.generator}
-                  mold={selected.mold}
-                  {...moldResult}
-                  view={viewing}
-                  bedMm={bedMm}
-                  onBed={changeBed}
-                  onView={(view) => setMoldView(view && { id: selected.id, view })}
-                  onChange={(mold) => void replace({ ...selected, mold })}
-                  onPreview={(mold) => setPreview(mold && { id: selected.id, mold })}
-                  onExport={(kind, format) => void exportMold(selected.id, kind, format)}
-                />
-              </Section>
-            )}
-            <TouchPanel
-              generator={selected.generator}
-              touch={selected.touch}
-              hidden={sculptId !== null}
-              molded={selected.mold !== null}
-              onPreview={(touch) => setPreview(touch && { id: selected.id, touch })}
-              onCommit={(touch) => void replace({ ...selected, touch })}
-            />
-            <TexturePanel
-              key={`${selected.id}/문양`}
-              generator={selected.generator}
-              textures={selected.textures}
-              hidden={sculptId !== null}
-              molded={selected.mold !== null}
-              onPreview={(textures) => setPreview(textures && { id: selected.id, textures })}
-              onCommit={(textures) => void replace({ ...selected, textures })}
-              onError={setError}
-            />
-            <GlazePanel
-              key={selected.id}
-              object={selected}
-              kiln={kiln}
-              onPreview={(coats) => setPreview(coats && { id: selected.id, coats })}
-              onCommit={(coats: Coat[]) => void replace({ ...selected, coats })}
-              onFiring={(firing) => void replace({ ...selected, firing })}
-              onError={setError}
-            />
-            {/* 기준 파트는 합친 객체의 원점이고, 붙은 굽은 기물의 바닥을 따라간다. */}
-            {!(part && (partPath[partPath.length - 1] === 0 || part.generator.type === "feet")) && (
-              <Section title="배치">
-                <PlacementFields transform={target.transform} onCommit={(transform) => commit({ transform })} />
-              </Section>
-            )}
-            {(isWheel(selected.generator) || (!opened && !sculpted)) && (
-              <Section title="도안">
-                {isWheel(selected.generator) ? (
-                  <SectionPanel
-                    options={template}
-                    onChange={setTemplate}
-                    onExport={(format) => void exportSection(selected.id, format)}
+              {opened && (
+                <Section title="파트">
+                  <PartList
+                    generator={opened.group}
+                    active={activePart}
+                    onSelect={(index) => setPartPath(index === null ? opened.path : [...opened.path, index])}
+                    onChange={(next) =>
+                      void replace({
+                        ...selected,
+                        generator: opened.path.length
+                          ? withPart(selected.generator, opened.path, {
+                              ...partAt(selected.generator, opened.path)!,
+                              generator: next,
+                            })
+                          : next,
+                      })
+                    }
+                    onRemove={() => {
+                      setPartPath(opened.path);
+                      void replace({ ...selected, generator: withPart(selected.generator, partPath, null) });
+                    }}
+                    onLeave={opened.path.length ? () => setPartPath(opened.path.slice(0, -1)) : undefined}
+                    onSeparate={
+                      opened.path.length
+                        ? undefined
+                        : () => void select(edit({ type: "separateObject", id: selected.id }))
+                    }
                   />
-                ) : (
-                  <TemplatePanel
+                </Section>
+              )}
+              {sculpted && (
+                <Section title="손으로 빚기">
+                  <SculptPanel
+                    active={sculptId !== null}
+                    brush={brush}
+                    onToggle={(on) => {
+                      setSculptOn(on);
+                      if (on) setDrillOn(false);
+                    }}
+                    onBrush={setBrush}
+                    onRefine={(detailMm) => void prepareSculpt(selected.id, detailMm)}
+                    onReset={() => void replace({ ...selected, generator: sculpted.source })}
+                  />
+                </Section>
+              )}
+              {target.generator.type !== "boolean" && target.generator.type !== "sculpted" && (
+                <Section title="모양" summary="완성 크기">
+                  <ShapeFields
+                    generator={target.generator}
+                    onPreview={previewShape}
+                    onCommit={(next) => commit({ generator: next })}
+                  />
+                  {carriesOn(target.generator) && !selected.mold && (
+                    <button className="wide carry" title={LOST[target.generator.type]} onClick={() => void carryOn(target.generator)}>
+                      <Icon name="points" size={16} />
+                      점을 끌어 이어 만들기
+                    </button>
+                  )}
+                </Section>
+              )}
+              <Section title="제작 치수">
+                <Measurements id={selected.id} revision={doc.revision} />
+                {(hasUnevenWall(selected.generator) || isVessel(selected.generator)) && (
+                  <ShapeCheck
                     id={selected.id}
                     revision={doc.revision}
-                    generator={selected.generator}
-                    options={template}
-                    onChange={setTemplate}
-                    onExport={(format) => void exportTemplate(selected.id, format)}
+                    minWallMm={brush.minWallMm}
+                    bent={selected.touch !== null}
+                    uneven={selected.touch !== null || hasUnevenWall(selected.generator)}
                   />
                 )}
               </Section>
-            )}
-          </div>
-        ) : (
-          <p className="hint">객체를 고르면 여기에서 치수를 바꿀 수 있습니다.</p>
-        )}
-        <ClayPanel
-          clay={clay}
-          onChange={(clay) => void edit({ type: "setClay", clay }).then(() => setColorPreview(null))}
-          onPreviewColor={setColorPreview}
-          onError={setError}
-        />
-        <FiringPanel firing={firing} onChange={(firing) => void edit({ type: "setFiring", firing })} onError={setError} />
-      </aside>
+              <Section title="더하기">
+                {takesLid(selected.generator) && (
+                  <button className="wide" onClick={() => void select(fitLid(selected.id, null))}>
+                    <Icon name="lid" size={16} />
+                    맞는 뚜껑 만들기
+                  </button>
+                )}
+                {takesFeet(selected.generator) && (
+                  <button className="wide" onClick={() => void addFeet(selected)}>
+                    <Icon name="feet" size={16} />
+                    굽이나 다리 붙이기
+                  </button>
+                )}
+                {carved(selected.generator) && <p className="hint">깎은 굽을 끄면 굽이나 다리를 붙일 수 있습니다.</p>}
+                <PiercePanel active={drillOn} drill={drill} onToggle={setDrillOn} onDrill={setDrill} />
+                {!sculpted && <SculptStart onStart={(detailMm) => void prepareSculpt(selected.id, detailMm)} />}
+              </Section>
+              {(canMold(selected.generator) || selected.mold) && (
+                <Section title="석고 몰드">
+                  <MoldPanel
+                    generator={selected.generator}
+                    mold={selected.mold}
+                    {...moldResult}
+                    view={viewing}
+                    bedMm={bedMm}
+                    onBed={changeBed}
+                    onView={(view) => setMoldView(view && { id: selected.id, view })}
+                    onChange={(mold) => void replace({ ...selected, mold })}
+                    onPreview={(mold) => setPreview(mold && { id: selected.id, mold })}
+                    onExport={(kind, format) => void exportMold(selected.id, kind, format)}
+                  />
+                </Section>
+              )}
+              <TouchPanel
+                generator={selected.generator}
+                touch={selected.touch}
+                hidden={sculptId !== null}
+                molded={selected.mold !== null}
+                onPreview={(touch) => setPreview(touch && { id: selected.id, touch })}
+                onCommit={(touch) => void replace({ ...selected, touch })}
+              />
+              <TexturePanel
+                key={`${selected.id}/문양`}
+                generator={selected.generator}
+                textures={selected.textures}
+                hidden={sculptId !== null}
+                molded={selected.mold !== null}
+                onPreview={(textures) => setPreview(textures && { id: selected.id, textures })}
+                onCommit={(textures) => void replace({ ...selected, textures })}
+                onError={setError}
+              />
+              <GlazePanel
+                key={selected.id}
+                object={selected}
+                kiln={kiln}
+                onPreview={(coats) => setPreview(coats && { id: selected.id, coats })}
+                onCommit={(coats: Coat[]) => void replace({ ...selected, coats })}
+                onFiring={(firing) => void replace({ ...selected, firing })}
+                onError={setError}
+              />
+              {/* 기준 파트는 합친 객체의 원점이고, 붙은 굽은 기물의 바닥을 따라간다. */}
+              {!(part && (partPath[partPath.length - 1] === 0 || part.generator.type === "feet")) && (
+                <Section title="배치">
+                  <PlacementFields transform={target.transform} onCommit={(transform) => commit({ transform })} />
+                </Section>
+              )}
+              {(isWheel(selected.generator) || (!opened && !sculpted)) && (
+                <Section title="도안">
+                  {isWheel(selected.generator) ? (
+                    <SectionPanel
+                      options={template}
+                      onChange={setTemplate}
+                      onExport={(format) => void exportSection(selected.id, format)}
+                    />
+                  ) : (
+                    <TemplatePanel
+                      id={selected.id}
+                      revision={doc.revision}
+                      generator={selected.generator}
+                      options={template}
+                      onChange={setTemplate}
+                      onExport={(format) => void exportTemplate(selected.id, format)}
+                    />
+                  )}
+                </Section>
+              )}
+            </div>
+          ) : (
+            <p className="hint">객체를 고르면 여기에서 치수를 바꿀 수 있습니다.</p>
+          )}
+          <ClayPanel
+            clay={clay}
+            onChange={(clay) => void edit({ type: "setClay", clay }).then(() => setColorPreview(null))}
+            onPreviewColor={setColorPreview}
+            onError={setError}
+          />
+          <FiringPanel firing={firing} onChange={(firing) => void edit({ type: "setFiring", firing })} onError={setError} />
+        </aside>
+      </Pointed>
       {chatOpen !== null && (
         <ChatDock
           open={chatOpen}
@@ -701,7 +767,17 @@ export function App() {
           selected={chosen.map((object) => object.name)}
           turn={turn}
           hear={hearEdit}
-          onClose={() => setChatOpen(false)}
+          onClose={() => showChat(false)}
+        />
+      )}
+      {guideOpen && (
+        <GuideDock
+          objects={objects}
+          selected={selected}
+          trying={tried?.project === doc.project.projectId ? tried.id : null}
+          onGo={goTo}
+          onExample={(id, then) => void openExample(id, then)}
+          onClose={() => showGuide(false)}
         />
       )}
       <input

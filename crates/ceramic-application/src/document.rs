@@ -126,6 +126,13 @@ impl Document {
         Ok(Self::with(accept(project)?, Some(path)))
     }
 
+    /// 예제에서 새 프로젝트를 시작한다. 고치기 전에는 저장할 것이 없는 상태다.
+    pub fn from_example(project: Project) -> Result<Self, AppError> {
+        let mut project = accept(project)?;
+        project.project_id = Uuid::new_v4().to_string();
+        Ok(Self::with(project, None))
+    }
+
     /// 자동 저장한 프로젝트를 저장하지 않은 상태로 연다. `original`은 마지막으로 저장한 내용과 그 위치.
     pub fn recover(
         project: Project,
