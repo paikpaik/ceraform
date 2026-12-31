@@ -25,6 +25,8 @@ export interface ViewportHandle {
   capture(objects: Shown[], angle: ViewAngle, id: string | null): Promise<string>;
   /** 지금 시점 그대로의 PNG. 배경이 null이면 투명하다. */
   picture(background: string | null): Promise<Blob>;
+  /** 이 객체만 그린 JPEG data URL. 그리지 못하면 null. */
+  portrait(object: Shown): Promise<string | null>;
 }
 
 const settled = (jobs: Map<string, ShapeJob>, object: Shown) => {
@@ -207,13 +209,22 @@ export function Viewport(props: ViewportProps) {
     return () => clearInterval(timer);
   }, [stageKey, spread]);
 
+  /** 이 객체들이 화면에 그려질 때까지 기다린다. */
+  const settle = async (wanted: Shown[]) => {
+    const deadline = Date.now() + SETTLE_MS;
+    do await new Promise((resolve) => setTimeout(resolve, 30));
+    while (!wanted.every((object) => settled(shapes.current, object)) && Date.now() < deadline);
+    if (!scene.current) throw new Error("화면이 아직 준비되지 않았습니다");
+  };
+
   useImperativeHandle(ref, () => ({
     async capture(wanted, angle, id) {
-      const deadline = Date.now() + SETTLE_MS;
-      do await new Promise((resolve) => setTimeout(resolve, 30));
-      while (!wanted.every((object) => settled(shapes.current, object)) && Date.now() < deadline);
-      if (!scene.current) throw new Error("화면이 아직 준비되지 않았습니다");
-      return scene.current.capture(angle, id);
+      await settle(wanted);
+      return scene.current!.capture(angle, id);
+    },
+    async portrait(object) {
+      await settle([object]);
+      return scene.current!.portrait(object.id);
     },
     picture: (background) => scene.current!.picture(background),
   }), []);

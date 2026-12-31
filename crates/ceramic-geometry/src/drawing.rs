@@ -165,22 +165,25 @@ impl From<&Piece> for Drawing {
 
 /// 다각형 안을 채우는 45도 빗금
 pub fn hatch(polygon: &[[f64; 2]], spacing: f64) -> Vec<[[f64; 2]; 2]> {
+    hatch_all(&[polygon], spacing)
+}
+
+/// 여러 다각형을 함께 채운다. 다각형 안에 든 다각형은 빈 곳이다.
+pub fn hatch_all(polygons: &[&[[f64; 2]]], spacing: f64) -> Vec<[[f64; 2]; 2]> {
     let key = |p: [f64; 2]| p[0] + p[1];
-    let lo = polygon
-        .iter()
-        .map(|&p| key(p))
-        .fold(f64::INFINITY, f64::min);
-    let hi = polygon
-        .iter()
-        .map(|&p| key(p))
-        .fold(f64::NEG_INFINITY, f64::max);
+    let keys = || polygons.iter().copied().flatten().map(|&p| key(p));
+    let lo = keys().fold(f64::INFINITY, f64::min);
+    let hi = keys().fold(f64::NEG_INFINITY, f64::max);
     let step = spacing * std::f64::consts::SQRT_2;
     let mut lines = Vec::new();
     // 꼭짓점을 정확히 지나지 않게 반 칸 어긋나게 시작한다.
     let mut level = lo + step * 0.5;
     while level < hi {
-        let mut hits: Vec<[f64; 2]> = (0..polygon.len())
-            .filter_map(|i| {
+        let sides = polygons
+            .iter()
+            .flat_map(|polygon| (0..polygon.len()).map(move |i| (*polygon, i)));
+        let mut hits: Vec<[f64; 2]> = sides
+            .filter_map(|(polygon, i)| {
                 let (a, b) = (polygon[i], polygon[(i + 1) % polygon.len()]);
                 let (ka, kb) = (key(a), key(b));
                 ((ka <= level) != (kb <= level)).then(|| {

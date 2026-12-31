@@ -7,6 +7,7 @@ import { IconButton } from "../../components/IconButton";
 import { TextField } from "../../components/TextField";
 import { COMMON } from "../glaze/firing";
 import { choicesFor, restoredText, sameClay, sameKiln, type Choice } from "./settings";
+import { today } from "../../components/today";
 import { ShelfView } from "./ShelfView";
 
 interface SettingsDialogProps {
@@ -30,12 +31,6 @@ const TABS: { value: Tab; label: string; icon: IconName }[] = [
 /** Rust의 `Clay::example`. */
 const EXAMPLE_CLAY = "예시 점토";
 const isExample = (clay: Clay) => clay.presetId === null && clay.name === EXAMPLE_CLAY;
-
-const pad = (value: number) => String(value).padStart(2, "0");
-const today = () => {
-  const now = new Date();
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-};
 
 export function SettingsDialog({ clay, firing, onStart, onShelf, onClose }: SettingsDialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);

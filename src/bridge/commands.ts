@@ -14,6 +14,7 @@ import type {
   Generator,
   Glaze,
   Inspection,
+  Making,
   Material,
   Mold,
   MoldOutput,
@@ -23,7 +24,9 @@ import type {
   PhotoOptions,
   PieceSummary,
   Ray,
+  Seam,
   ShapeCheck,
+  Sheet,
   SurfaceHit,
   TemplateFormat,
   TemplateOptions,
@@ -181,6 +184,16 @@ export const exportTemplate = (id: string, format: TemplateFormat, options: Temp
 
 export const exportSection = (id: string, format: TemplateFormat, { basis, paper }: TemplateOptions) =>
   invoke<string | null>("export_section", { id, basis, format, paper });
+
+export const getMaking = (id: string, seam: Seam) => invoke<Making>("making", { id, seam });
+export interface SheetRequest {
+  id: string;
+  sheet: Sheet;
+}
+/** 저장할 것과 똑같은 미리보기. 장마다 SVG 하나. */
+export const worksheetPages = (sheets: SheetRequest[]) => invoke<string[]>("worksheet_pages", { sheets });
+/** 취소하면 null. */
+export const saveWorksheet = (name: string, sheets: SheetRequest[]) => invoke<string | null>("save_worksheet", { name, sheets });
 
 export const listClays = () => invoke<Clay[]>("list_clays");
 export const saveClay = (clay: Clay) => invoke<Clay>("save_clay", { clay });

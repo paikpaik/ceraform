@@ -3,7 +3,7 @@ import type { Ingredient, Material, Recipe } from "../../bridge/model";
 import { IconButton } from "../../components/IconButton";
 import { NumberField } from "../../components/NumberField";
 import { TextField } from "../../components/TextField";
-import { formula, OXIDES, oxideTotal, totalOf } from "./chemistry";
+import { formula, gramsText, OXIDES, oxideTotal, totalOf } from "./chemistry";
 import { findMaterial, MATERIALS } from "./materials";
 
 /** 원료 고르기. 직접 고친 원료가 같은 이름의 기본 원료를 대신한다. */
@@ -82,8 +82,6 @@ interface RecipeTableProps {
   onDeleteMaterial(name: string): void;
 }
 
-const grams = (value: number) => (value >= 100 ? value.toFixed(0) : value >= 10 ? value.toFixed(1) : value.toFixed(2));
-
 export function RecipeTable({ recipe, batchG, mine, onChange, onBatch, onSaveMaterial, onDeleteMaterial }: RecipeTableProps) {
   const [open, setOpen] = useState<string | null>(null);
   const total = totalOf(recipe.base);
@@ -105,7 +103,7 @@ export function RecipeTable({ recipe, batchG, mine, onChange, onBatch, onSaveMat
                 value={amount}
                 onCommit={(value) => edit(i, { amount: Math.max(0, value) })}
               />
-              <span className="grams">{grams((amount / (whole || 1)) * batchG)} g</span>
+              <span className="grams">{gramsText((amount / (whole || 1)) * batchG)} g</span>
               <IconButton
                 icon="chevron"
                 label={`${material.name} 분석값`}

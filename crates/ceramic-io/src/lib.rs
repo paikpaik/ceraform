@@ -2,8 +2,10 @@
 
 mod meshes;
 mod template;
+mod worksheet;
 
 pub use template::{piece_drawings, save_drawings_pdf, save_drawings_svg, Paper, TemplateInfo};
+pub use worksheet::{save_worksheet, worksheet_pages, Sheet, SECTION_ROOM};
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use ceramic_domain::{PhotoImage, Project, SCHEMA_VERSION};

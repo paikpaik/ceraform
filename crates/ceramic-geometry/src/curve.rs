@@ -56,3 +56,11 @@ fn control_point(outer: [f64; 2], near: [f64; 2], far: [f64; 2]) -> [f64; 2] {
             / (3.0 * a * (a + b))
     })
 }
+
+/// 제어점을 지나는 곡선의 길이.
+pub fn length(control: &[[f64; 2]]) -> f64 {
+    smooth(control)
+        .windows(2)
+        .map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]))
+        .sum()
+}

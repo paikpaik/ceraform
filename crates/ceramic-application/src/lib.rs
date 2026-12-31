@@ -12,6 +12,7 @@ mod retrace;
 mod sculpt;
 mod surface;
 mod wheel;
+mod worksheet;
 
 pub use document::{Document, DocumentView, Edit};
 pub use model::{
@@ -33,6 +34,7 @@ pub use surface::{
     build_glazed, build_surface, check_object, inspect_object, touch_limits, touched_points,
     TouchLimits,
 };
+pub use worksheet::{making, small_section, Attached, Making, SmallSection};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum AppError {

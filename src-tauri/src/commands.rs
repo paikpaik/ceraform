@@ -3,13 +3,13 @@ use crate::settings;
 use crate::state::AppState;
 use crate::transfer::encode_mesh;
 use ceramic_application::{
-    build_glazed, build_surface, export_mesh, unfold, wheel_drawings, Basis, CoilRowView, Document,
-    DocumentView, Edit, Inspection, MoldOutput, MoldReport, MoldShape, SeamChoice, ShapeCheck,
-    TrayView, WheelMeasure, WheelSection,
+    build_glazed, build_surface, export_mesh, small_section, unfold, wheel_drawings, Basis,
+    CoilRowView, Document, DocumentView, Edit, Inspection, Making, MoldOutput, MoldReport,
+    MoldShape, SeamChoice, ShapeCheck, TrayView, WheelMeasure, WheelSection,
 };
 use ceramic_domain::{Clay, Generator, Mold, SceneObject, Texture, Touch};
 use ceramic_geometry::{Drawing, Outline, Piece, TriangleMesh};
-use ceramic_io::{Paper, TemplateInfo};
+use ceramic_io::{Paper, Sheet, TemplateInfo};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use tauri::ipc::{InvokeBody, Request, Response};
@@ -370,6 +370,21 @@ pub struct PieceSummary {
     note: Option<String>,
 }
 
+impl From<Piece> for PieceSummary {
+    fn from(piece: Piece) -> Self {
+        let [width_mm, height_mm] = piece.outline.bounds().1;
+        Self {
+            round: matches!(piece.outline, Outline::Circle { .. }),
+            name: piece.name,
+            count: piece.count,
+            width_mm,
+            height_mm,
+            thickness_mm: piece.thickness,
+            note: piece.note,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum TemplateFormat {
@@ -419,21 +434,7 @@ pub fn list_pieces(
     seam: SeamChoice,
 ) -> Result<Vec<PieceSummary>> {
     let (pieces, _) = unfold_by_id(&app, &state, &id, basis, seam)?;
-    Ok(pieces
-        .into_iter()
-        .map(|piece| {
-            let [width_mm, height_mm] = piece.outline.bounds().1;
-            PieceSummary {
-                round: matches!(piece.outline, Outline::Circle { .. }),
-                name: piece.name,
-                count: piece.count,
-                width_mm,
-                height_mm,
-                thickness_mm: piece.thickness,
-                note: piece.note,
-            }
-        })
-        .collect())
+    Ok(pieces.into_iter().map(PieceSummary::from).collect())
 }
 
 /// 1:1 재단 템플릿을 저장하고 경로를 돌려준다. 취소하면 `None`.
@@ -499,6 +500,81 @@ fn save_drawings(
         TemplateFormat::Svg => ceramic_io::save_drawings_svg(&path, drawings, info),
     }
     .map_err(text)?;
+    Ok(Some(path))
+}
+
+#[derive(Serialize)]
+pub struct MakingView {
+    #[serde(flatten)]
+    making: Making,
+    pieces: Vec<PieceSummary>,
+}
+
+/// 작업 지시서에 적을 성형 치수와 유약을 입히는 넓이.
+#[tauri::command(async)]
+pub fn making(state: State<AppState>, id: String, seam: SeamChoice) -> Result<MakingView> {
+    let (object, clay) = object_and_clay(&state, &id)?;
+    let mut making = ceramic_application::making(&object, &clay, seam).map_err(text)?;
+    let pieces = std::mem::take(&mut making.pieces);
+    Ok(MakingView {
+        making,
+        pieces: pieces.into_iter().map(PieceSummary::from).collect(),
+    })
+}
+
+/// 화면이 쓴 글에 단면을 더할 지시서 한 장.
+#[derive(Deserialize)]
+pub struct SheetRequest {
+    id: String,
+    sheet: Sheet,
+}
+
+fn with_sections(state: &AppState, requests: Vec<SheetRequest>) -> Result<Vec<Sheet>> {
+    let draw = |SheetRequest { id, mut sheet }| {
+        let (object, clay) = object_and_clay(state, &id)?;
+        let section = small_section(&object, &clay, ceramic_io::SECTION_ROOM).map_err(text)?;
+        if let Some(section) = section {
+            let half = if section.halved {
+                " · 왼쪽은 겉모습"
+            } else {
+                ""
+            };
+            let bare = if section.bare {
+                " · 붙이는 것은 뺀 몸통"
+            } else {
+                ""
+            };
+            sheet.section_note = format!(
+                "빚을 크기의 단면 (mm) · 축척 1:{}{half}{bare}",
+                section.ratio
+            );
+            sheet.section = Some(section.drawing);
+        }
+        Ok(sheet)
+    };
+    requests.into_iter().map(draw).collect()
+}
+
+/// 저장할 지시서와 똑같은 미리보기. 장마다 SVG 하나.
+#[tauri::command(async)]
+pub fn worksheet_pages(state: State<AppState>, sheets: Vec<SheetRequest>) -> Result<Vec<String>> {
+    ceramic_io::worksheet_pages(&with_sections(&state, sheets)?).map_err(text)
+}
+
+/// 작업 지시서를 PDF로 저장하고 경로를 돌려준다. 취소하면 `None`.
+#[tauri::command(async)]
+pub fn save_worksheet(
+    app: AppHandle,
+    state: State<AppState>,
+    name: String,
+    sheets: Vec<SheetRequest>,
+) -> Result<Option<PathBuf>> {
+    let sheets = with_sections(&state, sheets)?;
+    let name = format!("{}-작업 지시서", file_name(&name));
+    let Some(path) = dialogs::pick_worksheet_path(&app, &name) else {
+        return Ok(None);
+    };
+    ceramic_io::save_worksheet(&path, &sheets).map_err(text)?;
     Ok(Some(path))
 }
 

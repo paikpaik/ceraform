@@ -544,6 +544,23 @@ main:has(> .freeform) { container-type: inline-size; }
 .attached .icon-button, .attached .icon-button:hover:enabled { position: absolute; top: -7px; right: -7px; width: 20px; min-height: 20px; border-radius: 50%; background: var(--ink); color: #fff; }
 .attached .icon { width: 11px; height: 11px; }
 
+/* 작업 지시서 */
+.worksheet { width: min(920px, calc(100vw - 48px)); height: min(760px, calc(100vh - 48px)); padding: 0; border: 0; border-radius: 14px; background: var(--porcelain); color: inherit; box-shadow: var(--lift); overflow: hidden; }
+.worksheet[open] { display: grid; grid-template: 52px minmax(0, 1fr) / 292px minmax(0, 1fr); }
+.worksheet::backdrop { background: #1c274059; }
+.worksheet > header { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; padding: 0 12px 0 20px; border-bottom: 1px solid var(--line); }
+.worksheet > header h2 { font-size: 15px; font-weight: 600; }
+.worksheet-order { display: flex; flex-direction: column; padding: 16px 20px; border-right: 1px solid var(--line); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+.worksheet-order > h3 { margin: 16px 0 8px; }
+.worksheet-order .scrub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.worksheet-order .hint { font-variant-numeric: tabular-nums; }
+.worksheet-order .hint.wrong { color: var(--alert); }
+.worksheet-order > footer { margin-top: auto; padding-top: 16px; }
+.worksheet-order > footer .hint { margin: 0; }
+.worksheet-pages { display: flex; flex-direction: column; gap: 16px; padding: 20px 24px; background: var(--mist-deep); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+.worksheet-pages img { display: block; flex: none; width: 100%; aspect-ratio: 210 / 297; background: #fff; box-shadow: 0 1px 2px #1c274026, 0 4px 14px #1c27401f; }
+.worksheet-pages .hint { margin: auto; }
+
 /* 설정 */
 .settings { width: min(720px, calc(100vw - 48px)); height: min(560px, calc(100vh - 48px)); padding: 0; border: 0; border-radius: 14px; background: var(--porcelain); color: inherit; box-shadow: var(--lift); overflow: hidden; }
 .settings[open] { display: grid; grid-template: 52px minmax(0, 1fr) / 168px minmax(0, 1fr); }

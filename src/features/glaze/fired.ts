@@ -88,6 +88,12 @@ export function rawThickness(layer: Layer): number {
   return once * (1 + 0.7 * (layer.times - 1));
 }
 
+/** 이 넓이에 이 두께로 묻는 마른 유약(g). */
+export const dryOn = (cm2: number, mm: number) => (cm2 * mm * PACKED * SOLID) / 10;
+
+/** 이만큼 갠 유약물의 부피(L). */
+export const slurryLiters = (dryG: number, specificGravity: number) => (dryG + waterFor(dryG, specificGravity)) / specificGravity / 1000;
+
 /** 비중을 물보다 무거운 액체의 보메 도수로. */
 export const baume = (specificGravity: number) => 145 - 145 / specificGravity;
 

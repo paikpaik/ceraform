@@ -22,10 +22,11 @@ interface ToolbarProps {
   onExport(scope: "selected" | "all", basis: Basis, format: ModelFormat): void;
   /** 배경이 null이면 투명하다. */
   onPicture(background: string | null): void;
+  onWorksheet(): void;
 }
 
 /** 창 제목 줄을 겸한다. 빈 곳을 끌면 창이 움직인다. */
-export function Toolbar({ document, selectedCount, chatOpen, guideOpen, onAction, onChat, onGuide, onSettings, onRename, onExport, onPicture }: ToolbarProps) {
+export function Toolbar({ document, selectedCount, chatOpen, guideOpen, onAction, onChat, onGuide, onSettings, onRename, onExport, onPicture, onWorksheet }: ToolbarProps) {
   const state = document.dirty ? "저장 안 됨" : document.path ? "저장됨" : "";
   return (
     <header className="toolbar" data-tauri-drag-region>
@@ -47,7 +48,7 @@ export function Toolbar({ document, selectedCount, chatOpen, guideOpen, onAction
       <IconButton icon="guide" label="사용 가이드" keys="⌘/" pressed={guideOpen} onClick={onGuide} />
       <IconButton icon="chat" label="대화로 만들기" pressed={chatOpen} onClick={onChat} />
       <IconButton icon="settings" label="설정" keys="⌘," onClick={onSettings} />
-      <ExportMenu selectedCount={selectedCount} total={document.project.objects.length} onExport={onExport} onPicture={onPicture} />
+      <ExportMenu selectedCount={selectedCount} total={document.project.objects.length} onExport={onExport} onPicture={onPicture} onWorksheet={onWorksheet} />
     </header>
   );
 }
@@ -72,9 +73,10 @@ interface ExportMenuProps {
   total: number;
   onExport: ToolbarProps["onExport"];
   onPicture: ToolbarProps["onPicture"];
+  onWorksheet: ToolbarProps["onWorksheet"];
 }
 
-function ExportMenu({ selectedCount, total, onExport, onPicture }: ExportMenuProps) {
+function ExportMenu({ selectedCount, total, onExport, onPicture, onWorksheet }: ExportMenuProps) {
   const [open, setOpen] = useState(false);
   const [basis, setBasis] = useState<Basis>("finished");
   const [format, setFormat] = useState<ModelFormat>("stl");
@@ -91,7 +93,19 @@ function ExportMenu({ selectedCount, total, onExport, onPicture }: ExportMenuPro
       </button>
       {open && (
         <Popover onClose={() => setOpen(false)}>
-          <h3>3D 파일</h3>
+          <h3>작업 지시서 (PDF)</h3>
+          <p className="hint">빚을 치수, 흙 무게, 유약 계량, 소성을 작업대에 둘 종이 한 장으로 만듭니다.</p>
+          <div className="actions">
+            <button
+              onClick={() => {
+                setOpen(false);
+                onWorksheet();
+              }}
+            >
+              작업 지시서 만들기
+            </button>
+          </div>
+          <h3 className="next">3D 파일</h3>
           <Segmented<ModelFormat> label="형식" value={format} options={FORMATS} onChange={setFormat} />
           <Segmented<Basis> label="치수 기준" value={basis} options={BASES} onChange={setBasis} />
           <p className="hint">

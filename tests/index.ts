@@ -9,3 +9,4 @@ import "./freeform.test";
 import "./touch.test";
 import "./guide.test";
 import "./settings.test";
+import "./worksheet.test";

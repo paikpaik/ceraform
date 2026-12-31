@@ -43,6 +43,7 @@ import { TouchPanel } from "../features/touch/TouchPanel";
 import { TexturePanel } from "../features/texture/TexturePanel";
 import { TrayEditor } from "../features/tray/TrayEditor";
 import { Viewport, type ViewportHandle } from "../features/viewport/Viewport";
+import { WorksheetDialog } from "../features/worksheet/WorksheetDialog";
 import { Leftovers } from "./Leftovers";
 import { Toast } from "./Toast";
 import { Toolbar } from "./Toolbar";
@@ -80,6 +81,7 @@ export function App() {
   const [mirrorWanted, setMirror] = useState<Mirror | null>(null);
   const [shaping, setShaping] = useState(true);
   const [preview, setPreview] = useState<({ id: string } & Partial<Pick<SceneObject, "generator" | "transform" | "coats" | "mold" | "textures" | "touch">>) | null>(null);
+  const [worksheetOpen, setWorksheetOpen] = useState(false);
   const [bedMm, setBedMm] = useState(rememberedBed);
   const [moldView, setMoldView] = useState<{ id: string; view: MoldView } | null>(null);
   const [colorPreview, setColorPreview] = useState<string | null>(null);
@@ -402,6 +404,14 @@ export function App() {
     if (saved) setNotice("그림을 저장했습니다");
   };
 
+  const openWorksheet = () => {
+    // 몰드나 빚던 흙이 아니라 다 만든 기물을 그린다.
+    setMoldView(null);
+    setSculptOn(false);
+    setNotice(null);
+    setWorksheetOpen(true);
+  };
+
   const exportTemplate = async (id: string, format: TemplateFormat) => {
     setNotice(null);
     if (await run(() => api.exportTemplate(id, format, template))) {
@@ -462,6 +472,7 @@ export function App() {
         onRename={(name) => void edit({ type: "renameProject", name })}
         onExport={(scope, basis, format) => void exportModel(scope, basis, format)}
         onPicture={(background) => void savePicture(background)}
+        onWorksheet={openWorksheet}
       />
       <ObjectPanel
         objects={objects}
@@ -656,6 +667,10 @@ export function App() {
               )}
               <Section title="제작 치수">
                 <Measurements id={selected.id} revision={doc.revision} />
+                <button className="wide" onClick={openWorksheet}>
+                  <Icon name="export" size={16} />
+                  작업 지시서 만들기
+                </button>
                 {(hasUnevenWall(selected.generator) || isVessel(selected.generator)) && (
                   <ShapeCheck
                     id={selected.id}
@@ -805,6 +820,23 @@ export function App() {
           onStart={() => void load(api.getDocument)}
           onShelf={() => setShelf((n) => n + 1)}
           onClose={() => setSettingsOpen(false)}
+        />
+      )}
+      {worksheetOpen && (
+        <WorksheetDialog
+          objects={objects}
+          chosen={chosen}
+          project={doc.project.name}
+          clay={clay}
+          firing={firing}
+          seam={template.seam}
+          bedMm={bedMm}
+          portrait={(object) => viewport.current!.portrait(object)}
+          onSaved={() => {
+            setWorksheetOpen(false);
+            setNotice("작업 지시서를 저장했습니다");
+          }}
+          onClose={() => setWorksheetOpen(false)}
         />
       )}
       {photo && (

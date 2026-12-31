@@ -71,6 +71,16 @@ pub fn pick_template_path(app: &AppHandle, name: &str, extension: &str) -> Optio
         .ok()
 }
 
+pub fn pick_worksheet_path(app: &AppHandle, name: &str) -> Option<PathBuf> {
+    app.dialog()
+        .file()
+        .add_filter("작업 지시서", &["pdf"])
+        .set_file_name(format!("{name}.pdf"))
+        .blocking_save_file()?
+        .into_path()
+        .ok()
+}
+
 pub fn pick_picture_path(app: &AppHandle, name: &str) -> Option<PathBuf> {
     app.dialog()
         .file()
