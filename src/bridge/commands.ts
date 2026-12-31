@@ -81,6 +81,8 @@ export const getDocument = () => invoke<DocumentView>("get_document");
 
 // 사용자가 대화상자에서 취소하면 null
 export const newProject = () => invoke<DocumentView | null>("new_project");
+/** 앱에 담긴 예제를 새 프로젝트로 연다. */
+export const openExample = (id: string) => invoke<DocumentView | null>("open_example", { id });
 export const openProject = () => invoke<DocumentView | null>("open_project");
 export const saveProject = (choosePath: boolean) =>
   invoke<DocumentView | null>("save_project", { choosePath });
