@@ -114,11 +114,11 @@ fn textures_and_glaze_cover_an_outlined_coil() {
         let body = coil(plan, SIZES[1]);
         let plain = build_mesh(&body).unwrap();
         for pattern in &patterns {
-            let made = build_surface(&body, std::slice::from_ref(pattern)).unwrap();
+            let made = build_surface(&body, std::slice::from_ref(pattern), None).unwrap();
             assert_eq!(made.validate(), Ok(()));
             assert!(plain.volume() - made.volume() > 300.0);
         }
-        let (_, areas) = build_glazed(&body, &[]).unwrap();
+        let (_, areas) = build_glazed(&body, &[], None).unwrap();
         for area in [Area::Outside, Area::Inside, Area::Contact] {
             assert!(areas.contains(&area), "{plan} {area:?}");
         }

@@ -118,7 +118,7 @@ fn mark(doc: &mut Document, id: &str, textures: Vec<Texture>) -> Result<(), AppE
 
 fn surface(doc: &Document, id: &str) -> TriangleMesh {
     let object = doc.object(id).unwrap();
-    build_surface(&object.generator, &object.textures).unwrap()
+    build_surface(&object.generator, &object.textures, object.touch.as_ref()).unwrap()
 }
 
 /// 처음부터 있던 정점이 가장 많이 옮겨진 거리. 새로 나눈 점은 뒤에 붙으므로 번호가 같다.
@@ -162,7 +162,7 @@ fn marks_change_the_clay_but_not_what_the_pot_holds() {
 #[test]
 fn handles_stay_smooth() {
     let plain = build_mesh(&mug()).unwrap();
-    let marked = build_surface(&mug(), &[comb()]).unwrap();
+    let marked = build_surface(&mug(), &[comb()], None).unwrap();
     assert_eq!(marked.validate(), Ok(()));
     let handle = |p: [f64; 3]| p[0].hypot(p[2]) > 41.5;
     assert!(moved(&marked, &plain, handle) < 1e-9);
@@ -222,7 +222,7 @@ fn sculpted_mugs_take_marks_everywhere_but_the_handle() {
 #[test]
 fn glaze_regions_follow_the_smooth_pot() {
     let share = |textures: &[Texture]| {
-        let (mesh, areas) = build_glazed(&CUP, textures).unwrap();
+        let (mesh, areas) = build_glazed(&CUP, textures, None).unwrap();
         let mut inside = 0.0;
         for (t, area) in mesh.indices.iter().zip(&areas) {
             let [a, b, c] = t.map(|v| mesh.positions[v as usize]);

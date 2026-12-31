@@ -2,7 +2,8 @@ use crate::feet::{detach, feet_drop};
 use crate::lid::fit_lid;
 use crate::pierce::{pierce, Spot};
 use crate::sculpt::{check, new_id, to_sculpted};
-use crate::{build_surface, AppError};
+use crate::surface::Bent;
+use crate::{build_mesh, build_surface, AppError};
 use ceramic_domain::{
     validate_name, BooleanOperation, Clay, DimensionBasis, Firing, Generator, Invalid, Part,
     Project, SceneObject, SculptMesh, Transform, Units, SCHEMA_VERSION,
@@ -293,6 +294,7 @@ fn edit_project(project: &mut Project, edit: Edit) -> Result<Option<String>, App
                 firing: None,
                 mold: None,
                 textures: Vec::new(),
+                touch: None,
             };
             return insert(project, project.objects.len(), object).map(Some);
         }
@@ -339,9 +341,16 @@ fn edit_project(project: &mut Project, edit: Edit) -> Result<Option<String>, App
             };
             let mut first = None;
             let body = parts[0].clone();
+            let bent = Bent::new(&body.generator, object.touch.as_ref())?;
+            let to_body = body.transform.inverse();
             for (i, mut part) in parts.into_iter().enumerate() {
                 if i > 0 && matches!(part.generator, Generator::Feet { .. }) {
                     part.transform = detach(&mut part.generator, &body)?;
+                } else if i > 0 {
+                    // 휜 벽에 붙어 보이던 자리에 그대로 떼어 놓는다.
+                    let near = nearest(&part)?;
+                    let seen = body.transform.apply(bent.seen(to_body.apply(near)));
+                    shift(&mut part.transform, near, seen);
                 }
                 let restored = SceneObject {
                     id: Uuid::new_v4().to_string(),
@@ -357,6 +366,7 @@ fn edit_project(project: &mut Project, edit: Edit) -> Result<Option<String>, App
                     } else {
                         Vec::new()
                     },
+                    touch: object.touch.filter(|_| i == 0),
                 };
                 let id = insert(project, index + i, restored)?;
                 first.get_or_insert(id);
@@ -377,7 +387,11 @@ fn edit_project(project: &mut Project, edit: Edit) -> Result<Option<String>, App
         } => {
             let index = index_of(project, &id)?;
             let mut object = project.objects[index].clone();
-            let spot = Spot { point, normal };
+            let bent = Bent::new(&object.generator, object.touch.as_ref())?;
+            let spot = Spot {
+                point: bent.plain(point),
+                normal,
+            };
             object.generator = pierce(&object.name, object.generator, spot, diameter_mm, repeat)?;
             validate_object(&object)?;
             project.objects[index] = object;
@@ -386,7 +400,7 @@ fn edit_project(project: &mut Project, edit: Edit) -> Result<Option<String>, App
             let index = index_of(project, &vessel)?;
             let vessel = &project.objects[index];
             let Some(lid) = lid else {
-                let (generator, seat) = fit_lid(&vessel.generator, None)?;
+                let (generator, seat) = fit_lid(&vessel.generator, vessel.touch.as_ref(), None)?;
                 let object = SceneObject {
                     id: Uuid::new_v4().to_string(),
                     name: unique_name(project, "뚜껑"),
@@ -396,11 +410,16 @@ fn edit_project(project: &mut Project, edit: Edit) -> Result<Option<String>, App
                     firing: None,
                     mold: None,
                     textures: Vec::new(),
+                    touch: None,
                 };
                 return insert(project, index + 1, object).map(Some);
             };
             let old = &project.objects[index_of(project, &lid)?];
-            let (generator, seat) = fit_lid(&vessel.generator, Some(&old.generator))?;
+            let (generator, seat) = fit_lid(
+                &vessel.generator,
+                vessel.touch.as_ref(),
+                Some(&old.generator),
+            )?;
             let object = SceneObject {
                 transform: vessel.transform.compose(&seat),
                 generator,
@@ -453,6 +472,9 @@ fn join(
     let mut base = rest.next().expect("두 개 이상임을 확인했다");
     let (trim_inside, mut parts) = unwrap(&base.name, base.generator, operation);
     let to_base = base.transform.inverse();
+    let bent = Bent::new(&parts[0].generator, base.touch.as_ref())?;
+    let to_body = parts[0].transform.inverse();
+    let from_body = parts[0].transform.clone();
     let mut lift = 0.0;
     let mut added = Vec::new();
     for mut object in rest {
@@ -463,11 +485,18 @@ fn join(
             transform = Transform::IDENTITY;
             *plan = None;
         }
-        added.push(Part {
+        let mut part = Part {
             name: object.name,
             transform,
             generator: object.generator,
-        });
+        };
+        if base.touch.is_some() && !matches!(part.generator, Generator::Feet { .. }) {
+            // 합친 뒤에 벽과 함께 휘므로, 반듯한 벽에서 같은 데 닿는 자리로 옮겨 둔다.
+            let near = nearest(&part)?;
+            let plain = from_body.apply(bent.plain(to_body.apply(near)));
+            shift(&mut part.transform, near, plain);
+        }
+        added.push(part);
     }
     if lift.abs() > 1e-6 {
         base.transform = raised(&base.transform, lift);
@@ -501,8 +530,27 @@ fn join(
         firing: base.firing,
         mold: base.mold,
         textures: base.textures,
+        touch: base.touch,
     };
     insert(project, index, joined)
+}
+
+/// 바탕의 축에 가장 가까운 점. 붙인 파트에서는 벽에 닿는 쪽이다.
+fn nearest(part: &Part) -> Result<[f64; 3], AppError> {
+    let generator = &part.generator;
+    let far = |p: &[f64; 3]| p[0].hypot(p[2]);
+    let points = build_mesh(generator)?.positions;
+    Ok(points
+        .into_iter()
+        .map(|p| part.transform.apply(p))
+        .min_by(|a, b| far(a).total_cmp(&far(b)))
+        .expect("검증된 메시는 비어 있지 않다"))
+}
+
+fn shift(transform: &mut Transform, from: [f64; 3], to: [f64; 3]) {
+    for k in 0..3 {
+        transform.position[k] += to[k] - from[k];
+    }
 }
 
 /// 같은 연산으로 합친 객체면 파트를 꺼내고, 아니면 객체를 첫 파트로 삼는다.
@@ -562,7 +610,7 @@ fn unique_name(project: &Project, name: &str) -> String {
 
 fn validate_object(object: &SceneObject) -> Result<(), AppError> {
     object.validate()?;
-    build_surface(&object.generator, &object.textures)?;
+    build_surface(&object.generator, &object.textures, object.touch.as_ref())?;
     Ok(())
 }
 

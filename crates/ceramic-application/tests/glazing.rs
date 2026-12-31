@@ -92,7 +92,7 @@ fn sides_stay_right_after_joining_and_piercing() {
         repeat: 5,
     };
     edit(&mut doc, pierce);
-    let (mesh, areas) = build_glazed(&doc.object(&id).unwrap().generator, &[]).unwrap();
+    let (mesh, areas) = build_glazed(&doc.object(&id).unwrap().generator, &[], None).unwrap();
     assert_eq!(areas.len(), mesh.indices.len());
     let mut seen = [0; 4];
     for (t, &area) in mesh.indices.iter().zip(&areas) {

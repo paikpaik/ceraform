@@ -1,8 +1,9 @@
 import * as api from "../../bridge/commands";
-import type { Coat, DocumentView, Edit, Generator, Point, Project, SceneObject, Wheel, WheelMeasure } from "../../bridge/model";
+import type { Coat, DocumentView, Edit, Generator, Point, Project, SceneObject, Touch, Wheel, WheelMeasure } from "../../bridge/model";
 import { DEFAULT_LAYER, type Kiln } from "../glaze/glazes";
 import { firingText } from "../glaze/firing";
 import { coatReport, coatsFrom, firingFrom, firingReport, glazeFrom, glazeReport, layerFrom, type Shelf } from "./coats";
+import { hasCoils, shaken, startTouch, takesTouch, touchText } from "../touch/touch";
 import { textureReport, texturesFrom } from "./textures";
 import { textureName } from "../texture/texture";
 import { bedFrom, moldFrom, moldSummary, viewFrom } from "./molds";
@@ -153,6 +154,7 @@ const summary = async (object: SceneObject, doc: DocumentView) =>
     ...(object.firing && { ownFiring: firingReport(object.firing) }),
     ...(object.mold && { mold: object.mold }),
     ...(object.textures.length && { textures: object.textures.map(textureReport) }),
+    ...(object.touch && { touch: object.touch }),
   });
 
 /** 크게 바뀌는 치수를 하나씩 맞추면 옆선이 불룩해지므로, 먼저 전체를 비율대로 늘이거나 줄인다. */
@@ -240,7 +242,7 @@ const TOOLS: Record<string, Tool> = {
       const object = findObject(doc, textArg(args, "object"), studio.selectedIds);
       const [inspection, wall] = await Promise.all([
         api.inspectObject(object.id),
-        hasUnevenWall(object.generator) ? api.checkShape(object.id) : null,
+        hasUnevenWall(object.generator) || isVessel(object.generator) ? api.checkShape(object.id) : null,
       ]);
       const { mold } = object;
       const molded = mold && {
@@ -555,6 +557,19 @@ const TOOLS: Record<string, Tool> = {
     };
   },
 
+  async set_touch(args, studio) {
+    const { object, touch } = await change(studio, async (doc) => {
+      const object = findObject(doc, textArg(args, "object"), studio.selectedIds);
+      const touch = touchFrom(args, object);
+      return { object, touch, edit: { type: "replaceObject", object: { ...object, touch } } };
+    });
+    const limits = touch && (await api.touchLimits(object.generator));
+    return {
+      report: tidy({ name: object.name, touch: touch ?? "반듯합니다", ...(limits && { mostMm: limits }) }),
+      notice: touch ? `${object.name}에 손맛 주기 (${touchText(touch, hasCoils(object.generator))})` : `${object.name}을(를) 반듯하게`,
+    };
+  },
+
   async set_mold(args, studio) {
     const bed = bedFrom(args);
     const wanted = textArg(args, "object");
@@ -616,6 +631,15 @@ const TOOLS: Record<string, Tool> = {
     return { report: "앱에 저장 위치를 고르는 창을 띄웠습니다. 사용자가 위치를 고르면 저장됩니다" };
   },
 };
+
+function touchFrom(args: Args, { name, generator, touch }: SceneObject): Touch | null {
+  if (args.remove === true) return null;
+  if (!takesTouch(generator)) throw new Error(`'${name}'에는 손맛을 줄 수 없습니다. 벽을 세운 기물의 몸통에만 됩니다`);
+  const next = { ...(touch ?? startTouch(generator)) };
+  for (const key of ["swayMm", "rimMm", "coil"] as const) next[key] = numberArg(args, key) ?? next[key];
+  if (numberArg(args, "coil") !== undefined && !hasCoils(generator)) throw new Error("coil은 코일 기물에만 씁니다");
+  return args.again === true ? shaken(next) : next;
+}
 
 async function step(args: Args, studio: Studio, way: "undo" | "redo"): Promise<Outcome> {
   const steps = numberArg(args, "steps") ?? 1;

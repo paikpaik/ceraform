@@ -54,6 +54,8 @@ pub enum Pattern<'a> {
         spacing: f64,
         loose: f64,
     },
+    /// 손끝으로 눌러 나간 자국
+    Fingers { size: f64, loose: f64, seed: u32 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -128,7 +130,7 @@ const SLACK: f64 = 1.5;
 /// 무늬를 또렷하게 하려고 더 나누는 것은 삼각형이 이만큼일 때까지만 한다.
 const PLENTY: usize = 300_000;
 
-fn smooth(t: f64) -> f64 {
+pub(crate) fn smooth(t: f64) -> f64 {
     let t = t.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
@@ -142,7 +144,7 @@ fn unit(v: V) -> V {
     }
 }
 
-fn each<T: Send, F: Fn(usize) -> T + Sync>(count: usize, f: F) -> Vec<T> {
+pub(crate) fn each<T: Send, F: Fn(usize) -> T + Sync>(count: usize, f: F) -> Vec<T> {
     let workers = std::thread::available_parallelism().map_or(1, NonZero::get);
     let share = count.div_ceil(workers).max(1);
     std::thread::scope(|scope| {
@@ -161,7 +163,7 @@ fn each<T: Send, F: Fn(usize) -> T + Sync>(count: usize, f: F) -> Vec<T> {
 }
 
 /// 0에서 1 사이로 부드럽게 변하는 잡음. 자리만 보고 정하므로 둘레에 이음매가 없다.
-fn noise(p: V) -> f64 {
+pub(crate) fn noise(p: V) -> f64 {
     let cell = p.map(f64::floor);
     let t = [0, 1, 2].map(|k| smooth(p[k] - cell[k]));
     let hash = |c: [i64; 3]| {
@@ -271,13 +273,13 @@ fn widest(loops: Vec<Vec<V>>, flat: impl Fn(V) -> P) -> Option<Vec<P>> {
 
 /// 길이로 읽는 꺾은선.
 #[derive(Debug, Clone, Default)]
-struct Track {
+pub(crate) struct Track {
     points: Vec<P>,
     far: Vec<f64>,
 }
 
 impl Track {
-    fn new(points: Vec<P>) -> Self {
+    pub(crate) fn new(points: Vec<P>) -> Self {
         let mut far = vec![0.0];
         for w in points.windows(2) {
             far.push(far[far.len() - 1] + (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]));
@@ -305,7 +307,7 @@ impl Track {
     }
 
     /// 가장 가까운 자리까지의 길이와 그곳까지의 거리.
-    fn nearest(&self, p: P) -> (f64, f64) {
+    pub(crate) fn nearest(&self, p: P) -> (f64, f64) {
         let mut best = (0.0, f64::MAX);
         for (i, w) in self.points.windows(2).enumerate() {
             let d = [w[1][0] - w[0][0], w[1][1] - w[0][1]];
@@ -363,8 +365,8 @@ fn failed(reason: &str) -> GeometryError {
     GeometryError::Unformable(reason.into())
 }
 
-/// 세로축을 지나는 단면에서 겉과 안의 선. 겉은 아래에서 위로, 안은 가운데에서 입구로 간다.
-fn meridian(body: &TriangleMesh, lid: bool, over: bool) -> Option<(Track, Option<Track>)> {
+/// 세로축에서 한쪽으로 자른 단면. 바닥 가운데에서 겉을 따라 돌아 축으로 돌아온다. 점은 `[반지름, 높이]`다.
+pub(crate) fn half_section(body: &TriangleMesh) -> Option<Vec<P>> {
     // 모서리 정점을 지나지 않게 살짝 비켜 자른다.
     let (s, c) = 0.0123_f64.sin_cos();
     let ring = widest(slice(body, [-s, 0.0, c], 0.0), |p| {
@@ -379,6 +381,12 @@ fn meridian(body: &TriangleMesh, lid: bool, over: bool) -> Option<(Track, Option
     if half[0][1] > half[half.len() - 1][1] {
         half.reverse();
     }
+    Some(half)
+}
+
+/// 세로축을 지나는 단면에서 겉과 안의 선. 겉은 아래에서 위로, 안은 가운데에서 입구로 간다.
+fn meridian(body: &TriangleMesh, lid: bool, over: bool) -> Option<(Track, Option<Track>)> {
+    let half = half_section(body)?;
     let top = half.iter().map(|p| p[1]).fold(f64::MIN, f64::max);
     let low = half.iter().map(|p| p[1]).fold(f64::MAX, f64::min);
     let rim = half.iter().position(|p| p[1] > top - 1e-6)?;
@@ -776,6 +784,10 @@ impl<'a> Layer<'a> {
                 crate::positive(spacing, "실 간격")?;
                 (spacing / 3.5, Vec::new())
             }
+            Pattern::Fingers { size, .. } => {
+                crate::positive(size, "손끝 크기")?;
+                (size / 9.0, Vec::new())
+            }
         };
         Ok(Self {
             spec,
@@ -902,6 +914,40 @@ impl<'a> Layer<'a> {
                     * self.crowded(at)
                     * (1.0 - loose * 0.5 * grain(12.0 * spacing, 9.4))
             }
+            Pattern::Fingers { size, loose, seed } => {
+                // 자국은 서로 조금씩 겹치며 줄을 지어 돌아간다.
+                let (tall, wide) = (0.8 * size, 0.85 * size);
+                let (count, ring) = self.turns(at, 1.0, wide);
+                let count = count.max(1.0);
+                let (across, width) = if ring {
+                    (at.u * count, at.scale / count)
+                } else {
+                    (at.u / wide, wide)
+                };
+                let row = (at.v / tall).floor();
+                let mut spared = 1.0;
+                for j in [row - 1.0, row, row + 1.0] {
+                    let shift = if j.rem_euclid(2.0) == 1.0 { 0.5 } else { 0.0 };
+                    let near = (across - shift).floor();
+                    for i in [near - 1.0, near, near + 1.0, near + 2.0] {
+                        let cell = if ring { i.rem_euclid(count) } else { i };
+                        // 자국마다 자리와 세기, 크기가 조금씩 다르다.
+                        let chance = |k: f64| noise([cell + 0.0, j, 7.0 * f64::from(seed) + k]);
+                        let off = |k: f64| loose * 0.6 * (chance(k) - 0.5);
+                        let x = (across - shift - i - off(0.0)) * width;
+                        let y = at.v - (j + 0.5 + off(1.0)) * tall;
+                        let wider = 1.0 + 0.5 * loose * (chance(2.0) - 0.5);
+                        let far = (x / (0.72 * width * wider)).hypot(y / (0.68 * size * wider));
+                        if far < 1.0 {
+                            let press = 1.0 - loose * 0.65 * chance(3.0);
+                            let dent = press * (1.0 - far * far).powi(2);
+                            // 겹친 자국이 두 배로 깊어지지 않게 남은 만큼만 더 누른다.
+                            spared *= 1.0 - dent;
+                        }
+                    }
+                }
+                (1.0 - spared) * self.crowded(at)
+            }
         }
     }
 
@@ -934,6 +980,64 @@ impl<'a> Layer<'a> {
             _ => COARSE_MM,
         }
     }
+}
+
+/// 가운데 점을 정한 변마다 삼각형을 나눈다.
+pub(crate) fn divide(
+    mesh: &mut TriangleMesh,
+    parents: &mut Vec<u32>,
+    middles: &HashMap<(u32, u32), u32>,
+) {
+    let mut indices = Vec::with_capacity(2 * mesh.indices.len());
+    let mut origins = Vec::with_capacity(indices.capacity());
+    let positions = &mesh.positions;
+    let gap = |a: u32, b: u32| {
+        let d = sub(positions[a as usize], positions[b as usize]);
+        dot(d, d)
+    };
+    for (tri, &parent) in mesh.indices.iter().zip(&*parents) {
+        let m = [0, 1, 2].map(|k| {
+            let (a, b) = (tri[k], tri[(k + 1) % 3]);
+            middles.get(&(a.min(b), a.max(b))).copied()
+        });
+        let mut add = |t: [u32; 3]| {
+            indices.push(t);
+            origins.push(parent);
+        };
+        match m.iter().flatten().count() {
+            0 => add(*tri),
+            3 => {
+                let [p, q, r] = m.map(|v| v.expect("세 변을 모두 나눴다"));
+                let [a, b, c] = *tri;
+                [[a, p, r], [p, b, q], [r, q, c], [p, q, r]]
+                    .into_iter()
+                    .for_each(&mut add);
+            }
+            1 => {
+                let k = m.iter().position(Option::is_some).expect("한 변을 나눴다");
+                let [a, b, c] = [0, 1, 2].map(|i| tri[(k + i) % 3]);
+                let p = m[k].expect("한 변을 나눴다");
+                add([a, p, c]);
+                add([p, b, c]);
+            }
+            _ => {
+                // 나누지 않은 변이 c-a가 되게 돌린다.
+                let k = (m.iter().position(Option::is_none).expect("한 변은 남았다") + 1) % 3;
+                let [a, b, c] = [0, 1, 2].map(|i| tri[(k + i) % 3]);
+                let (p, q) = (m[k].expect("나눴다"), m[(k + 1) % 3].expect("나눴다"));
+                add([p, b, q]);
+                if gap(a, q) < gap(p, c) {
+                    add([a, p, q]);
+                    add([a, q, c]);
+                } else {
+                    add([a, p, c]);
+                    add([p, q, c]);
+                }
+            }
+        }
+    }
+    mesh.indices = indices;
+    *parents = origins;
 }
 
 struct Work {
@@ -1271,7 +1375,7 @@ impl Work {
                 sharp = true;
                 continue;
             }
-            self.divide(&middles);
+            divide(&mut self.mesh, &mut self.parents, &middles);
             if self.mesh.indices.len() > MAX_SCULPT_TRIANGLES {
                 return Err(failed(
                     "무늬가 기물에 비해 너무 촘촘합니다. 간격이나 크기를 키우거나 넣는 자리를 좁혀 주세요",
@@ -1414,59 +1518,6 @@ impl Work {
             tree.refit(&moved, indices);
         }
         moved
-    }
-
-    fn divide(&mut self, middles: &HashMap<(u32, u32), u32>) {
-        let mut indices = Vec::with_capacity(2 * self.mesh.indices.len());
-        let mut parents = Vec::with_capacity(indices.capacity());
-        let positions = &self.mesh.positions;
-        let gap = |a: u32, b: u32| {
-            let d = sub(positions[a as usize], positions[b as usize]);
-            dot(d, d)
-        };
-        for (tri, &parent) in self.mesh.indices.iter().zip(&self.parents) {
-            let m = [0, 1, 2].map(|k| {
-                let (a, b) = (tri[k], tri[(k + 1) % 3]);
-                middles.get(&(a.min(b), a.max(b))).copied()
-            });
-            let mut add = |t: [u32; 3]| {
-                indices.push(t);
-                parents.push(parent);
-            };
-            match m.iter().flatten().count() {
-                0 => add(*tri),
-                3 => {
-                    let [p, q, r] = m.map(|v| v.expect("세 변을 모두 나눴다"));
-                    let [a, b, c] = *tri;
-                    [[a, p, r], [p, b, q], [r, q, c], [p, q, r]]
-                        .into_iter()
-                        .for_each(&mut add);
-                }
-                1 => {
-                    let k = m.iter().position(Option::is_some).expect("한 변을 나눴다");
-                    let [a, b, c] = [0, 1, 2].map(|i| tri[(k + i) % 3]);
-                    let p = m[k].expect("한 변을 나눴다");
-                    add([a, p, c]);
-                    add([p, b, c]);
-                }
-                _ => {
-                    // 나누지 않은 변이 c-a가 되게 돌린다.
-                    let k = (m.iter().position(Option::is_none).expect("한 변은 남았다") + 1) % 3;
-                    let [a, b, c] = [0, 1, 2].map(|i| tri[(k + i) % 3]);
-                    let (p, q) = (m[k].expect("나눴다"), m[(k + 1) % 3].expect("나눴다"));
-                    add([p, b, q]);
-                    if gap(a, q) < gap(p, c) {
-                        add([a, p, q]);
-                        add([a, q, c]);
-                    } else {
-                        add([a, p, c]);
-                        add([p, q, c]);
-                    }
-                }
-            }
-        }
-        self.mesh.indices = indices;
-        self.parents = parents;
     }
 
     /// 몸통의 것이 아닌 면에 닿은 정점들로 만든 격자. 가까울수록 0에 가까운 세기를 돌려준다.

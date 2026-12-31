@@ -195,8 +195,8 @@ input[type="checkbox"]:checked::after { transform: translateX(12px); }
 .motifs button { min-height: 38px; padding: 0; border-color: transparent; color: var(--ink-soft); }
 .motifs button[aria-pressed="true"] { color: var(--cobalt); }
 .motif { display: block; width: 24px; height: 24px; }
-.kinds { margin: 0 0 10px; }
-.kinds > button { gap: 5px; padding: 0 4px; }
+.kinds { display: grid; grid-template-columns: 1fr 1fr; margin: 0 0 10px; }
+.kinds > button { gap: 6px; white-space: nowrap; }
 .subhead { margin: 12px 0 6px; }
 .fine { margin: 10px 0 0; }
 .fine summary { min-height: 28px; line-height: 28px; color: var(--ink-soft); }

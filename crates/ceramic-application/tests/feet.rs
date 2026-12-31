@@ -271,7 +271,8 @@ fn stability_depends_on_how_wide_the_feet_stand() {
 #[test]
 fn glaze_leaves_the_ground_side_apart() {
     let side_of = |form, pick: &dyn Fn([f64; 3], [f64; 3]) -> bool| {
-        let (mesh, areas) = build_glazed(&on(bodies()[0].1.clone(), feet(form)), &[]).unwrap();
+        let (mesh, areas) =
+            build_glazed(&on(bodies()[0].1.clone(), feet(form)), &[], None).unwrap();
         let mut found = Vec::new();
         for (t, area) in mesh.indices.iter().zip(areas) {
             let [a, b, c] = t.map(|v| mesh.positions[v as usize]);

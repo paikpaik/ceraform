@@ -1,6 +1,7 @@
 import type { DocumentView, Edit, Generator, Project, SceneObject } from "../../bridge/model";
 import { textureName } from "../texture/texture";
 import { wheelSize } from "./shapes";
+import { hasCoils, touchText } from "../touch/touch";
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -202,6 +203,7 @@ async function objectChanges(old: SceneObject, now: SceneObject): Promise<string
   if (!same(old.textures, now.textures)) {
     changes.push(now.textures.length ? `표면 문양을 ${now.textures.map(textureName).join(", ")}(으)로` : "표면 문양을 없앰");
   }
+  if (!same(old.touch, now.touch)) changes.push(now.touch ? `손맛을 ${touchText(now.touch, hasCoils(now.generator))}(으)로` : "손맛을 없앰");
   if (old.name !== now.name) changes.push(`이름 바꿈 (전에는 ${old.name})`);
   return changes;
 }

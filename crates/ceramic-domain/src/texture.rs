@@ -71,6 +71,13 @@ pub enum Pattern {
         spacing_mm: f64,
         loose: f64,
     },
+    /// 손끝으로 눌러 나간 자국
+    Fingers {
+        size_mm: f64,
+        /// 자리, 크기, 세기가 고르지 않은 정도. 0에서 1.
+        loose: f64,
+        seed: u32,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -184,6 +191,15 @@ impl Texture {
             } => {
                 angle(*angle_deg)?;
                 spacing(*spacing_mm)?;
+                loose(*l)
+            }
+            Pattern::Fingers {
+                size_mm, loose: l, ..
+            } => {
+                ensure(
+                    (4.0..=60.0).contains(size_mm),
+                    "손끝 크기는 4mm 이상 60mm 이하여야 합니다",
+                )?;
                 loose(*l)
             }
         }

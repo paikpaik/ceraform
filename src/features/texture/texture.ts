@@ -16,7 +16,7 @@ export const MOTIF_NAMES: Record<Motif["type"], string> = {
   leaf: "잎",
   image: "내 도장",
 };
-export const PATTERN_NAMES: Record<Pattern["type"], string> = { stamp: "도장", comb: "빗질", cloth: "천 자국" };
+export const PATTERN_NAMES: Record<Pattern["type"], string> = { stamp: "도장", comb: "빗질", cloth: "천 자국", fingers: "손자국" };
 
 export const textureName = ({ pattern }: Texture) =>
   pattern.type === "stamp" ? `도장 · ${MOTIF_NAMES[pattern.motif.type]}` : PATTERN_NAMES[pattern.type];
@@ -188,6 +188,8 @@ const PATTERNS: { [K in Pattern["type"]]: { pattern: Extract<Pattern, { type: K 
   },
   comb: { pattern: { type: "comb", angleDeg: 0, spacingMm: 4, waveMm: 0, wavelengthMm: 40, loose: 0.2 }, depthMm: 0.8 },
   cloth: { pattern: { type: "cloth", angleDeg: 0, spacingMm: 2.5, loose: 0.4 }, depthMm: 0.5 },
+  // 손끝 하나의 너비쯤으로, 눌린 자리가 눈에 띄되 벽이 얇아 보이지 않는 깊이
+  fingers: { pattern: { type: "fingers", sizeMm: 17, loose: 0.5, seed: 1 }, depthMm: 0.9 },
 };
 
 function margins(type: Pattern["type"], generator: Generator, where: Where, { lowMm, highMm }: Pick<Texture, "lowMm" | "highMm">) {
