@@ -319,7 +319,7 @@ dependencies = [
 
 [[package]]
 name = "ceraform"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "ceramic-application",
  "ceramic-domain",
@@ -337,7 +337,7 @@ dependencies = [
 
 [[package]]
 name = "ceramic-application"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "ceramic-domain",
  "ceramic-geometry",
@@ -350,7 +350,7 @@ dependencies = [
 
 [[package]]
 name = "ceramic-domain"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -358,7 +358,7 @@ dependencies = [
 
 [[package]]
 name = "ceramic-geometry"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "boolmesh",
  "manifold-rust",
@@ -366,7 +366,7 @@ dependencies = [
 
 [[package]]
 name = "ceramic-io"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "base64 0.22.1",
  "ceramic-domain",
