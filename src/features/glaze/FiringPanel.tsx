@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import * as api from "../../bridge/commands";
-import type { Atmosphere, Firing } from "../../bridge/model";
+import type { Atmosphere, ConeRecord, Firing } from "../../bridge/model";
 import { NumberField } from "../../components/NumberField";
 import { Section } from "../../components/Section";
 import { Segmented } from "../../components/Segmented";
 import { TextField } from "../../components/TextField";
+import { coneHint, ConeRecords } from "./ConeRecords";
 import { ATMOSPHERES, coneOf, COOLINGS, firingText, MAX_PEAK, MIN_PEAK, sameFiring } from "./firing";
 
 const firing = (peakC: number, atmosphere: Atmosphere, holdMinutes: number): Firing => {
@@ -31,6 +32,16 @@ export function FiringFields({ firing, onChange, onError }: FiringFieldsProps) {
   const saved = mine.find(({ name }) => name === firing.name);
   const same = (one: Firing) => one.name === firing.name && sameFiring(one, firing);
   const all = [...mine, ...COMMON];
+  /** 기록은 가마에 딸린 것이라 이름을 붙여 내 가마에도 남긴다. */
+  const record = (cones: ConeRecord[]) => {
+    let { name } = firing;
+    if (name === firingText(firing)) {
+      name = "내 가마";
+      for (let i = 2; mine.some((one) => one.name === name); i++) name = `내 가마 ${i}`;
+    }
+    onChange({ ...firing, name, cones });
+    void store(api.saveFiring({ ...(saved ?? firing), name, cones }));
+  };
 
   return (
     <>
@@ -85,7 +96,8 @@ export function FiringFields({ firing, onChange, onError }: FiringFieldsProps) {
         onCommit={(holdMinutes) => change({ holdMinutes: Math.max(0, holdMinutes) })}
       />
       <Segmented label="식히기" value={firing.cooling} options={COOLINGS} onChange={(cooling) => change({ cooling })} />
-      <p className="hint">유지 시간까지 셈하면 콘 {coneOf(firing)}이 눕는 열입니다.</p>
+      <p className="hint">{coneHint(firing)}</p>
+      <ConeRecords firing={firing} onChange={record} />
       <TextField label="가마 이름" value={firing.name} onCommit={(name) => onChange({ ...firing, name })} />
       <div className="actions">
         <button disabled={saved && sameFiring(saved, firing)} onClick={() => void store(api.saveFiring(firing))}>

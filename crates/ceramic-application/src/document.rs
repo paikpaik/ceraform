@@ -23,6 +23,8 @@ const MAX_OBJECTS: usize = 1000;
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
+// 편집은 하나씩 만들어 바로 쓰고 버리므로 갈래마다 크기가 달라도 괜찮다.
+#[allow(clippy::large_enum_variant)]
 pub enum Edit {
     AddObject {
         name: String,

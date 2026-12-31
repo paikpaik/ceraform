@@ -8,6 +8,13 @@ use std::collections::BTreeMap;
 pub const MAX_COATS: usize = 4;
 const MAX_INGREDIENTS: usize = 30;
 const MAX_SAMPLES: usize = 30;
+const MAX_CONE_RECORDS: usize = 20;
+
+/// 기록할 수 있는 콘. 화면의 콘 표와 짝을 이룬다.
+const CONES: [&str; 19] = [
+    "07", "06", "05", "04", "03", "02", "01", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10",
+    "11", "12",
+];
 
 /// 배합 계산이 아는 산화물. 화면의 몰 질량 표와 짝을 이룬다.
 const OXIDES: [&str; 21] = [
@@ -87,6 +94,15 @@ pub struct Sample {
     /// 시편의 유약 없는 흙 색
     pub clay_color: String,
     pub firing: Firing,
+    /// 다른 배합에서 빌려 온 시편이면 그 유약. 없으면 이 배합을 구운 것이다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub of: Option<Origin>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Origin {
+    pub name: String,
+    pub recipe: Recipe,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -98,6 +114,23 @@ pub struct Firing {
     /// 최고 온도를 유지하는 시간
     pub hold_minutes: f64,
     pub cooling: Cooling,
+    /// 이 가마에서 구울 때마다 콘으로 확인한 열
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cones: Vec<ConeRecord>,
+}
+
+/// 한 번 구운 기록. 자리마다 알맞게 누운 콘을 적는다.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConeRecord {
+    /// `2026-12-31`
+    pub date: String,
+    /// 그때 맞춘 최고 온도와 유지 시간
+    pub peak_c: f64,
+    pub hold_minutes: f64,
+    pub top: Option<String>,
+    pub middle: Option<String>,
+    pub bottom: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -271,7 +304,14 @@ impl Sample {
         )?;
         validate_color(&self.color)?;
         validate_color(&self.clay_color)?;
-        self.firing.validate()
+        self.firing.validate()?;
+        match &self.of {
+            Some(Origin { name, recipe }) => {
+                validate_name(name)?;
+                recipe.validate()
+            }
+            None => Ok(()),
+        }
     }
 }
 
@@ -283,18 +323,47 @@ impl Firing {
             atmosphere: Atmosphere::Reduction,
             hold_minutes: 30.0,
             cooling: Cooling::Normal,
+            cones: Vec::new(),
         }
     }
 
     pub fn validate(&self) -> Result<(), Invalid> {
         validate_name(&self.name)?;
+        validate_heat(self.peak_c, self.hold_minutes)?;
         ensure(
-            (1000.0..=1300.0).contains(&self.peak_c),
-            "소성 온도는 1000℃에서 1300℃ 사이여야 합니다",
+            self.cones.len() <= MAX_CONE_RECORDS,
+            "콘 기록은 가마마다 20번까지 남길 수 있습니다",
         )?;
+        self.cones.iter().try_for_each(ConeRecord::validate)
+    }
+}
+
+fn validate_heat(peak_c: f64, hold_minutes: f64) -> Result<(), Invalid> {
+    ensure(
+        (1000.0..=1300.0).contains(&peak_c),
+        "소성 온도는 1000℃에서 1300℃ 사이여야 합니다",
+    )?;
+    ensure(
+        (0.0..=1440.0).contains(&hold_minutes),
+        "유지 시간은 0분에서 24시간 사이여야 합니다",
+    )
+}
+
+impl ConeRecord {
+    fn validate(&self) -> Result<(), Invalid> {
         ensure(
-            (0.0..=1440.0).contains(&self.hold_minutes),
-            "유지 시간은 0분에서 24시간 사이여야 합니다",
+            self.date.len() == 10 && self.date.bytes().all(|b| b.is_ascii_digit() || b == b'-'),
+            "구운 날은 2026-12-31처럼 적어야 합니다",
+        )?;
+        validate_heat(self.peak_c, self.hold_minutes)?;
+        let mut seen = [&self.top, &self.middle, &self.bottom]
+            .into_iter()
+            .flatten()
+            .peekable();
+        ensure(seen.peek().is_some(), "누운 콘을 한 자리는 적어야 합니다")?;
+        ensure(
+            seen.all(|cone| CONES.contains(&cone.as_str())),
+            "콘은 07에서 12 사이여야 합니다",
         )
     }
 }
@@ -395,6 +464,28 @@ mod tests {
     fn mixed_glaze_uses_documented_json_shape() {
         let value: serde_json::Value = serde_json::from_str(MIXED).unwrap();
         assert_eq!(serde_json::to_value(coat(MIXED)).unwrap(), value);
+    }
+
+    #[test]
+    fn borrowed_samples_and_cone_records_survive_and_are_checked() {
+        let mut value: serde_json::Value = serde_json::from_str(MIXED).unwrap();
+        let recipe = value["glaze"]["recipe"].clone();
+        let sample = &mut value["glaze"]["samples"][0];
+        sample["of"] = serde_json::json!({ "name": "이웃", "recipe": recipe });
+        sample["firing"]["cones"] = serde_json::json!([{ "date": "2026-12-31", "peakC": 1250.0,
+            "holdMinutes": 30.0, "top": "9", "middle": null, "bottom": "10" }]);
+        let json = value.to_string();
+        assert_eq!(serde_json::to_value(coat(&json)).unwrap(), value);
+        let record = |change: fn(&mut ConeRecord)| {
+            check(&json, move |c| match &mut c.glaze.makeup {
+                Makeup::Mixed { samples, .. } => change(&mut samples[0].firing.cones[0]),
+                Makeup::Plain(_) => panic!("배합이어야 한다"),
+            })
+        };
+        assert!(record(|_| ()).is_ok());
+        assert!(record(|r| r.top = Some("13".into())).is_err());
+        assert!(record(|r| (r.top, r.bottom) = (None, None)).is_err());
+        assert!(record(|r| r.date = "어제".into()).is_err());
     }
 
     #[test]

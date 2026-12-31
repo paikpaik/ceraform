@@ -20,7 +20,7 @@ pub use touch::Touch;
 use serde::{Deserialize, Serialize};
 
 /// 2: 조각 메시 추가. 3: 볼, 물대, 뚜껑 추가. 4: 물레 추가. 5: 물레에 사진 추가. 6: 유약과 소성 색 추가. 7: 유약 배합, 소성, 점토 열팽창 추가. 8: 석고 몰드 추가. 9: 판 기물 추가. 10: 손잡이 단면 추가. 11: 표면 문양 추가. 12: 붙이는 굽과 다리 추가. 13: 코일의 바닥 모양과 줄마다 굵기 추가. 14: 코일 자국을 다듬는 면 추가. 15: 자유형 기물 추가. 16: 자유형의 날 추가. 17: 손맛과 손자국 추가. 앞 버전과 겹치는 부분은 같은 형식이다.
-pub const SCHEMA_VERSION: u32 = 17;
+pub const SCHEMA_VERSION: u32 = 18;
 
 const MAX_LEAN_DEG: f64 = 60.0;
 const MAX_SIDES: u32 = 24;

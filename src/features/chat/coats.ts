@@ -1,8 +1,11 @@
-import type { Coat, Firing, Glaze, Ingredient, Layer, Material, PlainGlaze, Recipe, SceneObject } from "../../bridge/model";
+import type { Coat, Firing, Glaze, Ingredient, Layer, Material, MixedGlaze, PlainGlaze, Recipe, SceneObject } from "../../bridge/model";
 import { fire, flowOf, isMixed, meltName, rawThickness, reachesFloor } from "../glaze/fired";
 import { ATMOSPHERES, coneOf, COOLINGS } from "../glaze/firing";
 import { FLUXES, OXIDES, totalOf } from "../glaze/chemistry";
 import { DEFAULT_LAYER, firstCoat, GLAZES, lookOf, type Kiln } from "../glaze/glazes";
+import { carried } from "../glaze/similar";
+import { outlook } from "../glaze/swing";
+import { habitText } from "../glaze/ConeRecords";
 import { findMaterial, MATERIALS } from "../glaze/materials";
 import { isRecord, numberArg, textArg, tidy, type Args } from "./shapes";
 
@@ -41,7 +44,7 @@ export function glazeFrom(wanted: unknown, shelf: Shelf): Glaze {
       additions: additions === undefined ? old.additions : ingredients(additions, shelf.materials),
     };
     if (!totalOf(recipe.base)) throw new Error("base에 기본 배합을 {원료: %}로 주세요");
-    return { name, recipe, samples: [] };
+    return { name, recipe, samples: known && isMixed(known) ? carried(known, recipe) : [] };
   }
   if (known && !Object.keys(look).length) return known;
   if (known && isMixed(known)) throw new Error(`'${name}'은(는) 배합으로 만든 유약이라 색을 직접 바꿀 수 없습니다. base나 additions를 바꾸거나 다른 이름을 쓰세요`);
@@ -76,11 +79,21 @@ export function coatsFrom(list: unknown[], object: SceneObject, shelf: Shelf): C
 
 const amountsOf = (rows: Ingredient[]) => Object.fromEntries(rows.map(({ material, amount }) => [material.name, amount]));
 
+/** 색이 얼마나, 무엇에 흔들리는지. */
+function rangeReport(glaze: MixedGlaze, kiln: Kiln, layer: Layer) {
+  const { size, swings, doubt } = outlook(glaze, kiln, layer);
+  return {
+    colorSwing: size,
+    estimateError: { size: doubt.size, [doubt.low.label]: doubt.low.color, [doubt.high.label]: doubt.high.color },
+    colorSwingBy: swings.map(({ cause, low, high, gap }) => ({ cause, [low.label]: low.color, [high.label]: high.color, deltaE: Math.round(gap) })),
+  };
+}
+
 /** 배합에서 계산한 값과 짐작한 모습. */
 export function glazeReport(glaze: Glaze, kiln: Kiln, layer: Layer) {
   if (!isMixed(glaze)) return glaze;
   const fired = fire(glaze, kiln.firing, kiln.clay);
-  const { analysis, melt, surface, notes, expansion, calibrated } = fired.report;
+  const { analysis, melt, surface, notes, expansion, basis } = fired.report;
   const raw = rawThickness(layer);
   const { unity } = analysis;
   return {
@@ -91,7 +104,8 @@ export function glazeReport(glaze: Glaze, kiln: Kiln, layer: Layer) {
     silicaToAlumina: Number.isFinite(analysis.ratio) ? analysis.ratio : null,
     expansion: { glaze: expansion, clay: kiln.clay.expansion },
     estimate: {
-      basis: calibrated ? "구운 시편으로 보정한 색" : "배합에서 추정한 색",
+      basis: { own: "구운 시편으로 보정한 색", near: "비슷한 배합의 시편으로 맞춘 색", guess: "배합에서 추정한 색" }[basis],
+      ...rangeReport(glaze, kiln, layer),
       thicknessMm: raw,
       color: lookOf(glaze, kiln, layer).color,
       colorsByThicknessMm: Object.fromEntries([0.3, 0.6, 1, 1.4].map((mm) => [mm, lookOf(glaze, kiln, { type: "measured", thicknessMm: mm }).color])),
@@ -125,7 +139,11 @@ export function firingFrom(args: Args, old: Firing, named: (firing: Firing) => s
     holdMinutes: numberArg(args, "holdMinutes") ?? old.holdMinutes,
     cooling: choice(args, "cooling", COOLINGS) ?? old.cooling,
   };
-  return { ...next, name: textArg(args, "name") ?? named(next) };
+  // 이름을 지은 가마는 온도를 바꾸어도 같은 가마다.
+  return { ...next, name: textArg(args, "name") ?? (old.name === named(old) ? named(next) : old.name) };
 }
 
-export const firingReport = (firing: Firing) => tidy({ ...firing, cone: coneOf(firing) }) as object;
+export const firingReport = ({ cones, ...firing }: Firing) => {
+  const habit = habitText({ ...firing, cones });
+  return tidy({ ...firing, cone: coneOf({ ...firing, cones }), ...(habit && { kilnHabit: habit }) }) as object;
+};

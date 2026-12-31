@@ -3,8 +3,10 @@ import { test } from "node:test";
 import type { Clay, Firing, MixedGlaze, Oxides, Recipe } from "../src/bridge/model";
 import { analyse, blend, expansion, MOLAR, OXIDES, viscosity, type Amounts, type Analysis } from "../src/features/glaze/chemistry";
 import { baume, fire, flowOf, isMixed, layered, linear, rawThickness, seenThrough, waterFor } from "../src/features/glaze/fired";
-import { coneOf } from "../src/features/glaze/firing";
+import { coneOf, habitOf, heatwork } from "../src/features/glaze/firing";
 import { GLAZES, recipeOf } from "../src/features/glaze/glazes";
+import { carried, lenders, similarity } from "../src/features/glaze/similar";
+import { lab, outlook } from "../src/features/glaze/swing";
 import { MATERIALS } from "../src/features/glaze/materials";
 import { readSpot, referenceProblem, spotProblem, trueColor, type Spot } from "../src/features/glaze/spot";
 
@@ -177,12 +179,122 @@ test("시편을 넣으면 그 두께에서 그 색이 나오고 다른 소성에
   const thick = { ...thin, thicknessMm: 1, color: "#8fb0a2" };
   const tested = { ...named("청자유"), samples: [thin, thick] };
   const fired = fire(tested, kiln(), clay);
-  assert.ok(fired.report.calibrated);
+  assert.equal(fired.report.basis, "own");
   for (const { thicknessMm, color: wanted } of [thin, thick]) {
     linear(seenThrough(fired, PORCELAIN, thicknessMm)).forEach((v, i) => near(Math.sqrt(v), Math.sqrt(linear(wanted)[i]), 0.03));
   }
-  assert.ok(!fire(tested, kiln({ atmosphere: "oxidation" }), clay).report.calibrated);
-  assert.ok(!fire(tested, kiln({ peakC: 1200 }), clay).report.calibrated);
+  assert.equal(fire(tested, kiln({ atmosphere: "oxidation" }), clay).report.basis, "guess");
+  assert.equal(fire(tested, kiln({ peakC: 1200 }), clay).report.basis, "guess");
+});
+
+const LAYER = { type: "measured", thicknessMm: 0.8 } as const;
+const withIron = (amount: number): Recipe => {
+  const { base, additions } = named("청자유").recipe;
+  return { base, additions: additions.map((row) => ({ ...row, amount })) };
+};
+/** 짐작보다 누렇게 나온 청자 시편. */
+const tested: MixedGlaze = {
+  ...named("청자유"),
+  samples: [0.5, 0.8, 1.1].map((thicknessMm, i) => ({ thicknessMm, color: ["#cfc9a4", "#bdb482", "#aa9f66"][i], clayColor: PORCELAIN, firing: kiln() })),
+};
+
+test("비슷한 배합일수록 시편을 많이 따르고 다른 발색에는 쓰지 않는다", () => {
+  const warmth = (one: MixedGlaze) => {
+    const [r, , b] = color(one, kiln());
+    return r / b;
+  };
+  const shift = (amount: number) => {
+    const recipe = withIron(amount);
+    const next: MixedGlaze = { name: "고친 것", recipe, samples: carried(tested, recipe) };
+    return [warmth(next) / warmth(glaze(recipe)), fire(next, kiln(), clay).report.basis] as const;
+  };
+  const [near1, basis] = shift(1.7);
+  const [near2] = shift(2.1);
+  assert.equal(basis, "near");
+  assert.ok(near1 > near2 && near2 > 1.02, `${near1} ${near2}`);
+  assert.equal(shift(8)[1], "guess");
+  assert.ok(similarity(named("청유").recipe, named("투명유").recipe) < 0.01);
+  near(similarity(withIron(1.5), named("청자유").recipe), 1, 1e-9);
+});
+
+test("빌린 시편으로 맞춘 색은 짐작과 시편 사이에 놓인다", () => {
+  const grounds = [PORCELAIN, "#c79a78", "#5a3a2a"];
+  const yellow = ["#cfc9a4", "#bdb482"];
+  const wrong = ["#3f6fb0", "#9c4a3a", "#f0ece0", "#2a2018"];
+  for (const ground of grounds) {
+    for (const colors of [yellow, ...wrong.map((one) => [one, one])]) {
+      const samples = [0.4, 0.8].map((thicknessMm, i) => ({ thicknessMm, color: colors[i], clayColor: ground, firing: kiln() }));
+      const from = { ...named("청자유"), samples };
+      const recipe = withIron(1.8);
+      const next: MixedGlaze = { name: "고친 것", recipe, samples: carried(from, recipe) };
+      const at = (one: MixedGlaze) => linear(seenThrough(fire(one, kiln(), clay), ground, 0.8)).map(Math.sqrt);
+      const [guess, got, seen] = [at(glaze(recipe)), at(next), linear(colors[1]).map(Math.sqrt)];
+      got.forEach((v, i) => {
+        const [low, high] = [Math.min(guess[i], seen[i]), Math.max(guess[i], seen[i])];
+        assert.ok(v > low - 0.05 && v < high + 0.05, `${ground} ${colors} ${i}: ${guess[i]} ${v} ${seen[i]}`);
+      });
+    }
+  }
+});
+
+test("배합을 되돌리면 시편이 제 것으로 돌아온다", () => {
+  const recipe = withIron(1.7);
+  const moved: MixedGlaze = { name: "고친 것", recipe, samples: carried(tested, recipe) };
+  assert.ok(moved.samples.every(({ of }) => of?.name === "청자유"));
+  assert.deepEqual(carried(moved, tested.recipe), tested.samples);
+});
+
+test("저장한 유약에서 비슷한 시편만 겹치지 않게 빌린다", () => {
+  const one = glaze(withIron(1.7));
+  assert.equal(lenders(one, kiln(), [tested, tested, named("청유")]).length, 3);
+  assert.equal(lenders(one, kiln({ atmosphere: "oxidation" }), [tested]).length, 0);
+  assert.equal(lenders({ ...one, samples: carried(tested, one.recipe) }, kiln(), [tested]).length, 0);
+});
+
+test("시편이 있으면 추정 오차가 줄고, 시편과 두께가 멀면 다시 는다", () => {
+  const doubt = (one: MixedGlaze, raw: number) => fire(one, kiln(), clay).report.doubt(raw);
+  const recipe = withIron(1.8);
+  const nearby: MixedGlaze = { name: "고친 것", recipe, samples: carried(tested, recipe) };
+  assert.ok(doubt(tested, 0.8) < doubt(nearby, 0.8) && doubt(nearby, 0.8) < doubt(named("청자유"), 0.8));
+  assert.ok(doubt(tested, 2) > doubt(tested, 0.8));
+  const missed = (one: MixedGlaze) => outlook(one, { firing: kiln(), clay }, LAYER).doubt.gap;
+  assert.ok(missed(tested) < missed(named("청자유")) / 2);
+});
+
+test("진사는 분위기에, 투명유는 거의 아무것에도 흔들리지 않는다", () => {
+  const see = (name: string, firing = kiln()) => outlook(named(name), { firing, clay }, LAYER);
+  const copper = see("진사");
+  assert.equal(copper.swings[0].cause, "분위기");
+  assert.equal(copper.size, "큼");
+  assert.equal(see("투명유").size, "작음");
+  // 온도는 색보다 흘러내림을 바꾼다.
+  const [cool, hot] = see("흑유").swings.find(({ cause }) => cause === "가마 안 온도")!.flowMm;
+  assert.ok(hot > cool);
+});
+
+test("흰색과 검은색의 CIELAB 값", () => {
+  near(lab([1, 1, 1])[0], 100, 0.01);
+  near(lab([1, 1, 1])[1], 0, 0.1);
+  near(lab([0, 0, 0])[0], 0, 0.01);
+});
+
+test("콘 기록에서 가마의 버릇을 찾아 받는 열을 고친다", () => {
+  const record = (top: string, bottom: string | null) => ({ date: "2026-12-31", peakC: 1260, holdMinutes: 0, top, middle: null, bottom });
+  const cool = kiln({ name: "1호", peakC: 1260, holdMinutes: 0, cones: [record("8", "7")] });
+  const habit = habitOf(cool)!;
+  near(habit.offsetC, -16, 1e-9);
+  near(habit.spreadC!, 5, 1e-9);
+  near(heatwork({ ...cool, peakC: 1280 }), 1264, 1e-9);
+  assert.equal(coneOf(cool), "7");
+  assert.equal(habitOf(kiln()), null);
+  assert.equal(habitOf({ cones: [record("9", null)] })!.spreadC, null);
+});
+
+test("시편을 구운 뒤에 콘을 적어도 같은 가마의 시편은 계속 쓰인다", () => {
+  const firing = kiln({ name: "1호" });
+  const mine = { ...tested, samples: tested.samples.map((sample) => ({ ...sample, firing })) };
+  const later = { ...firing, cones: [{ date: "2026-12-31", peakC: 1250, holdMinutes: 30, top: "6", middle: null, bottom: null }] };
+  assert.equal(fire(mine, later, clay).report.basis, "own");
 });
 
 /** 왼쪽은 기준, 오른쪽은 유약인 사진. light는 조명의 색이고, shine이면 유약의 1/4이 하얗게 번쩍인다. */

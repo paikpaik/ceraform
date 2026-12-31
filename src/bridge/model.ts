@@ -398,6 +398,8 @@ export interface Sample {
   /** 시편의 유약 없는 흙 색. #rrggbb */
   clayColor: string;
   firing: Firing;
+  /** 다른 배합에서 빌려 온 시편이면 그 유약. 없으면 이 배합을 구운 것이다. */
+  of?: { name: string; recipe: Recipe };
 }
 
 /** 배합과 소성에서 모습을 계산하는 유약. */
@@ -434,6 +436,20 @@ export interface Firing {
   /** 최고 온도를 유지하는 시간. */
   holdMinutes: number;
   cooling: "fast" | "normal" | "slow";
+  /** 이 가마에서 구울 때마다 콘으로 확인한 열. */
+  cones?: ConeRecord[];
+}
+
+/** 한 번 구운 기록. 자리마다 알맞게 누운 콘을 적는다. */
+export interface ConeRecord {
+  /** 2026-12-31 */
+  date: string;
+  /** 그때 맞춘 최고 온도와 유지 시간. */
+  peakC: number;
+  holdMinutes: number;
+  top: string | null;
+  middle: string | null;
+  bottom: string | null;
 }
 
 /** 시유한 두께를 정하는 방법. 두께는 굽기 전 유약 층이다. */

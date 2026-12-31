@@ -4,9 +4,9 @@ import { Icon } from "../../components/Icon";
 import { IconButton } from "../../components/IconButton";
 import { NumberField } from "../../components/NumberField";
 import { firingText } from "./firing";
-import { sampleApplies } from "./fired";
 import { lookOf, type Kiln } from "./glazes";
 import { Strip } from "./ResultView";
+import { isOwn, likeness, sampleApplies } from "./similar";
 
 interface SampleViewProps {
   glaze: MixedGlaze;
@@ -38,12 +38,13 @@ export function SampleView({ glaze, kiln, thicknessMm, onSamples, onPhoto, onPic
       },
     ]);
   };
-  const used = samples.find((sample) => sampleApplies(sample, kiln.firing));
+  const fit = samples.filter((sample) => sampleApplies(sample, kiln.firing));
+  const used = fit.find((sample) => isOwn(sample, glaze.recipe)) ?? fit[0];
   const otherClay = used && used.clayColor !== kiln.clay.firedColor;
   return (
     <>
       <Strip glaze={{ ...glaze, samples: [] }} kiln={kiln} title="계산으로 추정" thicknessMm={thicknessMm} onPick={onPick} />
-      {used && <Strip glaze={glaze} kiln={kiln} title="시편으로 보정" thicknessMm={thicknessMm} onPick={onPick} />}
+      {used && <Strip glaze={glaze} kiln={kiln} title={isOwn(used, glaze.recipe) ? "시편으로 보정" : "비슷한 시편으로"} thicknessMm={thicknessMm} onPick={onPick} />}
       {otherClay && (
         <Strip
           glaze={glaze}
@@ -56,7 +57,7 @@ export function SampleView({ glaze, kiln, thicknessMm, onSamples, onPhoto, onPic
       {otherClay && <p className="hint">기물의 흙 색이 시편과 달라, 보정한 유약도 기물에서는 시편과 다르게 보입니다.</p>}
       <p className="hint">
         구운 시편의 유약 두께(굽기 전에 잰 값)와 색을 넣으면 나머지 두께의 색도 거기에 맞춥니다. 두께가 다른 시편이 둘 이상이면 더 정확합니다.
-        흰 종이 위에 놓고 찍은 사진을 이 창에 끌어다 놓으면 색을 읽어 줍니다.
+        흰 종이 위에 놓고 찍은 사진을 이 창에 끌어다 놓으면 색을 읽어 줍니다. 배합을 조금 고쳐도 시편은 비슷한 만큼 계속 쓰입니다.
       </p>
       <ul className="samples">
         {samples.map((sample, i) => (
@@ -64,6 +65,7 @@ export function SampleView({ glaze, kiln, thicknessMm, onSamples, onPhoto, onPic
             <header>
               <strong>시편 {i + 1}</strong>
               <small>
+                {!isOwn(sample, glaze.recipe) && `${sample.of!.name}에서 · 비슷함 ${Math.round(likeness(sample, glaze.recipe) * 100)}% · `}
                 {firingText(sample.firing)}
                 {!sampleApplies(sample, kiln.firing) && " · 지금 소성과 달라 쓰지 않음"}
               </small>

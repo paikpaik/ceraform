@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../../bridge/commands";
-import type { Glaze, Layer, Material, MixedGlaze, Recipe, Sample } from "../../bridge/model";
+import type { Glaze, Layer, Material, MixedGlaze, Recipe } from "../../bridge/model";
 import { Icon } from "../../components/Icon";
 import { Segmented } from "../../components/Segmented";
 import { TextField } from "../../components/TextField";
 import { readPhoto, type LoadedPhoto } from "../photo/image";
 import { usePhotoDrop } from "../photo/usePhotoDrop";
 import { oxideTotal, sameRecipe, totalOf } from "./chemistry";
-import { fire, rawThickness } from "./fired";
+import { BASIS, fire, rawThickness } from "./fired";
 import { coneOf, firingText } from "./firing";
 import { GLAZES, type Kiln } from "./glazes";
 import { LayerFields } from "./LayerFields";
@@ -15,6 +15,7 @@ import { RecipeTable } from "./RecipeTable";
 import { ResultView } from "./ResultView";
 import { SamplePhoto } from "./SamplePhoto";
 import { MAX_SAMPLES, SampleView } from "./SampleView";
+import { carried, lenders } from "./similar";
 import { TrialView } from "./TrialView";
 
 const TABS = [
@@ -36,6 +37,9 @@ interface RecipeDialogProps {
   onCancel(): void;
 }
 
+/** 한 번에 빌리는 시편 수. 직접 구운 시편을 넣을 자리를 남긴다. */
+const MAX_LOANS = 12;
+
 const builtIn = (name: string) => GLAZES.some((one) => one.name === name);
 
 export function RecipeDialog({ glaze: original, layer: first, kiln, mine, onSave, onDelete, onApply, onCancel }: RecipeDialogProps) {
@@ -44,8 +48,8 @@ export function RecipeDialog({ glaze: original, layer: first, kiln, mine, onSave
   const [name, setName] = useState(original.name);
   const [recipe, setRecipe] = useState(original.recipe);
   const [layer, setLayer] = useState(first);
-  // 시편은 그것을 구운 배합에서만 맞다. 배합을 되돌리면 다시 쓰인다.
-  const [tested, setTested] = useState<{ recipe: Recipe; samples: Sample[] }>(original);
+  // 배합을 고치면 비슷한 만큼만 시편을 쓰고, 되돌리면 그대로 다시 쓴다.
+  const [tested, setTested] = useState<MixedGlaze>(original);
   const [batchG, setBatchG] = useState(1000);
   const [tab, setTab] = useState<Tab>("result");
   const [materials, setMaterials] = useState<Material[]>([]);
@@ -73,7 +77,11 @@ export function RecipeDialog({ glaze: original, layer: first, kiln, mine, onSave
   const dropping = usePhotoDrop((file) => void openPhoto(file));
 
   const kept = sameRecipe(recipe, tested.recipe);
-  const glaze = useMemo<MixedGlaze>(() => ({ name, recipe, samples: kept ? tested.samples : [] }), [name, recipe, kept, tested]);
+  const glaze = useMemo<MixedGlaze>(() => ({ name, recipe, samples: kept ? tested.samples : carried(tested, recipe) }), [name, recipe, kept, tested]);
+  const loans = useMemo(
+    () => lenders(glaze, kiln.firing, [...mine, original]).slice(0, Math.min(MAX_LOANS, MAX_SAMPLES - glaze.samples.length)),
+    [glaze, kiln.firing, mine, original],
+  );
   const change = (next: Recipe) => {
     setRecipe(next);
     if (builtIn(name)) setName(`내 ${name}`);
@@ -101,7 +109,7 @@ export function RecipeDialog({ glaze: original, layer: first, kiln, mine, onSave
           <span>
             {firingText(kiln.firing)} · 콘 {coneOf(kiln.firing)}
           </span>
-          <span className={report.calibrated ? "badge sure" : "badge"}>{report.calibrated ? "시편 보정됨" : "추정"}</span>
+          <span className={report.basis === "guess" ? "badge" : "badge sure"}>{BASIS[report.basis]}</span>
           <span className="grow" />
           <Segmented<Tab> label="보기" value={tab} options={TABS} onChange={setTab} />
         </header>
@@ -118,7 +126,19 @@ export function RecipeDialog({ glaze: original, layer: first, kiln, mine, onSave
           <LayerFields layer={layer} glaze={glaze} kiln={kiln} dryG={batchG * (1 + totalOf(recipe.additions) / 100)} onCommit={setLayer} />
         </div>
         <div className="recipe-main">
-          {!kept && tested.samples.length > 0 && <p className="hint">배합이 달라져 시편 보정을 쓰지 않습니다. 배합을 되돌리면 다시 쓰입니다.</p>}
+          {!kept && tested.samples.length > 0 && (
+            <p className="hint">
+              {glaze.samples.length > 0 ? "배합이 달라져 시편을 비슷한 만큼만 씁니다." : "배합이 많이 달라져 시편을 쓰지 않습니다."} 배합을 되돌리면 그대로 다시 쓰입니다.
+            </p>
+          )}
+          {loans.length > 0 && (
+            <p className="hint loan">
+              내 유약에 비슷한 배합의 시편이 {loans.length}개 있습니다.{" "}
+              <button className="text" onClick={() => setTested({ ...glaze, samples: [...glaze.samples, ...loans] })}>
+                빌려 쓰기
+              </button>
+            </p>
+          )}
           {tab === "result" && <ResultView glaze={glaze} kiln={kiln} layer={layer} onLayer={setLayer} />}
           {tab === "trial" && (
             <TrialView
@@ -136,7 +156,7 @@ export function RecipeDialog({ glaze: original, layer: first, kiln, mine, onSave
               glaze={glaze}
               kiln={kiln}
               thicknessMm={rawThickness(layer)}
-              onSamples={(samples) => setTested({ recipe, samples })}
+              onSamples={(samples) => setTested({ name, recipe, samples })}
               onPhoto={() => photoInput.current?.click()}
               onPick={(thicknessMm) => setLayer({ type: "measured", thicknessMm })}
             />
@@ -193,7 +213,7 @@ export function RecipeDialog({ glaze: original, layer: first, kiln, mine, onSave
           onCancel={closePhoto}
           onAdd={(samples) => {
             closePhoto();
-            setTested({ recipe, samples: [...glaze.samples, ...samples] });
+            setTested({ name, recipe, samples: [...glaze.samples, ...samples] });
           }}
         />
       )}

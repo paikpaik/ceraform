@@ -1,6 +1,7 @@
-import type { Clay, Coat, Firing, Glaze, Layer, MixedGlaze, Sample } from "../../bridge/model";
+import type { Clay, Coat, Firing, Glaze, Layer, MixedGlaze, Recipe, Sample } from "../../bridge/model";
 import { analyse, expansion, viscosity, type Analysis } from "./chemistry";
 import { coneOf, heatwork, isReduced, REDUCED, soakSeconds } from "./firing";
+import { ALIKE, isOwn, likeness, sampleApplies } from "./similar";
 
 export type Rgb = [number, number, number];
 
@@ -28,9 +29,15 @@ export interface Report {
   melt: "under" | "stiff" | "mature" | "fluid";
   surface: "건조" | "무광" | "반광" | "유광";
   notes: string[];
-  /** 이 소성에 맞는 시편으로 색을 맞췄는지. */
-  calibrated: boolean;
+  /** 색의 근거. 이 배합의 시편, 비슷한 배합의 시편, 조성에서 한 짐작. */
+  basis: "own" | "near" | "guess";
+  /** 이 두께(굽기 전 mm)에서 흡수와 산란이 벗어날 수 있는 정도(자연로그). */
+  doubt(raw: number): number;
+  /** 식히는 동안의 분위기에 색이 뒤집힐 수 있는 진사 같은 유약. */
+  fickle: boolean;
 }
+
+export const BASIS = { own: "시편 보정됨", near: "비슷한 시편으로 맞춤", guess: "추정" } as const;
 
 export const isMixed = (glaze: Glaze): glaze is MixedGlaze => "recipe" in glaze;
 
@@ -62,10 +69,11 @@ export function layered(ground: number, absorb: number, scatter: number, mm: num
 }
 
 /** 두께가 raw(굽기 전 mm)인 평평한 면의 색. */
-export const seenThrough = ({ absorb, scatter, shrink }: Fired, ground: string, raw: number): string => {
+export const colorOn = ({ absorb, scatter, shrink }: Pick<Fired, "absorb" | "scatter" | "shrink">, ground: string, raw: number): Rgb => {
   const under = linear(ground);
-  return hexOf(rgb((i) => layered(under[i], absorb[i], scatter[i], raw * shrink)));
+  return rgb((i) => layered(under[i], absorb[i], scatter[i], raw * shrink));
 };
+export const seenThrough = (fired: Fired, ground: string, raw: number): string => hexOf(colorOn(fired, ground, raw));
 
 const SOLID = 2.6;
 /** 마른 유약 층에서 알갱이가 차지하는 부피. */
@@ -100,8 +108,7 @@ const HUES = {
   nickel: [0.7, 0.65, 1],
 } satisfies Record<string, Rgb>;
 
-function colorants({ weight: w, unity }: Analysis, firing: Firing) {
-  const reduced = REDUCED[firing.atmosphere];
+function colorants({ weight: w, unity }: Analysis, reduced: number) {
   const absorb: Rgb = [0.012, 0.012, 0.016];
   const add = (hue: Rgb, amount: number) => hue.forEach((v, i) => (absorb[i] += v * Math.max(0, amount)));
   const iron = w.Fe2O3;
@@ -133,11 +140,24 @@ function colorants({ weight: w, unity }: Analysis, firing: Firing) {
 const MELTS = { under: "덜 녹음", stiff: "뻑뻑하게 녹음", mature: "알맞게 녹음", fluid: "묽게 녹음" } as const;
 export const meltName = (melt: Report["melt"]) => MELTS[melt];
 
+/** 짐작한 흡수와 산란이 벗어나는 정도. 1.5배쯤 틀릴 수 있다고 본 어림이다. */
+const GUESS = 0.4;
+/** 시편의 두께에서도 남는 차이. 사진에서 읽은 색과 잰 두께의 오차다. */
+const TESTED = 0.08;
+
+/** 가마가 맞춘 값에서 벗어난 만큼. */
+export interface Nudge {
+  heatC?: number;
+  /** 환원된 정도(0–1)에 더할 값. */
+  reduced?: number;
+}
+
 /** 배합을 이 가마에서 구운 모습. 조성과 점성은 계산이고, 색과 광택은 거기서 짐작한 값이다. */
-function predict(glaze: MixedGlaze, firing: Firing, clay: Clay): Fired {
+function predict(glaze: { recipe: Recipe }, firing: Firing, clay: Clay, { heatC = 0, reduced: draft = 0 }: Nudge = {}): Fired {
+  const reduced = clamp(REDUCED[firing.atmosphere] + draft);
   const analysis = analyse(glaze.recipe);
   const { weight: w, unity, ratio, loss } = analysis;
-  const heat = heatwork(firing);
+  const heat = heatwork(firing) + heatC;
   const eta = unity ? viscosity(analysis, heat) : 9;
   const boron = unity?.B2O3 ?? 0;
   const reach = 1 + (heat - 1250) / 400;
@@ -160,7 +180,7 @@ function predict(glaze: MixedGlaze, firing: Firing, clay: Clay): Fired {
   // 규산이 많고 알루미나가 적은 재유에서 인산이 만드는 젖빛 푸른색.
   const milk = ramp(ratio, 9, 13) * ramp(w.P2O5 + 0.4 * w.B2O3, 0.6, 2) * ramp(melted, 0.5, 1) * 1.6;
   // 철이 넘치면 산화 소성에서 표면에 붉은 결정이 뜬다.
-  const rust = Math.max(0, w.Fe2O3 - 8.5) * (1 - REDUCED[firing.atmosphere]) * (firing.cooling === "fast" ? 0.3 : 1);
+  const rust = Math.max(0, w.Fe2O3 - 8.5) * (1 - reduced) * (firing.cooling === "fast" ? 0.3 : 1);
   const scatter: Rgb = [white + 0.3 * milk + 0.9 * rust, white + 0.55 * milk + 0.22 * rust, white + milk + 0.08 * rust];
 
   const cte = expansion(analysis);
@@ -170,6 +190,9 @@ function predict(glaze: MixedGlaze, firing: Firing, clay: Clay): Fired {
   const shrink = (PACKED * SOLID * (1 - loss)) / 2.4;
   // 벽을 타고 내리는 얇은 층의 표면이 최고 온도에 머무는 동안 간 거리.
   const flowMm = melted < 0.6 ? 0 : ((2400 * 9.8 * (shrink * 1e-3) ** 2) / (2 * 10 ** eta)) * soakSeconds(firing) * 1000;
+
+  // 동은 식히는 동안의 분위기에 크게 흔들려 짐작이 더 어긋난다.
+  const unsure = isReduced(firing.atmosphere) ? 0.3 * ramp(w.CuO, 0.05, 0.5) : 0;
 
   const notes: string[] = [];
   if (!unity) notes.push("융제가 없어 유약이 되지 않습니다");
@@ -181,39 +204,50 @@ function predict(glaze: MixedGlaze, firing: Firing, clay: Clay): Fired {
   if (boron > 0.02 || heat < 1180) notes.push("저화도와 붕산 유약의 녹는 정도는 아직 참고용입니다");
 
   return {
-    absorb: colorants(analysis, firing),
+    absorb: colorants(analysis, reduced),
     scatter,
     shrink,
     gloss,
     drain: melted * (0.35 + 0.6 * (1 - ramp(eta, 2.8, 4.6))),
     crackle,
     flowMm,
-    report: { analysis, viscosity: eta, expansion: cte, melt, surface, notes, calibrated: false },
+    report: { analysis, viscosity: eta, expansion: cte, melt, surface, notes, basis: "guess", doubt: () => GUESS + unsure, fickle: unsure > 0 },
   };
 }
 
-/** 다른 소성의 시편은 색을 맞추는 데 쓰지 않는다. */
-export const sampleApplies = (sample: Sample, firing: Firing) =>
-  isReduced(sample.firing.atmosphere) === isReduced(firing.atmosphere) &&
-  Math.abs(heatwork(sample.firing) - heatwork(firing)) <= 20;
+/** 짐작한 흡수와 산란에 곱할 값의 자연로그. */
+interface Fix {
+  absorb: Rgb;
+  scatter: Rgb;
+}
 
-/** 시편의 두께에서 시편의 색이 나오도록 채널마다 흡수와 산란을 고친다. 짐작에서 되도록 적게 벗어난다. */
-function calibrate(fired: Fired, samples: Sample[]): Fired {
-  const seen = samples.map(({ color, clayColor, thicknessMm }) => ({
-    color: linear(color),
-    ground: linear(clayColor),
-    mm: thicknessMm * fired.shrink,
-  }));
+/** 맞출 색. mm는 구운 뒤 두께, weight는 믿는 정도다. */
+interface Target {
+  color: Rgb;
+  ground: Rgb;
+  mm: number;
+  weight: number;
+}
+
+const targetOf = ({ color, clayColor, thicknessMm }: Sample, shrink: number): Target => ({
+  color: linear(color),
+  ground: linear(clayColor),
+  mm: thicknessMm * shrink,
+  weight: 1,
+});
+
+/** 정한 두께에서 정한 색이 나오도록 채널마다 흡수와 산란을 고친다. 짐작에서 되도록 적게 벗어난다. */
+function calibrate(fired: Fired, seen: Target[]): Fix {
   const absorb = [...fired.absorb] as Rgb;
   const scatter = [...fired.scatter] as Rgb;
   for (let i = 0; i < 3; i++) {
     const [k0, s0] = [absorb[i], scatter[i]];
     let [bestK, bestS, least] = [k0, s0, Infinity];
     const cost = (k: number, s: number) =>
-      seen.reduce((sum, { color, ground, mm }) => {
+      seen.reduce((sum, { color, ground, mm, weight }) => {
         // 어두운 색의 차이도 눈에 보이는 만큼 센다.
         const gap = Math.sqrt(layered(ground[i], k, s, mm)) - Math.sqrt(color[i]);
-        return sum + gap * gap;
+        return sum + weight * gap * gap;
       }, 0) +
       1e-5 * (Math.log(k / k0) ** 2 + Math.log(s / s0) ** 2);
     for (let step = 0.5; step > 0.004; step /= 4) {
@@ -230,20 +264,63 @@ function calibrate(fired: Fired, samples: Sample[]): Fired {
     absorb[i] = bestK;
     scatter[i] = bestS;
   }
-  return { ...fired, absorb, scatter, report: { ...fired.report, calibrated: true } };
+  return {
+    absorb: rgb((i) => Math.log(absorb[i] / fired.absorb[i])),
+    scatter: rgb((i) => Math.log(scatter[i] / fired.scatter[i])),
+  };
 }
 
-const known = new WeakMap<MixedGlaze, { key: string; fired: Fired }>();
+/**
+ * 비슷한 배합의 시편이 이 배합이었다면 나왔을 색.
+ * 시편이 제 배합의 짐작보다 밝거나 어두웠던 비율을 비슷한 만큼만 옮긴다. 흡수와 산란을 따로 줄여 옮기면 색상이 틀어진다.
+ */
+function borrowed(sample: Sample, guess: Fired, recipe: Recipe, clay: Clay): Target {
+  const source = predict(sample.of!, sample.firing, clay);
+  const { color, ground, mm } = targetOf(sample, guess.shrink);
+  const like = likeness(sample, recipe);
+  const theirs = colorOn(source, sample.clayColor, sample.thicknessMm);
+  const ours = colorOn(guess, sample.clayColor, sample.thicknessMm);
+  const dim = (v: number) => Math.max(v, 2e-3);
+  return { ground, mm, weight: like, color: rgb((i) => clamp(ours[i] * (dim(color[i]) / dim(theirs[i])) ** like, 0, 0.97)) };
+}
 
-export function fire(glaze: MixedGlaze, firing: Firing, clay: Clay): Fired {
-  const key = [firing.peakC, firing.atmosphere, firing.holdMinutes, firing.cooling, clay.expansion].join();
-  const last = known.get(glaze);
-  if (last?.key === key) return last.fired;
+function corrected(fired: Fired, fix: Fix): Fired {
+  return {
+    ...fired,
+    absorb: rgb((i) => fired.absorb[i] * Math.exp(fix.absorb[i])),
+    scatter: rgb((i) => fired.scatter[i] * Math.exp(fix.scatter[i])),
+  };
+}
+
+const known = new WeakMap<MixedGlaze, { key: string; fired: Fired; fix: Fix | null }>();
+
+export function fire(glaze: MixedGlaze, firing: Firing, clay: Clay, nudge?: Nudge): Fired {
+  const key = [heatwork(firing), firing.peakC, firing.atmosphere, firing.holdMinutes, firing.cooling, firing.name, clay.expansion].join();
+  let last = known.get(glaze);
+  if (last?.key !== key) {
+    last = { key, ...judge(glaze, firing, clay) };
+    known.set(glaze, last);
+  }
+  if (!nudge) return last.fired;
+  const moved = predict(glaze, firing, clay, nudge);
+  return last.fix ? corrected(moved, last.fix) : moved;
+}
+
+function judge(glaze: MixedGlaze, firing: Firing, clay: Clay): { fired: Fired; fix: Fix | null } {
   const guess = predict(glaze, firing, clay);
-  const samples = glaze.samples.filter((sample) => sampleApplies(sample, firing));
-  const fired = samples.length ? calibrate(guess, samples) : guess;
-  known.set(glaze, { key, fired });
-  return fired;
+  const fit = glaze.samples.filter((sample) => sampleApplies(sample, firing));
+  const own = fit.filter((sample) => isOwn(sample, glaze.recipe));
+  const used = own.length ? own : fit.filter((sample) => likeness(sample, glaze.recipe) >= ALIKE);
+  if (!used.length) return { fired: guess, fix: null };
+  const like = Math.max(...used.map((sample) => likeness(sample, glaze.recipe)));
+  const fix = calibrate(guess, own.length ? own.map((one) => targetOf(one, guess.shrink)) : used.map((one) => borrowed(one, guess, glaze.recipe, clay)));
+  const doubt = (raw: number) => {
+    // 시편과 두께가 멀수록 덜 믿는다.
+    const far = Math.min(...used.map(({ thicknessMm }) => Math.abs(Math.log(raw / thicknessMm))));
+    const most = guess.report.doubt(raw);
+    return Math.min(most, TESTED + (1 - like) * (most - TESTED) + 0.2 * far);
+  };
+  return { fired: { ...corrected(guess, fix), report: { ...guess.report, basis: own.length ? "own" : "near", doubt } }, fix };
 }
 
 /** 이 두께로 입혔을 때 흘러내리는 길이. */
