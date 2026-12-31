@@ -11,10 +11,11 @@ import { Segmented } from "../../components/Segmented";
 import { TextField } from "../../components/TextField";
 import { MAX_COATS } from "../viewport/glaze";
 import { sameRecipe } from "./chemistry";
-import { fire, flowOf, isMixed, meltName, rawThickness, reachesFloor } from "./fired";
+import { BASIS, fire, flowOf, isMixed, meltName, rawThickness, reachesFloor } from "./fired";
 import { FiringFields } from "./FiringPanel";
 import { firstCoat, GLAZES, overCoat, type Kiln } from "./glazes";
 import { LayerFields } from "./LayerFields";
+import { ColorBand } from "./OutlookView";
 import { RecipeDialog } from "./RecipeDialog";
 import { Swatch } from "./Tile";
 
@@ -43,13 +44,14 @@ const sameLook = (a: Glaze, b: Glaze) =>
 function MixedSummary({ coat, kiln, onOpen }: { coat: Coat; kiln: Kiln; onOpen(): void }) {
   if (!isMixed(coat.glaze)) return null;
   const fired = fire(coat.glaze, kiln.firing, kiln.clay);
-  const { melt, surface, notes, calibrated } = fired.report;
+  const { melt, surface, notes, basis } = fired.report;
   return (
     <div className="tool">
       <p className="outcome">
         {surface} · {meltName(melt)}
-        <span className={calibrated ? "badge sure" : "badge"}>{calibrated ? "시편 보정됨" : "추정"}</span>
+        <span className={basis === "guess" ? "badge" : "badge sure"}>{BASIS[basis]}</span>
       </p>
+      <ColorBand glaze={coat.glaze} kiln={kiln} layer={coat.layer} />
       {reachesFloor(coat, fired) && (
         <p role="alert">약 {flowOf(fired, rawThickness(coat.layer)).toFixed(0)} mm 흘러 판에 붙을 수 있습니다</p>
       )}

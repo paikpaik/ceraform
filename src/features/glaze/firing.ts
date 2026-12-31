@@ -1,4 +1,4 @@
-import type { Atmosphere, Firing } from "../../bridge/model";
+import type { Atmosphere, ConeRecord, Firing } from "../../bridge/model";
 
 /** 오르톤 자립형 콘이 눕는 온도(℃), 마지막 100℃를 시간당 60℃로 올릴 때. Orton 온도 대응표. */
 const CONES: [string, number][] = [
@@ -14,9 +14,38 @@ const FOLD = 26.7;
 export const MIN_PEAK = 1000;
 export const MAX_PEAK = 1300;
 
-/** 유지 시간까지 셈한 온도. 오래 유지할수록 더 높은 온도로 구운 것과 같다. */
-export const heatwork = ({ peakC, holdMinutes }: Firing) =>
+export const CONE_NAMES = CONES.map(([name]) => name);
+
+/** 가마에 맞춘 값대로 구워졌을 때의 열. 오래 유지할수록 더 높은 온도로 구운 것과 같다. */
+const plannedHeat = ({ peakC, holdMinutes }: Pick<Firing, "peakC" | "holdMinutes">) =>
   peakC + FOLD * Math.log(1 + ((holdMinutes / 60) * RATE) / FOLD);
+
+/** 콘 기록에서 드러난 가마의 버릇. */
+export interface Habit {
+  /** 맞춘 값보다 더 받는 열(℃). 덜 받으면 음수다. */
+  offsetC: number;
+  /** 자리마다 다른 폭의 절반(±℃). 두 자리 넘게 적은 기록이 없으면 null. */
+  spreadC: number | null;
+  times: number;
+}
+
+const mean = (values: number[]) => values.reduce((total, value) => total + value, 0) / values.length;
+const heatsOf = ({ top, middle, bottom }: ConeRecord) =>
+  [top, middle, bottom].flatMap((name) => CONES.find(([cone]) => cone === name)?.[1] ?? []);
+
+export function habitOf({ cones = [] }: Pick<Firing, "cones">): Habit | null {
+  const seen = cones.map((record) => ({ record, heats: heatsOf(record) })).filter(({ heats }) => heats.length);
+  if (!seen.length) return null;
+  const spreads = seen.filter(({ heats }) => heats.length > 1).map(({ heats }) => (Math.max(...heats) - Math.min(...heats)) / 2);
+  return {
+    offsetC: mean(seen.map(({ record, heats }) => mean(heats) - plannedHeat(record))),
+    spreadC: spreads.length ? mean(spreads) : null,
+    times: seen.length,
+  };
+}
+
+/** 유지 시간과 가마의 버릇까지 셈한 온도. */
+export const heatwork = (firing: Firing) => plannedHeat(firing) + (habitOf(firing)?.offsetC ?? 0);
 
 /** 최고 온도에 머문 셈이 되는 시간(초). */
 export const soakSeconds = ({ holdMinutes }: Firing) => (FOLD / RATE) * 3600 + holdMinutes * 60;
@@ -59,4 +88,5 @@ export const otherAtmosphere = (firing: Firing): Firing => ({
 });
 
 export const sameFiring = (a: Firing, b: Firing) =>
-  a.peakC === b.peakC && a.atmosphere === b.atmosphere && a.holdMinutes === b.holdMinutes && a.cooling === b.cooling;
+  a.peakC === b.peakC && a.atmosphere === b.atmosphere && a.holdMinutes === b.holdMinutes && a.cooling === b.cooling &&
+  JSON.stringify(a.cones ?? []) === JSON.stringify(b.cones ?? []);

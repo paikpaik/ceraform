@@ -3,6 +3,7 @@ import { FLUXES, formula, type Amounts, type Oxide } from "./chemistry";
 import { fire, flowOf, meltName, rawThickness } from "./fired";
 import { atmosphereName, firingText, otherAtmosphere } from "./firing";
 import type { Kiln } from "./glazes";
+import { OutlookView } from "./OutlookView";
 import { Tile } from "./Tile";
 
 export const THICKNESSES = [0.2, 0.4, 0.6, 0.8, 1, 1.4];
@@ -110,6 +111,7 @@ export function ResultView({ glaze, kiln, layer, onLayer }: {
         thicknessMm={raw}
         onPick={pick}
       />
+      <OutlookView glaze={glaze} kiln={kiln} layer={layer} />
       {notes.length > 0 && (
         <ul className="notes">
           {notes.map((note) => (

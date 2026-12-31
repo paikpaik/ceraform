@@ -8,6 +8,7 @@ import type { Kiln } from "./glazes";
 import { findMaterial } from "./materials";
 import { MaterialSelect } from "./RecipeTable";
 import { THICKNESSES } from "./ResultView";
+import { signed } from "./similar";
 import { Tile } from "./Tile";
 
 const MODES = [
@@ -72,10 +73,12 @@ export function TrialView({ glaze, kiln, layer, mine, others, onRecipe, onLayer 
   const [c, setC] = useState(Math.min(b + 1, mixes.length - 1));
 
   const raw = rawThickness(layer);
+  // 구운 시편과 비슷한 칸은 시편에 맞춰 보인다.
+  const samples = signed(start);
   const tile = (recipe: Recipe, label: string, caption: string, thicknessMm = raw) => (
     <Tile
       key={label}
-      glaze={{ name: "", recipe, samples: [] }}
+      glaze={{ name: "", recipe, samples }}
       kiln={kiln}
       thicknessMm={thicknessMm}
       label={label}
