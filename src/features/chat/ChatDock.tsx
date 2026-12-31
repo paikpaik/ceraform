@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { chatAccount, chatLogin, type ChatAccount } from "../../bridge/commands";
+import type { SceneObject } from "../../bridge/model";
 import { Icon, type IconName } from "../../components/Icon";
 import { IconButton } from "../../components/IconButton";
 import { Popover } from "../../components/Popover";
 import { readPhoto, type LoadedPhoto } from "../photo/image";
 import { usePhotoDrop } from "../photo/usePhotoDrop";
 import { ChatPanel } from "./ChatPanel";
+import { subjectOf } from "./next";
+import { NextSteps } from "./NextSteps";
 import { Rich } from "./Rich";
 import { titleOf, type Item, type Talk } from "./talk";
 import type { Turn } from "./useChat";
@@ -22,8 +25,11 @@ interface ChatDockProps {
   open: boolean;
   project: string;
   revision: number;
-  /** 고른 객체의 이름. */
-  selected: string[];
+  objects: SceneObject[];
+  selectedIds: string[];
+  /** 이보다 얇은 벽을 알린다. */
+  minWallMm: number;
+  onWorksheet(): void;
   turn: Turn;
   /** Claude의 편집을 대화에 적는 함수를 여기에 건다. */
   hear: RefObject<(text: string) => boolean>;
@@ -31,7 +37,7 @@ interface ChatDockProps {
 }
 
 /** 말로 기물을 고치는 패널. 닫아도 하던 답은 이어진다. */
-export function ChatDock({ open, project, revision, selected, turn, hear, onClose }: ChatDockProps) {
+export function ChatDock({ open, project, revision, objects, selectedIds, minWallMm, onWorksheet, turn, hear, onClose }: ChatDockProps) {
   const dock = useRef<HTMLElement>(null);
   const [account, setAccount] = useState<ChatAccount | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -39,6 +45,8 @@ export function ChatDock({ open, project, revision, selected, turn, hear, onClos
   const chat = useTalks(project, turn, check);
   const { talk, doing } = chat;
   hear.current = chat.hear;
+  const selected = selectedIds.flatMap((id) => objects.find((object) => object.id === id)?.name ?? []);
+  const subject = subjectOf(objects, selectedIds);
 
   useEffect(check, [check]);
   const usable = account?.loggedIn ?? false;
@@ -48,6 +56,21 @@ export function ChatDock({ open, project, revision, selected, turn, hear, onClos
     window.addEventListener("focus", check);
     return () => window.removeEventListener("focus", check);
   }, [usable, check]);
+
+  const say = usable && chat.ready ? (text: string) => void chat.send(text, []) : undefined;
+  const following = (onReady?: () => void) =>
+    open && doing === null && subject ? (
+      <NextSteps
+        key={subject.id}
+        object={subject}
+        objects={objects}
+        revision={revision}
+        minWallMm={minWallMm}
+        onSay={say}
+        onWorksheet={onWorksheet}
+        onReady={onReady}
+      />
+    ) : null;
 
   return (
     <section className="talk" aria-label="대화" ref={dock} hidden={!open}>
@@ -76,10 +99,10 @@ export function ChatDock({ open, project, revision, selected, turn, hear, onClos
       {account && !usable ? (
         <SignIn account={account} onProblem={setProblem} />
       ) : (
-        <Messages open={open} talk={talk} doing={doing} revision={revision} onUndo={(item) => void chat.undo(item)}>
+        <Messages open={open} talk={talk} doing={doing} revision={revision} onUndo={(item) => void chat.undo(item)} after={following}>
           <Hello
             hasObject={selected.length > 0}
-            onPick={usable && chat.ready ? (text) => void chat.send(text, []) : undefined}
+            onPick={say}
           />
         </Messages>
       )}
@@ -223,10 +246,12 @@ interface MessagesProps {
   doing: string | null;
   revision: number;
   onUndo(item: Extract<Item, { type: "undo" }>): void;
+  /** 마지막 말 아래에 놓을 것. 늦게 나타나면 받은 함수를 불러 따라 내려가게 한다. */
+  after(onReady: () => void): ReactNode;
   children: ReactNode;
 }
 
-function Messages({ open, talk, doing, revision, onUndo, children }: MessagesProps) {
+function Messages({ open, talk, doing, revision, onUndo, after, children }: MessagesProps) {
   const list = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const count = talk?.items.filter((item) => item.type === "you").length ?? 0;
@@ -234,8 +259,11 @@ function Messages({ open, talk, doing, revision, onUndo, children }: MessagesPro
     following.current = true;
   }, [talk?.id, count]);
   useLayoutEffect(() => {
-    if (following.current && talk) list.current!.scrollTop = list.current!.scrollHeight;
+    follow();
   }, [talk, doing, open]);
+  const follow = () => {
+    if (following.current && talk) list.current!.scrollTop = list.current!.scrollHeight;
+  };
   return (
     <div
       className="messages"
@@ -251,6 +279,7 @@ function Messages({ open, talk, doing, revision, onUndo, children }: MessagesPro
           {doing}
         </p>
       )}
+      {after(follow)}
     </div>
   );
 }

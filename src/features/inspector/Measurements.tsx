@@ -1,9 +1,7 @@
 import { useEffect, useState } from "react";
 import { inspectObject } from "../../bridge/commands";
 import type { Inspection, Size } from "../../bridge/model";
-
-/** 이보다 조금 기울어 넘어지면 알린다. 살짝 부딪히거나 고르지 않은 바닥에서도 위태로운 정도다. */
-const UNSTEADY_DEG = 12;
+import { inspectionCautions } from "./cautions";
 
 const mm = (value: number) => value.toFixed(1);
 
@@ -27,25 +25,11 @@ export function Measurements({ id, revision }: { id: string; revision: number })
   const varied = coils !== null && rangeOf(coils.diametersMm).includes("–");
   return (
     <div className="facts">
-      {report.trappedVoids > 0 && (
-        <p role="alert">
-          막힌 빈 공간이 {report.trappedVoids}곳 있습니다. 소성할 때 터질 수 있으니 공기구멍을 뚫어 주세요.
+      {inspectionCautions(report).map(({ label, text }) => (
+        <p role="alert" key={label}>
+          {text}
         </p>
-      )}
-      {report.spillsAtMm !== null && (
-        <p role="alert">
-          입구보다 낮은 높이 {Math.round(report.spillsAtMm)} mm에서 넘칩니다. 물대 끝이나 벽의 구멍 높이를 확인해
-          주세요.
-        </p>
-      )}
-      {report.tipsAtDeg !== null && report.tipsAtDeg < UNSTEADY_DEG && (
-        <p role="alert">
-          {report.tipsAtDeg < 1
-            ? "무게중심이 다리 밖에 있어 서지 못합니다."
-            : `${Math.floor(report.tipsAtDeg)}°만 기울어도 넘어집니다.`}{" "}
-          다리를 바깥으로 옮기거나 벌리고, 두 개면 개수를 늘려 주세요.
-        </p>
-      )}
+      ))}
       <table>
         <thead>
           <tr>

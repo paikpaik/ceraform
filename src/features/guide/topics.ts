@@ -248,7 +248,7 @@ export const GROUPS: { title: string; topics: Topic[] }[] = [
       {
         title: "Claude와 대화하기",
         icon: "chat",
-        how: "“입구를 10mm 넓혀줘”처럼 말로 고칩니다. 직접 고치다가 대화로, 대화하다가 직접 고쳐도 이어집니다.",
+        how: "“입구를 10mm 넓혀줘”처럼 말로 고칩니다. 직접 고치다가 대화로, 대화하다가 직접 고쳐도 이어집니다. 답 아래에 유의사항과 다음에 할 일이 단추로 나옵니다.",
         go: { to: "chat" },
         label: "대화 열기",
         words: "채팅 AI",
