@@ -1,4 +1,5 @@
 use crate::dialogs;
+use crate::settings;
 use crate::state::AppState;
 use crate::transfer::encode_mesh;
 use ceramic_application::{
@@ -6,12 +7,10 @@ use ceramic_application::{
     DocumentView, Edit, Inspection, MoldOutput, MoldReport, MoldShape, SeamChoice, ShapeCheck,
     TrayView, WheelMeasure, WheelSection,
 };
-use ceramic_domain::{
-    Clay, Firing, Generator, Glaze, Invalid, Material, Mold, SceneObject, Texture, Touch,
-};
+use ceramic_domain::{Clay, Generator, Mold, SceneObject, Texture, Touch};
 use ceramic_geometry::{Drawing, Outline, Piece, TriangleMesh};
 use ceramic_io::{Paper, TemplateInfo};
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -33,8 +32,9 @@ pub fn new_project(app: AppHandle, state: State<AppState>) -> Option<DocumentVie
     if !may_discard(&app, &state) {
         return None;
     }
+    let (clay, firing) = settings::starting(&app);
     let mut document = state.document();
-    *document = Document::new();
+    *document = Document::start(clay, firing);
     Some(document.view())
 }
 
@@ -383,8 +383,9 @@ fn object_and_clay(state: &AppState, id: &str) -> Result<(SceneObject, Clay)> {
     Ok((object, document.project().clay.clone()))
 }
 
-fn template_info(object: SceneObject, basis: Basis, clay: &Clay) -> TemplateInfo {
+fn template_info(app: &AppHandle, object: SceneObject, basis: Basis, clay: &Clay) -> TemplateInfo {
     TemplateInfo {
+        author: settings::author(app),
         object: object.name,
         basis: match basis {
             Basis::Finished => "완성 크기 (수축 보정 없음)".into(),
@@ -397,6 +398,7 @@ fn template_info(object: SceneObject, basis: Basis, clay: &Clay) -> TemplateInfo
 }
 
 fn unfold_by_id(
+    app: &AppHandle,
     state: &AppState,
     id: &str,
     basis: Basis,
@@ -404,18 +406,19 @@ fn unfold_by_id(
 ) -> Result<(Vec<Piece>, TemplateInfo)> {
     let (object, clay) = object_and_clay(state, id)?;
     let pieces = unfold(&object.generator, basis, &clay, seam).map_err(text)?;
-    Ok((pieces, template_info(object, basis, &clay)))
+    Ok((pieces, template_info(app, object, basis, &clay)))
 }
 
 /// 재단할 조각 목록. 펼칠 수 없는 형상이면 이유를 오류로 돌려준다.
 #[tauri::command(async)]
 pub fn list_pieces(
+    app: AppHandle,
     state: State<AppState>,
     id: String,
     basis: Basis,
     seam: SeamChoice,
 ) -> Result<Vec<PieceSummary>> {
-    let (pieces, _) = unfold_by_id(&state, &id, basis, seam)?;
+    let (pieces, _) = unfold_by_id(&app, &state, &id, basis, seam)?;
     Ok(pieces
         .into_iter()
         .map(|piece| {
@@ -444,7 +447,7 @@ pub fn export_template(
     format: TemplateFormat,
     paper: Paper,
 ) -> Result<Option<PathBuf>> {
-    let (pieces, info) = unfold_by_id(&state, &id, basis, seam)?;
+    let (pieces, info) = unfold_by_id(&app, &state, &id, basis, seam)?;
     let drawings = ceramic_io::piece_drawings(&pieces, &info);
     save_drawings(&app, &drawings, &info, "재단", basis, format, paper)
 }
@@ -463,7 +466,7 @@ pub fn export_section(
 ) -> Result<Option<PathBuf>> {
     let (object, clay) = object_and_clay(&state, &id)?;
     let mut drawings = wheel_drawings(&object.generator, basis, &clay).map_err(text)?;
-    let info = template_info(object, basis, &clay);
+    let info = template_info(&app, object, basis, &clay);
     for drawing in &mut drawings {
         drawing.captions[0] = format!("{} - {}", info.object, drawing.captions[0]);
     }
@@ -500,7 +503,7 @@ fn save_drawings(
 }
 
 /// 파일 이름에 쓸 수 없는 문자를 바꾼다.
-fn file_name(name: &str) -> String {
+pub fn file_name(name: &str) -> String {
     let cleaned: String = name
         .chars()
         .map(|c| match c {
@@ -528,135 +531,6 @@ fn free_path(folder: &Path, stem: &str, extension: &str) -> PathBuf {
         .map(|n| folder.join(format!("{stem} ({n}).{extension}")))
         .find(|path| !path.exists())
         .expect("빈 번호는 항상 있다")
-}
-
-fn presets_path(app: &AppHandle, file: &str) -> Result<PathBuf> {
-    Ok(app.path().app_data_dir().map_err(text)?.join(file))
-}
-
-const CLAYS: &str = "clay-presets.json";
-
-#[tauri::command(async)]
-pub fn list_clays(app: AppHandle) -> Result<Vec<Clay>> {
-    ceramic_io::load_presets(&presets_path(&app, CLAYS)?).map_err(text)
-}
-
-/// 프리셋을 추가하거나 같은 ID를 갱신하고, ID가 채워진 값을 돌려준다.
-#[tauri::command(async)]
-pub fn save_clay(app: AppHandle, mut clay: Clay) -> Result<Clay> {
-    clay.validate().map_err(text)?;
-    let path = presets_path(&app, CLAYS)?;
-    let mut clays: Vec<Clay> = ceramic_io::load_presets(&path).map_err(text)?;
-    let id = clay
-        .preset_id
-        .get_or_insert_with(|| uuid::Uuid::new_v4().to_string())
-        .clone();
-    match clays.iter_mut().find(|c| c.preset_id.as_ref() == Some(&id)) {
-        Some(existing) => *existing = clay.clone(),
-        None => clays.push(clay.clone()),
-    }
-    ceramic_io::save_presets(&path, &clays).map_err(text)?;
-    Ok(clay)
-}
-
-#[tauri::command(async)]
-pub fn delete_clay(app: AppHandle, preset_id: String) -> Result<()> {
-    let path = presets_path(&app, CLAYS)?;
-    let mut clays: Vec<Clay> = ceramic_io::load_presets(&path).map_err(text)?;
-    clays.retain(|c| c.preset_id.as_ref() != Some(&preset_id));
-    ceramic_io::save_presets(&path, &clays).map_err(text)
-}
-
-/// 이름으로 구분하는 프리셋.
-trait Named: Serialize + DeserializeOwned {
-    const FILE: &str;
-    fn name(&self) -> &str;
-    fn check(&self) -> std::result::Result<(), Invalid>;
-}
-
-macro_rules! named {
-    ($kind:ty, $file:literal) => {
-        impl Named for $kind {
-            const FILE: &str = $file;
-            fn name(&self) -> &str {
-                &self.name
-            }
-            fn check(&self) -> std::result::Result<(), Invalid> {
-                self.validate()
-            }
-        }
-    };
-}
-named!(Glaze, "glaze-presets.json");
-named!(Material, "material-presets.json");
-named!(Firing, "firing-presets.json");
-
-fn list_named<T: Named>(app: &AppHandle) -> Result<Vec<T>> {
-    ceramic_io::load_presets(&presets_path(app, T::FILE)?).map_err(text)
-}
-
-/// 이름이 같은 것이 있으면 바꾸고, 없으면 더한다. 바뀐 목록을 돌려준다.
-fn save_named<T: Named>(app: &AppHandle, item: T) -> Result<Vec<T>> {
-    item.check().map_err(text)?;
-    let mut all = list_named::<T>(app)?;
-    match all.iter_mut().find(|old| old.name() == item.name()) {
-        Some(old) => *old = item,
-        None => all.push(item),
-    }
-    ceramic_io::save_presets(&presets_path(app, T::FILE)?, &all).map_err(text)?;
-    Ok(all)
-}
-
-fn delete_named<T: Named>(app: &AppHandle, name: &str) -> Result<Vec<T>> {
-    let mut all = list_named::<T>(app)?;
-    all.retain(|item| item.name() != name);
-    ceramic_io::save_presets(&presets_path(app, T::FILE)?, &all).map_err(text)?;
-    Ok(all)
-}
-
-#[tauri::command(async)]
-pub fn list_glazes(app: AppHandle) -> Result<Vec<Glaze>> {
-    list_named(&app)
-}
-
-#[tauri::command(async)]
-pub fn save_glaze(app: AppHandle, glaze: Glaze) -> Result<Vec<Glaze>> {
-    save_named(&app, glaze)
-}
-
-#[tauri::command(async)]
-pub fn delete_glaze(app: AppHandle, name: String) -> Result<Vec<Glaze>> {
-    delete_named(&app, &name)
-}
-
-#[tauri::command(async)]
-pub fn list_materials(app: AppHandle) -> Result<Vec<Material>> {
-    list_named(&app)
-}
-
-#[tauri::command(async)]
-pub fn save_material(app: AppHandle, material: Material) -> Result<Vec<Material>> {
-    save_named(&app, material)
-}
-
-#[tauri::command(async)]
-pub fn delete_material(app: AppHandle, name: String) -> Result<Vec<Material>> {
-    delete_named(&app, &name)
-}
-
-#[tauri::command(async)]
-pub fn list_firings(app: AppHandle) -> Result<Vec<Firing>> {
-    list_named(&app)
-}
-
-#[tauri::command(async)]
-pub fn save_firing(app: AppHandle, firing: Firing) -> Result<Vec<Firing>> {
-    save_named(&app, firing)
-}
-
-#[tauri::command(async)]
-pub fn delete_firing(app: AppHandle, name: String) -> Result<Vec<Firing>> {
-    delete_named(&app, &name)
 }
 
 /// 화면이 그린 PNG를 저장하고 경로를 돌려준다. 취소하면 `None`.

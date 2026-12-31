@@ -15,6 +15,7 @@ interface ToolbarProps {
   chatOpen: boolean;
   guideOpen: boolean;
   onGuide(): void;
+  onSettings(): void;
   /** 대화 패널을 여닫는다. */
   onChat(): void;
   onRename(name: string): void;
@@ -24,7 +25,7 @@ interface ToolbarProps {
 }
 
 /** 창 제목 줄을 겸한다. 빈 곳을 끌면 창이 움직인다. */
-export function Toolbar({ document, selectedCount, chatOpen, guideOpen, onAction, onChat, onGuide, onRename, onExport, onPicture }: ToolbarProps) {
+export function Toolbar({ document, selectedCount, chatOpen, guideOpen, onAction, onChat, onGuide, onSettings, onRename, onExport, onPicture }: ToolbarProps) {
   const state = document.dirty ? "저장 안 됨" : document.path ? "저장됨" : "";
   return (
     <header className="toolbar" data-tauri-drag-region>
@@ -45,6 +46,7 @@ export function Toolbar({ document, selectedCount, chatOpen, guideOpen, onAction
       <span className="divider" />
       <IconButton icon="guide" label="사용 가이드" keys="⌘/" pressed={guideOpen} onClick={onGuide} />
       <IconButton icon="chat" label="대화로 만들기" pressed={chatOpen} onClick={onChat} />
+      <IconButton icon="settings" label="설정" keys="⌘," onClick={onSettings} />
       <ExportMenu selectedCount={selectedCount} total={document.project.objects.length} onExport={onExport} onPicture={onPicture} />
     </header>
   );

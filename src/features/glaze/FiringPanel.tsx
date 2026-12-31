@@ -6,13 +6,7 @@ import { Section } from "../../components/Section";
 import { Segmented } from "../../components/Segmented";
 import { TextField } from "../../components/TextField";
 import { coneHint, ConeRecords } from "./ConeRecords";
-import { ATMOSPHERES, coneOf, COOLINGS, firingText, MAX_PEAK, MIN_PEAK, sameFiring } from "./firing";
-
-const firing = (peakC: number, atmosphere: Atmosphere, holdMinutes: number): Firing => {
-  const values = { name: "", peakC, atmosphere, holdMinutes, cooling: "normal" } as const;
-  return { ...values, name: firingText(values) };
-};
-const COMMON = [firing(1250, "reduction", 30), firing(1250, "oxidation", 30), firing(1280, "reduction", 30), firing(1220, "oxidation", 20)];
+import { ATMOSPHERES, COMMON, coneOf, COOLINGS, firingText, MAX_PEAK, MIN_PEAK, sameFiring } from "./firing";
 
 interface FiringFieldsProps {
   firing: Firing;

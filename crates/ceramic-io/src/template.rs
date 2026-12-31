@@ -47,6 +47,8 @@ pub struct TemplateInfo {
     pub object: String,
     /// 예: "성형 크기 (수축률 11.65% 보정)"
     pub basis: String,
+    /// 도안을 그린 작가. 정하지 않았으면 비어 있다.
+    pub author: String,
 }
 
 fn describe(piece: &Piece, info: &TemplateInfo) -> String {
@@ -108,11 +110,11 @@ fn svg(drawings: &[Drawing], info: &TemplateInfo) -> String {
             escape(value)
         );
     };
-    text(
-        &mut body,
-        14.0,
-        &format!("{} · {}", info.object, info.basis),
-    );
+    let mut heading = format!("{} · {}", info.object, info.basis);
+    if !info.author.is_empty() {
+        let _ = write!(heading, " · {}", info.author);
+    }
+    text(&mut body, 14.0, &heading);
     let _ = writeln!(
         body,
         r##"<path d="M{MARGIN},20h{RULER}M{MARGIN},18v4M{},18v4" fill="none" stroke="#000" stroke-width="0.25"/>"##,
@@ -272,7 +274,7 @@ fn pdf(drawings: &[Drawing], info: &TemplateInfo, paper: Paper) -> Result<Vec<u8
                 let mut footer = vec![RULER_NOTE.to_string()];
                 footer.extend(drawing.captions.iter().cloned());
                 footer.push(format!("{} · {number}/{total}쪽{place}", info.basis));
-                draw_footer(&mut surface, &font, plan.page[1], &footer);
+                draw_footer(&mut surface, &font, plan.page[1], &footer, &info.author);
                 surface.pop();
                 surface.finish();
                 page.finish();
@@ -370,7 +372,13 @@ fn set_style(surface: &mut Surface, line: Line) {
     }
 }
 
-fn draw_footer(surface: &mut Surface, font: &Font, page_height: f64, lines: &[String]) {
+fn draw_footer(
+    surface: &mut Surface,
+    font: &Font,
+    page_height: f64,
+    lines: &[String],
+    author: &str,
+) {
     let y = page_height - FOOTER + 6.0;
     set_line(surface, 0, 0.25, None);
     for segment in [
@@ -382,6 +390,9 @@ fn draw_footer(surface: &mut Surface, font: &Font, page_height: f64, lines: &[St
     }
     for (i, line) in lines.iter().enumerate() {
         draw_text(surface, font, [MARGIN, y + 5.0 + 4.0 * i as f64], line);
+    }
+    if !author.is_empty() {
+        draw_text(surface, font, [MARGIN + RULER + 5.0, y + 1.0], author);
     }
 }
 
@@ -474,6 +485,7 @@ mod tests {
         TemplateInfo {
             object: "컵 <1> & 2".into(),
             basis: "성형 크기".into(),
+            author: "작가 <가>".into(),
         }
     }
 
@@ -489,6 +501,7 @@ mod tests {
         assert_eq!(out.matches("stroke-dasharray").count(), 2);
         assert!(out.contains(r#"r="40.0000""#));
         assert!(out.contains("컵 &lt;1&gt; &amp; 2"));
+        assert!(out.contains("성형 크기 · 작가 &lt;가&gt;"));
     }
 
     #[test]

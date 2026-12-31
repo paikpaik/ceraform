@@ -188,19 +188,24 @@ pub fn parse_project(bytes: &[u8]) -> Result<Project, IoError> {
     Ok(serde_json::from_slice(bytes)?)
 }
 
-/// 점토나 유약 프리셋. 저장된 것이 없으면 빈 목록.
+/// 점토나 유약 프리셋, 설정처럼 앱이 쓰는 작은 파일.
+pub fn load_json<T: DeserializeOwned>(path: &Path) -> Result<T, IoError> {
+    Ok(serde_json::from_slice(&read_limited(path)?)?)
+}
+
+/// 저장된 것이 없으면 빈 목록.
 pub fn load_presets<T: DeserializeOwned>(path: &Path) -> Result<Vec<T>, IoError> {
     if !path.exists() {
         return Ok(Vec::new());
     }
-    Ok(serde_json::from_slice(&read_limited(path)?)?)
+    load_json(path)
 }
 
-pub fn save_presets<T: Serialize>(path: &Path, presets: &[T]) -> Result<(), IoError> {
+pub fn save_json<T: Serialize + ?Sized>(path: &Path, value: &T) -> Result<(), IoError> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    write_atomic(path, &serde_json::to_vec_pretty(presets)?)
+    write_atomic(path, &serde_json::to_vec_pretty(value)?)
 }
 
 pub fn save_picture(path: &Path, png: &[u8]) -> Result<(), IoError> {
@@ -298,7 +303,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("sub/clays.json");
         assert!(load_presets::<Clay>(&path).unwrap().is_empty());
-        save_presets(&path, &[Clay::example()]).unwrap();
+        save_json(&path, &[Clay::example()]).unwrap();
         assert_eq!(load_presets::<Clay>(&path).unwrap(), [Clay::example()]);
     }
 

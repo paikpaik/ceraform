@@ -12,6 +12,8 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let studio = SubmenuBuilder::new(app, "Ceraform")
         .about(None)
         .separator()
+        .item(&item("settings", "설정…", ",")?)
+        .separator()
         .item(&item("quit", "종료", "Q")?)
         .build()?;
     let file = SubmenuBuilder::new(app, "파일")

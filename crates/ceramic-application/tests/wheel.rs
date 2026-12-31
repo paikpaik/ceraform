@@ -225,6 +225,7 @@ fn a_footed_cup_with_a_handle_reaches_every_output() {
     let info = ceramic_io::TemplateInfo {
         object: "컵".into(),
         basis: "성형 크기".into(),
+        author: "작가".into(),
     };
     // 확인할 때는 KEEP_DRAWINGS에 폴더를 주면 파일이 남는다.
     let out = std::env::var_os("KEEP_DRAWINGS").map_or(dir.path().into(), std::path::PathBuf::from);

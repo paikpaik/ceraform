@@ -108,14 +108,19 @@ pub struct Document {
 
 impl Document {
     pub fn new() -> Self {
+        Self::start(Clay::example(), Firing::example())
+    }
+
+    /// 정해 둔 흙과 가마로 새 프로젝트를 시작한다.
+    pub fn start(clay: Clay, firing: Firing) -> Self {
         let project = Project {
             schema_version: SCHEMA_VERSION,
             project_id: Uuid::new_v4().to_string(),
             name: "새 프로젝트".into(),
             units: Units::Millimeters,
             dimension_basis: DimensionBasis::Finished,
-            clay: Clay::example(),
-            firing: Firing::example(),
+            clay,
+            firing,
             objects: Vec::new(),
         };
         Self::with(project, None)
@@ -164,6 +169,15 @@ impl Document {
 
     pub fn path(&self) -> Option<&PathBuf> {
         self.path.as_ref()
+    }
+
+    /// 새로 만든 뒤로 아무것도 하지 않은 프로젝트인지
+    pub fn is_blank(&self) -> bool {
+        self.project.objects.is_empty()
+            && self.path.is_none()
+            && self.undo.is_empty()
+            && self.redo.is_empty()
+            && !self.is_dirty()
     }
 
     pub fn is_dirty(&self) -> bool {
