@@ -38,7 +38,7 @@ export function ObjectPanel({ objects, selectedIds, onSelect, onAdd, onPhoto, on
       <h2>핸드빌딩</h2>
       <div className="shapes">
         {(Object.keys(SHAPE_LABELS) as ShapeKind[]).map((kind) => (
-          <button key={kind} title={SHAPE_LABELS[kind]} onClick={() => onAdd(kind)}>
+          <button key={kind} data-tour={kind} title={SHAPE_LABELS[kind]} onClick={() => onAdd(kind)}>
             <Icon name={SHAPE_ICONS[kind]} size={24} />
             <span>{SHAPE_LABELS[kind]}</span>
           </button>
@@ -53,6 +53,7 @@ export function ObjectPanel({ objects, selectedIds, onSelect, onAdd, onPhoto, on
           <li key={object.id}>
             <button
               className="item"
+              data-tour-object={object.id}
               title={object.name}
               aria-pressed={selectedIds.includes(object.id)}
               onClick={(event) => onSelect(object.id, event.shiftKey || event.metaKey || event.ctrlKey)}

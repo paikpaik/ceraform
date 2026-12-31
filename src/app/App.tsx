@@ -43,6 +43,8 @@ import { DEFAULT_BRUSH, SculptPanel, SculptStart } from "../features/sculpt/Scul
 import { checksShape, ShapeCheck } from "../features/sculpt/ShapeCheck";
 import { SettingsDialog } from "../features/settings/SettingsDialog";
 import { TouchPanel } from "../features/touch/TouchPanel";
+import type { Now } from "../features/tutorial/lessons";
+import { Tutorial } from "../features/tutorial/Tutorial";
 import { TexturePanel } from "../features/texture/TexturePanel";
 import { TrayEditor } from "../features/tray/TrayEditor";
 import { Viewport, type ViewportHandle } from "../features/viewport/Viewport";
@@ -109,6 +111,9 @@ export function App() {
   /** 연 예제와, 그것으로 시작한 프로젝트. */
   const [tried, setTried] = useState<{ id: ExampleId; project: string } | null>(null);
   const [pointed, setPointed] = useState<string | null>(null);
+  /** 따라 하기를 하고 있는 프로젝트. 다른 것을 열면 끝난다. */
+  const [touring, setTouring] = useState<string | null>(null);
+  const [turns, setTurns] = useState(0);
   const hearEdit = useRef<(text: string) => boolean>(() => false);
   const photoInput = useRef<HTMLInputElement>(null);
   const viewport = useRef<ViewportHandle>(null);
@@ -145,6 +150,7 @@ export function App() {
   /** 문서의 기물 대신 몰드나 제작 단계를 보고 있다. 이때는 고르거나 옮길 수 없다. */
   const apart = viewing !== null || guided;
   const stage = guided ? makingScene : null;
+  const tour = useMemo<Now>(() => ({ objects, selectedIds, turns, guided }), [objects, selectedIds, turns, guided]);
   const shown = useMemo(() => {
     if (stage) return stage.shown;
     if (viewing) return moldScene(molded!, molded!.mold!, moldNow!, clayNow!, viewing, bedMm);
@@ -193,8 +199,10 @@ export function App() {
     return () => clearTimeout(timer);
   }, [pointed]);
 
+  const beginTour = useRef<() => void>(() => {});
   useEffect(() => {
-    const unlisten = listen<Action | "guide" | "settings">("menu", ({ payload }) => {
+    const unlisten = listen<Action | "guide" | "settings" | "tutorial">("menu", ({ payload }) => {
+      if (payload === "tutorial") return beginTour.current();
       if (payload === "guide") return showGuide(true);
       if (payload === "settings") return setSettingsOpen(true);
       const writing = document.activeElement;
@@ -372,6 +380,23 @@ export function App() {
     showGuide(true);
     if (then) goTo(then, made, made[0]);
   };
+  const startTutorial = async () => {
+    setNotice(null);
+    let project = doc?.project.projectId;
+    if (objects.length > 0) {
+      // 하던 작업은 저장할지 묻고 비운다. 취소하면 그대로 둔다.
+      let next: DocumentView | null = null;
+      if (!(await load(async () => (next = await api.newProject())))) return;
+      project = next!.project.projectId;
+    }
+    choose(null, false);
+    setMoldView(null);
+    setSculptOn(false);
+    showGuide(false);
+    showChat(false);
+    setTouring(project ?? null);
+  };
+  beginTour.current = () => void startTutorial();
   const importPhoto = async (file: File) => {
     setNotice(null);
     try {
@@ -544,6 +569,7 @@ export function App() {
           sculpt={apart ? null : sculpt}
           pierce={apart ? null : pierce}
           onPierce={drillAt}
+          onTurn={() => setTurns((n) => n + 1)}
           cage={cage}
           shaping={shaping}
           onShaping={setShaping}
@@ -558,8 +584,9 @@ export function App() {
           onError={setError}
           onShapeError={setShapeError}
         >
-          {objects.length === 0 && (
+          {objects.length === 0 && touring !== doc.project.projectId && (
             <Welcome
+              onTutorial={() => void startTutorial()}
               onAdd={add}
               onOpen={() => void act("open")}
               onPhoto={() => photoInput.current?.click()}
@@ -657,7 +684,7 @@ export function App() {
                 {part && <small>{selected.name}의 파트</small>}
               </div>
               {host && (
-                <button className="wide primary" onClick={() => attach(host.id, selected.id)}>
+                <button className="wide primary" data-tour="attach" onClick={() => attach(host.id, selected.id)}>
                   <Icon name="link" size={16} />
                   {host.name}에 붙이기
                 </button>
@@ -729,7 +756,7 @@ export function App() {
                   작업 지시서 만들기
                 </button>
                 {notYet(selected) === null && (
-                  <button className="wide" onClick={openMaking}>
+                  <button className="wide" data-tour="making" onClick={openMaking}>
                     <Icon name="guide" size={16} />
                     제작 가이드 보기
                   </button>
@@ -872,7 +899,25 @@ export function App() {
           trying={tried?.project === doc.project.projectId ? tried.id : null}
           onGo={goTo}
           onExample={(id, then) => void openExample(id, then)}
+          onTutorial={() => void startTutorial()}
           onClose={() => showGuide(false)}
+        />
+      )}
+      {touring === doc.project.projectId && (
+        <Tutorial
+          now={tour}
+          onPoint={(section) => {
+            // 방금 짚은 곳이라도 다시 그 자리로 간다.
+            setPointed(null);
+            requestAnimationFrame(() => setPointed(section));
+          }}
+          onFace={() => viewport.current!.look()}
+          onSave={() => void act("save")}
+          onChat={() => {
+            setTouring(null);
+            showChat(true);
+          }}
+          onClose={() => setTouring(null)}
         />
       )}
       <input

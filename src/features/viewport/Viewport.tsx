@@ -36,6 +36,8 @@ export interface ViewportHandle {
   capture(objects: Shown[], angle: ViewAngle, id: string | null): Promise<string>;
   /** 지금 시점 그대로의 PNG. 배경이 null이면 투명하다. */
   picture(background: string | null): Promise<Blob>;
+  /** 비스듬히 위에서 모두 보이게 한다. */
+  look(): void;
   /** 고른 객체를 작업대 한가운데로 옮긴다. */
   center(): void;
   /** 이 객체만 그린 JPEG data URL. 그리지 못하면 null. */
@@ -52,7 +54,7 @@ const LATE_MS = 250;
 /** 형상 계산을 기다리는 시간. */
 const SETTLE_MS = 10_000;
 
-interface ViewportProps extends Pick<SceneEvents, "onSelect" | "onPlace" | "onPierce" | "onGrip" | "onReshape"> {
+interface ViewportProps extends Pick<SceneEvents, "onSelect" | "onPlace" | "onPierce" | "onGrip" | "onReshape" | "onTurn"> {
   /** 미리보기 중인 형상이 반영된 목록. */
   objects: Shown[];
   /** 기물 대신 보고 있는 것. 바뀌면 화면을 다시 맞춘다. 이때 치수는 실제 크기이고 옮길 수 없다. */
@@ -83,7 +85,7 @@ const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && target.closest("input, select, textarea") !== null;
 
 export function Viewport(props: ViewportProps) {
-  const { objects, stage, selectedIds, kiln, sculpt, pierce, cage, shaping, onSelect, onPlace, onPierce, onGrip, onReshape, onShaping, onStrokeEnd, onError, onShapeError, children, ref } = props;
+  const { objects, stage, selectedIds, kiln, sculpt, pierce, cage, shaping, onSelect, onPlace, onPierce, onGrip, onReshape, onTurn, onShaping, onStrokeEnd, onError, onShapeError, children, ref } = props;
   const container = useRef<HTMLDivElement>(null);
   const scene = useRef<ViewportScene | null>(null);
   const shapes = useRef(new Map<string, ShapeJob>());
@@ -98,6 +100,7 @@ export function Viewport(props: ViewportProps) {
     onPierce,
     onGrip,
     onReshape,
+    onTurn,
     canSculpt: (id) => {
       const job = shapes.current.get(id);
       return job !== undefined && !job.busy && !job.saving && job.done === job.wanted;
@@ -129,6 +132,7 @@ export function Viewport(props: ViewportProps) {
       onMeasure: (next) => events.current.onMeasure(next),
       onGrip: (grip) => events.current.onGrip(grip),
       onReshape: (grip, to, done) => events.current.onReshape(grip, to, done),
+      onTurn: () => events.current.onTurn(),
     });
     scene.current = created;
     shapes.current.clear();
@@ -256,6 +260,7 @@ export function Viewport(props: ViewportProps) {
       return scene.current!.portrait(object.id);
     },
     picture: (background) => scene.current!.picture(background),
+    look: () => scene.current!.look("studio"),
     center: () => scene.current!.center(),
   }), []);
 

@@ -15,11 +15,12 @@ interface GuideDockProps {
   onGo(go: Go): void;
   /** `then`을 주면 예제를 연 뒤 그곳으로 간다. */
   onExample(id: ExampleId, then?: Go): void;
+  onTutorial(): void;
   onClose(): void;
 }
 
 /** 하고 싶은 일로 기능을 찾고 바로 그 자리로 가는 패널. */
-export function GuideDock({ objects, selected, trying, onGo, onExample, onClose }: GuideDockProps) {
+export function GuideDock({ objects, selected, trying, onGo, onExample, onTutorial, onClose }: GuideDockProps) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const searching = query.trim() !== "";
@@ -69,6 +70,12 @@ export function GuideDock({ objects, selected, trying, onGo, onExample, onClose 
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
+        {!searching && !example && (
+          <button className="wide" onClick={onTutorial}>
+            <Icon name="hand" size={16} />
+            따라 하며 배우기
+          </button>
+        )}
         {groups.map(({ title, topics }) => (
           <div className="topics" key={title}>
             <h3>{title}</h3>

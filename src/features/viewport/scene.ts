@@ -46,6 +46,8 @@ export interface SceneEvents {
   /** 손을 뗐을 때 한 번 호출한다. */
   onStrokeEnd(id: string): void;
   onSculptError(reason: unknown): void;
+  /** 화면을 눈에 띄게 돌렸다. */
+  onTurn(): void;
   /** 재기 도구로 고른 점이 바뀌었다. */
   onMeasure(measured: Measured | null): void;
   /** 자유형 기물의 점을 잡았다. */
@@ -90,6 +92,8 @@ export interface ViewportScene {
 }
 
 const CLICK_TOLERANCE_PX = 4;
+/** 이만큼은 돌려야 일부러 돌린 것으로 본다. */
+const TURNED_RAD = 0.15;
 /** 이보다 눕혀 보면 바닥을 따라 끌 때 너무 멀리 가므로 좌우로만 옮긴다. */
 const LOW_VIEW = 0.2;
 /** 저장하는 그림의 긴 변. */
@@ -206,6 +210,13 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
     frame ||= requestAnimationFrame(render);
   };
   orbit.addEventListener("change", requestRender);
+  let faced = [0, 0];
+  const facing = () => [orbit.getAzimuthalAngle(), orbit.getPolarAngle()];
+  orbit.addEventListener("start", () => (faced = facing()));
+  orbit.addEventListener("end", () => {
+    const [round, tilt] = facing().map((angle, i) => Math.abs(angle - faced[i]));
+    if (Math.max(Math.min(round, 2 * Math.PI - round), tilt) > TURNED_RAD) events.onTurn();
+  });
   gizmo.addEventListener("change", requestRender);
 
   // 고른 객체 옮기기. 여러 개면 가운데에 둔 축을 옮기고 모두 그 축을 따라간다.
