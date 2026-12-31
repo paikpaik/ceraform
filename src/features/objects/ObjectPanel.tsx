@@ -67,7 +67,7 @@ export function ObjectPanel({ objects, selectedIds, onSelect, onAdd, onPhoto, on
           </li>
         ))}
       </ul>
-      {objects.length > 1 && <p className="hint">⇧를 누른 채 여러 개를 고르면 합치거나 뺄 수 있습니다.</p>}
+      {objects.length > 1 && <p className="hint">⇧를 누른 채 여러 개를 고르면 함께 옮기거나 합치고 뺄 수 있습니다.</p>}
     </nav>
   );
 }

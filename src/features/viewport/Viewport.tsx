@@ -25,6 +25,8 @@ export interface ViewportHandle {
   capture(objects: Shown[], angle: ViewAngle, id: string | null): Promise<string>;
   /** 지금 시점 그대로의 PNG. 배경이 null이면 투명하다. */
   picture(background: string | null): Promise<Blob>;
+  /** 고른 객체를 작업대 한가운데로 옮긴다. */
+  center(): void;
   /** 이 객체만 그린 JPEG data URL. 그리지 못하면 null. */
   portrait(object: Shown): Promise<string | null>;
 }
@@ -37,7 +39,7 @@ const settled = (jobs: Map<string, ShapeJob>, object: Shown) => {
 /** 형상 계산을 기다리는 시간. */
 const SETTLE_MS = 10_000;
 
-interface ViewportProps extends Pick<SceneEvents, "onSelect" | "onTransform" | "onPierce" | "onGrip" | "onReshape"> {
+interface ViewportProps extends Pick<SceneEvents, "onSelect" | "onPlace" | "onPierce" | "onGrip" | "onReshape"> {
   /** 미리보기 중인 형상이 반영된 목록. */
   objects: Shown[];
   /** 기물 대신 보고 있는 것. 바뀌면 화면을 다시 맞춘다. 이때 치수는 실제 크기이고 옮길 수 없다. */
@@ -68,7 +70,7 @@ const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && target.closest("input, select, textarea") !== null;
 
 export function Viewport(props: ViewportProps) {
-  const { objects, stage, selectedIds, kiln, sculpt, pierce, cage, shaping, onSelect, onTransform, onPierce, onGrip, onReshape, onShaping, onStrokeEnd, onError, onShapeError, children, ref } = props;
+  const { objects, stage, selectedIds, kiln, sculpt, pierce, cage, shaping, onSelect, onPlace, onPierce, onGrip, onReshape, onShaping, onStrokeEnd, onError, onShapeError, children, ref } = props;
   const container = useRef<HTMLDivElement>(null);
   const scene = useRef<ViewportScene | null>(null);
   const shapes = useRef(new Map<string, ShapeJob>());
@@ -79,7 +81,7 @@ export function Viewport(props: ViewportProps) {
   const events = useRef<SceneEvents>(null!);
   events.current = {
     onSelect,
-    onTransform,
+    onPlace,
     onPierce,
     onGrip,
     onReshape,
@@ -106,7 +108,7 @@ export function Viewport(props: ViewportProps) {
   useEffect(() => {
     const created = createScene(container.current!, {
       onSelect: (id, additive) => events.current.onSelect(id, additive),
-      onTransform: (id, transform) => events.current.onTransform(id, transform),
+      onPlace: (places) => events.current.onPlace(places),
       onPierce: (id, point, normal) => events.current.onPierce(id, point, normal),
       canSculpt: (id) => events.current.canSculpt(id),
       onStrokeEnd: (id) => events.current.onStrokeEnd(id),
@@ -227,6 +229,7 @@ export function Viewport(props: ViewportProps) {
       return scene.current!.portrait(object.id);
     },
     picture: (background) => scene.current!.picture(background),
+    center: () => scene.current!.center(),
   }), []);
 
   const choose = (next: GizmoMode) => {
@@ -241,6 +244,7 @@ export function Viewport(props: ViewportProps) {
   press.current = (key) => {
     if (key === "v" && movable) choose("translate");
     if (key === "r" && movable) choose("rotate");
+    if (key === "c" && movable && selectedIds.length > 0) scene.current?.center();
     if (key === "e" && movable && cage) onShaping(true);
     if (key === "m" && objects.length > 0) setMeasuring(!measuring);
     if (key === "escape") setMeasuring(false);
@@ -289,6 +293,13 @@ export function Viewport(props: ViewportProps) {
           pressed={movable && !barred && mode === "rotate"}
           disabled={!movable}
           onClick={() => choose("rotate")}
+        />
+        <IconButton
+          icon="center"
+          label="가운데로"
+          keys="C"
+          disabled={!movable || !selectedIds.length}
+          onClick={() => scene.current?.center()}
         />
         <span className="divider" />
         <IconButton

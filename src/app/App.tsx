@@ -1,7 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../bridge/commands";
-import type { Basis, Brush, Coat, DocumentView, Generator, MoldKind, Part, Point, SceneObject, TemplateFormat, TemplateOptions, Vec3 } from "../bridge/model";
+import type { Basis, Brush, Coat, DocumentView, Generator, MoldKind, Part, Place, Point, SceneObject, TemplateFormat, TemplateOptions, Vec3 } from "../bridge/model";
 import { Icon } from "../components/Icon";
 import { Pointed, Section } from "../components/Section";
 import { TextField } from "../components/TextField";
@@ -258,6 +258,17 @@ export function App() {
       return rest;
     });
   };
+  /** 여러 개를 옮겨도 실행 취소 한 번으로 돌아온다. */
+  const place = async (places: Place[]) => {
+    const moved = places.flatMap(({ id, transform }) => {
+      const object = objects.find((o) => o.id === id);
+      return object ? [{ ...object, transform }] : [];
+    });
+    setSent((old) => ({ ...old, ...Object.fromEntries(moved.map((object) => [object.id, object])) }));
+    setPreview(null);
+    await edit({ type: "placeObjects", places: moved.map(({ id, transform }) => ({ id, transform })) });
+    setSent((old) => Object.fromEntries(Object.entries(old).filter(([, object]) => !moved.includes(object))));
+  };
   const select = async (request: Promise<string | null | undefined>) => {
     const id = await request;
     if (id) choose(id, false);
@@ -493,10 +504,7 @@ export function App() {
           onSelect={(id, additive) => {
             if (!viewing) choose(id, additive);
           }}
-          onTransform={(id, transform) => {
-            const object = objects.find((o) => o.id === id);
-            if (object) void replace({ ...object, transform });
-          }}
+          onPlace={(places) => void place(places)}
           sculpt={viewing ? null : sculpt}
           pierce={viewing ? null : pierce}
           onPierce={drillAt}
@@ -745,6 +753,12 @@ export function App() {
               {!(part && (partPath[partPath.length - 1] === 0 || part.generator.type === "feet")) && (
                 <Section title="배치">
                   <PlacementFields transform={target.transform} onCommit={(transform) => commit({ transform })} />
+                  {!part && !viewing && (
+                    <button className="wide" onClick={() => viewport.current!.center()}>
+                      <Icon name="center" size={16} />
+                      작업대 가운데로
+                    </button>
+                  )}
                 </Section>
               )}
               {(isWheel(selected.generator) || (!opened && !sculpted)) && (

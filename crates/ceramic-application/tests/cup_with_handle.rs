@@ -1,7 +1,7 @@
 //! M1-1 완료 기준: 원통 컵과 손잡이 배치 → 저장 → 재개 → 파트별 STL 출력.
 
 use ceramic_application::{
-    export_mesh, inspect, unfold, AppError, Basis, Document, Edit, SeamChoice,
+    export_mesh, inspect, unfold, AppError, Basis, Document, Edit, Place, SeamChoice,
 };
 use ceramic_domain::{Clay, Generator, Smoothing, Transform};
 use std::path::PathBuf;
@@ -119,6 +119,32 @@ fn rejected_edits_leave_document_unchanged() {
     );
     assert_eq!(doc.project(), &before.project);
     assert_eq!(doc.view().revision, before.revision);
+}
+
+#[test]
+fn several_objects_move_together_as_one_edit() {
+    let mut doc = Document::new();
+    let first = apply(&mut doc, cup()).unwrap().unwrap();
+    let second = apply(&mut doc, handle()).unwrap().unwrap();
+    let before = doc.view();
+    let to = |id: &String, x: f64| Place {
+        id: id.clone(),
+        transform: at([x, 5.0, 7.0]),
+    };
+    let move_to = |x| Edit::PlaceObjects {
+        places: vec![to(&first, 30.0), to(&second, x)],
+    };
+
+    // 하나라도 작업 범위를 벗어나면 다른 것도 옮기지 않는다.
+    assert!(apply(&mut doc, move_to(1e6)).is_err());
+    assert_eq!(doc.project(), &before.project);
+
+    apply(&mut doc, move_to(68.0)).unwrap();
+    assert_eq!(doc.object(&first).unwrap().transform, at([30.0, 5.0, 7.0]));
+    assert_eq!(doc.object(&second).unwrap().transform, at([68.0, 5.0, 7.0]));
+    let revision = doc.view().revision;
+    doc.undo(revision).unwrap();
+    assert_eq!(doc.project(), &before.project);
 }
 
 #[test]

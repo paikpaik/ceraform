@@ -14,7 +14,7 @@ mod surface;
 mod wheel;
 mod worksheet;
 
-pub use document::{Document, DocumentView, Edit};
+pub use document::{Document, DocumentView, Edit, Place};
 pub use model::{
     build_mesh, coil_view, export_mesh, inspect, tray_view, unfold, Basis, CoilPlan, CoilRowView,
     Inspection, SeamChoice, Size, TrayCell, TrayView,

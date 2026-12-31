@@ -7,7 +7,7 @@ import { takesTouch } from "../touch/touch";
 
 export type Place =
   | "파트" | "모양" | "제작 치수" | "더하기" | "석고 몰드" | "손맛" | "표면 문양" | "유약" | "도안"
-  | "점토" | "소성";
+  | "배치" | "점토" | "소성";
 
 /** 가이드에서 바로 가는 곳. */
 export type Go =

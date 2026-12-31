@@ -73,6 +73,15 @@ export const GROUPS: { title: string; topics: Topic[] }[] = [
     title: "붙이고 다듬기",
     topics: [
       {
+        title: "옮기기와 돌리기",
+        icon: "move",
+        how: "고른 기물을 끌면 작업대 위에서 움직이고, 화살표를 끌면 한 방향으로만 갑니다. V는 이동, R은 회전, C는 가운데로입니다. Shift를 누른 채 여러 개를 골라 함께 옮길 수 있고, 정확한 자리는 숫자로 넣습니다.",
+        go: { to: "section", title: "배치" },
+        label: "배치 보기",
+        example: "mug",
+        words: "이동 위치 자리 회전 각도 중앙 중심 정렬 끌기 드래그",
+      },
+      {
         title: "손잡이",
         icon: "sweep",
         how: "기물 벽에 맞춰 놓입니다. 단면과 양 끝 굵기를 고른 뒤 ‘붙이기’를 누르면 이음매가 둥글게 퍼집니다.",

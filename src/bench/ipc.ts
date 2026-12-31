@@ -32,7 +32,7 @@ export async function runIpcBench(root: HTMLElement) {
     root.style.height = "100vh";
     const scene = createScene(root, {
       onSelect() {},
-      onTransform() {},
+      onPlace() {},
       onPierce() {},
       canSculpt: () => false,
       onStrokeEnd() {},

@@ -4,7 +4,7 @@ import { TransformControls } from "three/addons/controls/TransformControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import * as api from "../../bridge/commands";
 import type { MeshData, MovedVertices } from "../../bridge/mesh";
-import type { Brush, Clay, Mold, MoldKind, MoldShape, Ray, SceneObject, Transform, Vec3 } from "../../bridge/model";
+import type { Brush, Clay, Mold, MoldKind, MoldShape, Place, Ray, SceneObject, Vec3 } from "../../bridge/model";
 import type { Kiln } from "../glaze/glazes";
 import type { Grip } from "../freeform/freeform";
 import { createCage, type Cage, type Drift } from "./cage";
@@ -33,7 +33,8 @@ export interface PierceTarget {
 export interface SceneEvents {
   /** additive면 기존 선택에 더하거나 뺀다. */
   onSelect(id: string | null, additive: boolean): void;
-  onTransform(id: string, transform: Transform): void;
+  /** 고른 객체를 옮기거나 돌렸다. 손을 뗐을 때 한 번 호출한다. */
+  onPlace(places: Place[]): void;
   /** 구멍 도구로 표면을 눌렀다. 자리는 객체 자신의 축 기준이다. */
   onPierce(id: string, point: Vec3, normal: Vec3): void;
   /** 형상이 문서와 맞아 새 획을 시작해도 되는지. */
@@ -54,6 +55,8 @@ export interface ViewportScene {
   sync(objects: Shown[], selectedIds: string[], kiln: Kiln): void;
   setGeometry(id: string, data: MeshData): void;
   setGizmo(mode: GizmoMode): void;
+  /** 고른 객체를 높이는 그대로 두고 작업대 한가운데로 옮긴다. */
+  center(): void;
   /** 조각할 객체와 브러시. 조각하지 않으면 null. */
   setSculpt(target: { id: string; brush: Brush } | null): void;
   /** 누르면 구멍을 낼 객체. 구멍 도구를 쓰지 않으면 null. */
@@ -83,6 +86,8 @@ export interface ViewportScene {
 }
 
 const CLICK_TOLERANCE_PX = 4;
+/** 이보다 눕혀 보면 바닥을 따라 끌 때 너무 멀리 가므로 좌우로만 옮긴다. */
+const LOW_VIEW = 0.2;
 /** 저장하는 그림의 긴 변. */
 const PICTURE_PX = 3200;
 
@@ -198,17 +203,49 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
   };
   orbit.addEventListener("change", requestRender);
   gizmo.addEventListener("change", requestRender);
+
+  // 고른 객체 옮기기. 여러 개면 가운데에 둔 축을 옮기고 모두 그 축을 따라간다.
+  let chosen: THREE.Mesh[] = [];
+  const pivot = new THREE.Object3D();
+  scene.add(pivot);
+  /** 옮기기 시작할 때의 자리. 옮기는 중이 아니면 null. */
+  let held: { pivot: THREE.Vector3; meshes: { mesh: THREE.Mesh; position: THREE.Vector3; turn: THREE.Quaternion }[] } | null = null;
+  const hold = () => {
+    held = {
+      pivot: pivot.position.clone(),
+      meshes: chosen.map((mesh) => ({ mesh, position: mesh.position.clone(), turn: mesh.quaternion.clone() })),
+    };
+  };
+  const followPivot = () => {
+    for (const { mesh, position, turn } of held?.meshes ?? []) {
+      mesh.position.copy(position).sub(held!.pivot).applyQuaternion(pivot.quaternion).add(pivot.position);
+      mesh.quaternion.copy(pivot.quaternion).multiply(turn);
+    }
+  };
+  const seatPivot = () => {
+    pivot.quaternion.identity();
+    pivot.position.set(0, 0, 0);
+    chosen.forEach((mesh) => pivot.position.add(mesh.position));
+    // 1mm에 맞춰 두어야 옮긴 거리도 1mm씩이 된다.
+    pivot.position.divideScalar(chosen.length || 1).round();
+  };
+  const place = () => {
+    held = null;
+    events.onPlace(
+      chosen.map((mesh) => ({
+        id: mesh.name,
+        transform: { position: mesh.position.toArray(), rotationQuaternion: mesh.quaternion.toArray() },
+      })),
+    );
+  };
   gizmo.addEventListener("dragging-changed", ({ value }) => {
     orbit.enabled = !value;
   });
-  gizmo.addEventListener("mouseUp", () => {
-    const mesh = gizmo.object;
-    if (!mesh) return;
-    events.onTransform(mesh.name, {
-      position: mesh.position.toArray(),
-      rotationQuaternion: mesh.quaternion.toArray(),
-    });
+  gizmo.addEventListener("mouseDown", hold);
+  gizmo.addEventListener("objectChange", () => {
+    if (gizmo.object === pivot) followPivot();
   });
+  gizmo.addEventListener("mouseUp", place);
 
   const bounds = (shown: Iterable<THREE.Mesh> = meshes.values()) => {
     const box = new THREE.Box3();
@@ -476,6 +513,67 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
     const hit = aim(event).intersectObjects<THREE.Mesh>(parts.children, false)[0];
     return hit?.face ? { mesh: hit.object, point: hit.point, normal: hit.face.normal } : null;
   };
+  // 고른 기물의 몸통을 잡아 작업대를 따라 끈다. 고르지 않은 기물과 빈 곳을 끌면 화면이 돈다.
+  let carry: { x: number; y: number; from: THREE.Vector3; reach: number; plane: THREE.Plane; moved: boolean } | null = null;
+  const holdable = (event: PointerEvent) => {
+    // 조각, 구멍, 재기, 점 끌기를 하는 동안에는 이동 손잡이도 없다.
+    if (!gizmo.object || gizmo.mode !== "translate" || gizmo.axis || event.target !== renderer.domElement) return null;
+    if (event.shiftKey || event.metaKey || event.ctrlKey) return null;
+    const hit = anywhere(event);
+    return hit && chosen.includes(hit.mesh) ? hit.point : null;
+  };
+  const onCarryDown = (event: PointerEvent) => {
+    const from = event.button === 0 && !carry ? holdable(event) : null;
+    if (!from) return;
+    const facing = camera.getWorldDirection(new THREE.Vector3());
+    const normal = Math.abs(facing.y) < LOW_VIEW ? facing.setY(0).normalize() : new THREE.Vector3(0, 1, 0);
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, from);
+    carry = { x: event.clientX, y: event.clientY, from, reach: aim(event).ray.origin.distanceTo(from) * 4, plane, moved: false };
+    orbit.enabled = false;
+    renderer.domElement.setPointerCapture(event.pointerId);
+    hold();
+  };
+  let handShown = false;
+  const showHand = (cursor: "grab" | "grabbing" | "") => {
+    if (cursor || handShown) container.style.cursor = cursor;
+    handShown = cursor !== "";
+  };
+  const onCarryMove = (event: PointerEvent) => {
+    if (!carry) {
+      if (event.buttons === 0 && !cage.current) showHand(holdable(event) ? "grab" : "");
+      return;
+    }
+    carry.moved ||= Math.hypot(event.clientX - carry.x, event.clientY - carry.y) > CLICK_TOLERANCE_PX;
+    if (!carry.moved) return;
+    showHand("grabbing");
+    const { ray } = aim(event);
+    const to = ray.intersectPlane(carry.plane, new THREE.Vector3());
+    // 지평선 가까이로 끌면 끝없이 멀어지므로 마지막 자리에 둔다.
+    if (!to || !held || to.distanceTo(ray.origin) > carry.reach) return;
+    const by = to.sub(carry.from).setY(0).round();
+    for (const { mesh, position } of held.meshes) mesh.position.copy(position).add(by);
+    pivot.position.copy(held.pivot).add(by);
+    requestRender();
+  };
+  const dropCarry = (keep: boolean) => {
+    if (!carry) return;
+    const { moved } = carry;
+    carry = null;
+    orbit.enabled = true;
+    showHand("");
+    if (keep && moved) return place();
+    if (held) for (const { mesh, position } of held.meshes) mesh.position.copy(position);
+    if (held) pivot.position.copy(held.pivot);
+    held = null;
+    requestRender();
+  };
+  const onCarryUp = () => dropCarry(true);
+  const onCarryCancel = () => dropCarry(false);
+  container.addEventListener("pointerdown", onCarryDown, { capture: true });
+  container.addEventListener("pointermove", onCarryMove);
+  container.addEventListener("pointerup", onCarryUp);
+  container.addEventListener("pointercancel", onCarryCancel);
+
   const onMeasureMove = (event: PointerEvent) => {
     if (!measuring || event.buttons !== 0) return;
     measure.hover(anywhere(event));
@@ -572,10 +670,11 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
         mesh.quaternion.fromArray(transform.rotationQuaternion);
         mesh.scale.setScalar(scale);
       }
-      // 여러 개를 고른 동안에는 옮기지 않는다.
-      const selected = selectedIds.length === 1 ? meshes.get(selectedIds[0]) : undefined;
-      if (!selected || sculpt || pierce || measuring || cage.current) gizmo.detach();
-      else if (gizmo.object !== selected) gizmo.attach(selected);
+      chosen = selectedIds.flatMap((id) => meshes.get(id) ?? []);
+      if (!held) seatPivot();
+      const grip = chosen.length > 1 ? pivot : chosen[0];
+      if (!grip || sculpt || pierce || measuring || cage.current) gizmo.detach();
+      else if (gizmo.object !== grip) gizmo.attach(grip);
       if (cage.current) cage.place(meshes.get(cage.current.id));
       measure.refresh();
       requestRender();
@@ -655,6 +754,20 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
     },
     setGizmo(mode) {
       gizmo.setMode(mode);
+    },
+    center() {
+      if (!chosen.length || held) return;
+      const box = bounds(chosen);
+      if (box.isEmpty()) return;
+      const middle = box.getCenter(new THREE.Vector3()).round();
+      // 하나면 돌림 축처럼 기물이 가진 중심을 맞춘다. 손잡이 때문에 몸통이 밀리지 않는다.
+      const own = chosen[0].position;
+      if (chosen.length === 1 && box.containsPoint(own.clone().setY(box.min.y))) middle.copy(own);
+      chosen.forEach((mesh) => mesh.position.sub(middle.clone().setY(0)));
+      seatPivot();
+      if (!isVisible(bounds())) fit();
+      requestRender();
+      place();
     },
     fit: () => fit(),
     look: (angle) => fit(new THREE.Vector3(...VIEWS[angle]).normalize()),
@@ -756,6 +869,10 @@ export function createScene(container: HTMLElement, events: SceneEvents): Viewpo
       container.removeEventListener("pointermove", onMeasureMove);
       container.removeEventListener("pointerleave", onMeasureLeave);
       measure.dispose();
+      container.removeEventListener("pointerdown", onCarryDown, { capture: true });
+      container.removeEventListener("pointermove", onCarryMove);
+      container.removeEventListener("pointerup", onCarryUp);
+      container.removeEventListener("pointercancel", onCarryCancel);
       container.removeEventListener("pointerdown", onCageDown, { capture: true });
       container.removeEventListener("pointermove", onCageMove);
       container.removeEventListener("pointerup", onCageUp);
